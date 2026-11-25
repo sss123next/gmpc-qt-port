@@ -1,0 +1,143 @@
+#pragma once
+
+/**
+ * @file radio-cache.h
+ * @brief Persistent SQLite cache for radio station metadata.
+ *
+ * Stores stations, facets (genres/countries/languages), and source-level
+ * metadata (last sync time, git commit, etc.). Thread-safe via separate
+ * QSqlDatabase connections per thread.
+ */
+
+#include <QObject>
+#include <QString>
+#include <QVector>
+#include <QDateTime>
+#include <optional>
+#include <sqlite3.h>
+
+// ── Data structures ──────────────────────────────────────────────────────────
+
+/// One cached radio station entry.
+struct CachedStation {
+    QString stationuuid;      ///< radio-browser UUID (primary key)
+    QString changeuuid;       ///< changes on edit — do NOT use as identifier
+    QString name;
+    QString url;              ///< original catalogue URL
+    QString urlResolved;      ///< resolved stream URL (post-redirect)
+    QString homepage;
+    QString favicon;
+    QString tags;             ///< CSV string (radio-browser format)
+    QString countrycode;
+    QString language;
+    QString codec;
+    int bitrate = 0;
+    bool hls = false;
+    bool lastcheckok = false;
+    int clickcount = 0;
+    int clicktrend = 0;
+    int votes = 0;
+    QString source;           ///< "radio-browser" / "junguler" / "radioparadise"
+
+    // Cache-internal fields
+    QDateTime lastCheckTime;
+    QDateTime lastOkTime;
+    int consecutiveFailures = 0;
+    bool dead = false;
+};
+
+/// One node in the tree facet (genre, country, language).
+struct CachedFacet {
+    QString kind;            ///< "genre" / "country" / "language"
+    QString value;           ///< e.g. "rock", "DE", "english"
+    int stationCount = 0;
+};
+
+/// Persistent cache statistics.
+struct CacheStats {
+    int totalStations = 0;
+    int deadStations = 0;
+    int stationsBySource[3] = {};  ///< radio-browser, junguler, radioparadise
+    int facetCount[3] = {};        ///< genres, countries, languages
+};
+
+// ── RadioCache ───────────────────────────────────────────────────────────────
+
+class RadioCache : public QObject {
+    Q_OBJECT
+public:
+    /** @brief Construct but do not open. Call open() before any other method. */
+    explicit RadioCache(QObject *parent = nullptr);
+    ~RadioCache() override;
+
+    /** @brief Open or create the database.
+     *  @param dbPath  Absolute path to the SQLite file. If empty, uses default
+     *                 path under QStandardPaths::CacheLocation/radio/radio.db.
+     *  @returns true on success. */
+    bool open(const QString &dbPath = {});
+    /// Close and flush.
+    void close();
+    /// True after a successful open().
+    bool isOpen() const { return open_; }
+
+    // -- Batch writes (transactional) ----------------------------------------
+    /// Upsert a batch of stations in a single transaction.
+    void upsertStations(const QVector<CachedStation> &stations);
+    /// Replace all facets of one kind (genre, country, language).
+    void replaceFacets(const QString &kind, const QVector<CachedFacet> &facets);
+    /// Store a key-value pair in source_meta (e.g. last_sync, junguler_commit).
+    void setMeta(const QString &key, const QString &value);
+    /// Retrieve a metadata value.
+    QString meta(const QString &key, const QString &defaultValue = {}) const;
+
+    // -- Reads --------------------------------------------------------------
+    /// All facet values for a given kind (for populating tree roots).
+    QVector<CachedFacet> facets(const QString &kind) const;
+
+    /** @brief Stations matching a facet tag, with pagination.
+     *  If tag is empty, returns non-dead stations.
+     *  @param kind   "genre" matches tags field, "country" matches countrycode, etc.
+     *  @param limit  Max rows (0 = no limit).
+     *  @param offset Skip N rows. */
+    QVector<CachedStation> stations(const QString &kind, const QString &value,
+                                    int limit = 0, int offset = 0) const;
+
+    /// Search stations by name substring (LIKE %query%).
+    QVector<CachedStation> searchStations(const QString &query,
+                                          int limit = 50, int offset = 0) const;
+
+    /// Single station by UUID.
+    std::optional<CachedStation> station(const QString &uuid) const;
+
+    /// Stations that need checking (lastCheckTime older than minAgeSec).
+    QVector<CachedStation> stationsNeedingCheck(int minAgeSec,
+                                                int maxCount) const;
+
+    /// Mark a station's check result.
+    void updateCheckResult(const QString &uuid, bool ok);
+    /// Mark a station as dead (consecutive_failures >= threshold).
+    void markDead(const QString &uuid);
+    /// Permanently remove stations dead longer than `days`.
+    int purgeDead(int days = 30);
+
+    /// Get aggregate stats.
+    CacheStats stats() const;
+
+    /// Quick check: is there at least one cached station?
+    bool hasData() const;
+
+signals:
+    /// Emitted after any write transaction completes.
+    void cacheUpdated();
+
+private:
+    void migrateSchema();
+    QVector<CachedStation> readStationsRaw(sqlite3_stmt *stmt) const;
+
+    bool open_ = false;
+    QString dbPath_;
+    // We use raw sqlite3 directly (as CacheSqlite does) to avoid QSqlDatabase
+    // thread-safety issues. For the validator thread, a second connection
+    // will be opened on the same file.
+    sqlite3 *db_ = nullptr;
+};

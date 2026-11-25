@@ -1,0 +1,616 @@
+/**
+ * @file radio-cache.cpp
+ * @brief Persistent SQLite cache for radio station metadata.
+ *
+ * Schema versioning: current version is 1. On open(), if schema_version
+ * is absent or lower, migration runs.
+ */
+
+#include "radio-cache.h"
+
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QDateTime>
+#include <sqlite3.h>
+
+// ── Schema DDL ───────────────────────────────────────────────────────────────
+
+static const char *kSchemaV1 = R"(
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY
+);
+
+INSERT INTO schema_version (version) VALUES (1);
+
+CREATE TABLE IF NOT EXISTS stations (
+    stationuuid      TEXT PRIMARY KEY,
+    changeuuid       TEXT NOT NULL DEFAULT '',
+    name             TEXT NOT NULL DEFAULT '',
+    url              TEXT NOT NULL DEFAULT '',
+    url_resolved     TEXT NOT NULL DEFAULT '',
+    homepage         TEXT NOT NULL DEFAULT '',
+    favicon          TEXT NOT NULL DEFAULT '',
+    tags             TEXT NOT NULL DEFAULT '',
+    countrycode      TEXT NOT NULL DEFAULT '',
+    language         TEXT NOT NULL DEFAULT '',
+    codec            TEXT NOT NULL DEFAULT '',
+    bitrate          INTEGER NOT NULL DEFAULT 0,
+    hls              INTEGER NOT NULL DEFAULT 0,
+    lastcheckok      INTEGER NOT NULL DEFAULT 0,
+    clickcount       INTEGER NOT NULL DEFAULT 0,
+    clicktrend       INTEGER NOT NULL DEFAULT 0,
+    votes            INTEGER NOT NULL DEFAULT 0,
+    source           TEXT NOT NULL DEFAULT 'radio-browser',
+
+    -- Internal
+    last_check_time  TEXT NOT NULL DEFAULT '',
+    last_ok_time     TEXT NOT NULL DEFAULT '',
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    dead             INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_stations_tags ON stations(tags);
+CREATE INDEX IF NOT EXISTS idx_stations_dead ON stations(dead);
+CREATE INDEX IF NOT EXISTS idx_stations_lastcheck ON stations(last_check_time);
+CREATE INDEX IF NOT EXISTS idx_stations_source ON stations(source);
+
+CREATE TABLE IF NOT EXISTS facets (
+    kind           TEXT NOT NULL,
+    value          TEXT NOT NULL,
+    stationcount   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, value)
+);
+
+CREATE TABLE IF NOT EXISTS source_meta (
+    key            TEXT PRIMARY KEY,
+    val            TEXT NOT NULL DEFAULT ''
+);
+)";
+
+// Static helpers to avoid repeating QByteArray conversions
+namespace {
+
+QString e(const QString &s) {
+    // SQLite quote — simple single-quote doubling is enough for our use
+    // (no Unicode escapes needed in station data).
+    QString out = s;
+    out.replace("'", "''");
+    return out;
+}
+
+QByteArray toUtf8(const QString &s) { return s.toUtf8(); }
+
+} // anonymous namespace
+
+// ── Construction / open / close ──────────────────────────────────────────────
+
+RadioCache::RadioCache(QObject *parent)
+    : QObject(parent)
+{
+}
+
+RadioCache::~RadioCache()
+{
+    close();
+}
+
+bool RadioCache::open(const QString &dbPath)
+{
+    if (open_) return true;
+
+    if (dbPath.isEmpty()) {
+        const QString cacheDir = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation) + QStringLiteral("/radio");
+        QDir().mkpath(cacheDir);
+        dbPath_ = cacheDir + QStringLiteral("/radio.db");
+    } else {
+        dbPath_ = dbPath;
+    }
+
+    QDir().mkpath(QFileInfo(dbPath_).absolutePath());
+
+    if (sqlite3_open(dbPath_.toUtf8().constData(), &db_) != SQLITE_OK) {
+        qWarning() << "RadioCache: failed to open" << dbPath_;
+        db_ = nullptr;
+        return false;
+    }
+
+    // Performance pragmas
+    sqlite3_exec(db_, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "PRAGMA cache_size=-2048", nullptr, nullptr, nullptr);  // 2 MB
+
+    migrateSchema();
+    open_ = true;
+    qInfo() << "RadioCache: opened" << dbPath_;
+    return true;
+}
+
+void RadioCache::close()
+{
+    if (db_) {
+        sqlite3_close(db_);
+        db_ = nullptr;
+    }
+    open_ = false;
+}
+
+// ── Schema migration ────────────────────────────────────────────────────────
+
+void RadioCache::migrateSchema()
+{
+    if (!db_) return;
+
+    // Check current version
+    int version = 0;
+    {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db_,
+                "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW)
+                version = sqlite3_column_int(stmt, 0);
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    if (version >= 1) return;  // up to date
+
+    // Run v1 schema
+    char *err = nullptr;
+    if (sqlite3_exec(db_, kSchemaV1, nullptr, nullptr, &err) != SQLITE_OK) {
+        qWarning() << "RadioCache: schema migration failed:" << err;
+        sqlite3_free(err);
+    }
+}
+
+// ── Batch writes ─────────────────────────────────────────────────────────────
+
+void RadioCache::upsertStations(const QVector<CachedStation> &stations)
+{
+    if (!db_ || stations.isEmpty()) return;
+
+    sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
+
+    const char *sql = R"(
+        INSERT OR REPLACE INTO stations
+            (stationuuid, changeuuid, name, url, url_resolved,
+             homepage, favicon, tags, countrycode, language,
+             codec, bitrate, hls, lastcheckok,
+             clickcount, clicktrend, votes, source,
+             last_check_time, last_ok_time, consecutive_failures, dead)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+    )";
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        qWarning() << "RadioCache: upsert prepare failed";
+        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        return;
+    }
+
+    for (const auto &s : stations) {
+        sqlite3_bind_text(stmt, 1,  toUtf8(s.stationuuid),  -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 2,  toUtf8(s.changeuuid),   -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 3,  toUtf8(s.name),         -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 4,  toUtf8(s.url),          -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 5,  toUtf8(s.urlResolved),  -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 6,  toUtf8(s.homepage),     -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 7,  toUtf8(s.favicon),      -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 8,  toUtf8(s.tags),         -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 9,  toUtf8(s.countrycode),  -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 10, toUtf8(s.language),     -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 11, toUtf8(s.codec),        -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(stmt,  12, s.bitrate);
+        sqlite3_bind_int(stmt,  13, s.hls ? 1 : 0);
+        sqlite3_bind_int(stmt,  14, s.lastcheckok ? 1 : 0);
+        sqlite3_bind_int(stmt,  15, s.clickcount);
+        sqlite3_bind_int(stmt,  16, s.clicktrend);
+        sqlite3_bind_int(stmt,  17, s.votes);
+        sqlite3_bind_text(stmt, 18, toUtf8(s.source),       -1, SQLITE_TRANSIENT);
+        const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        sqlite3_bind_text(stmt, 19, toUtf8(s.lastCheckTime.isValid()
+                            ? s.lastCheckTime.toString(Qt::ISODate) : now), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 20, toUtf8(s.lastOkTime.isValid()
+                            ? s.lastOkTime.toString(Qt::ISODate) : now), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(stmt,  21, s.consecutiveFailures);
+        sqlite3_bind_int(stmt,  22, s.dead ? 1 : 0);
+
+        if (sqlite3_step(stmt) != SQLITE_DONE) {
+            qWarning() << "RadioCache: upsert failed for" << s.stationuuid;
+        }
+        sqlite3_reset(stmt);
+    }
+
+    sqlite3_finalize(stmt);
+    sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
+    emit cacheUpdated();
+}
+
+void RadioCache::replaceFacets(const QString &kind,
+                               const QVector<CachedFacet> &facets)
+{
+    if (!db_) return;
+
+    sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
+
+    // Delete old facets of this kind
+    {
+        sqlite3_stmt *stmt = nullptr;
+        const QByteArray k = toUtf8(kind);
+        if (sqlite3_prepare_v2(db_,
+                "DELETE FROM facets WHERE kind = ?", -1, &stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(stmt, 1, k.constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    // Insert new facets
+    const char *sql = "INSERT OR REPLACE INTO facets (kind, value, stationcount) VALUES (?, ?, ?)";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+        for (const auto &f : facets) {
+            sqlite3_bind_text(stmt, 1, toUtf8(kind).constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(stmt, 2, toUtf8(f.value).constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int(stmt,  3, f.stationCount);
+            if (sqlite3_step(stmt) != SQLITE_DONE)
+                qWarning() << "RadioCache: facet insert failed for" << f.value;
+            sqlite3_reset(stmt);
+        }
+        sqlite3_finalize(stmt);
+    }
+
+    sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
+    emit cacheUpdated();
+}
+
+void RadioCache::setMeta(const QString &key, const QString &value)
+{
+    if (!db_) return;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "INSERT OR REPLACE INTO source_meta (key, val) VALUES (?, ?)",
+            -1, &stmt, nullptr) != SQLITE_OK) return;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(key).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, toUtf8(value).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+QString RadioCache::meta(const QString &key, const QString &defaultValue) const
+{
+    if (!db_) return defaultValue;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "SELECT val FROM source_meta WHERE key = ?", -1, &stmt, nullptr) != SQLITE_OK)
+        return defaultValue;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(key).constData(), -1, SQLITE_TRANSIENT);
+    QString result;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        result = QString::fromUtf8(
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+    }
+    sqlite3_finalize(stmt);
+    return result.isEmpty() ? defaultValue : result;
+}
+
+// ── Reads ────────────────────────────────────────────────────────────────────
+
+QVector<CachedFacet> RadioCache::facets(const QString &kind) const
+{
+    QVector<CachedFacet> out;
+    if (!db_) return out;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "SELECT value, stationcount FROM facets WHERE kind = ? ORDER BY stationcount DESC",
+            -1, &stmt, nullptr) != SQLITE_OK) return out;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(kind).constData(), -1, SQLITE_TRANSIENT);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        CachedFacet f;
+        f.kind = kind;
+        f.value = QString::fromUtf8(
+            reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0)));
+        f.stationCount = sqlite3_column_int(stmt, 1);
+        out.append(f);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &value,
+                                            int limit, int offset) const
+{
+    QVector<CachedStation> out;
+    if (!db_) return out;
+
+    // Build query based on kind
+    QString sql = QStringLiteral("SELECT * FROM stations WHERE dead = 0");
+    QVector<QString> binds;
+
+    if (!kind.isEmpty() && !value.isEmpty()) {
+        if (kind == QStringLiteral("genre")) {
+            // genres are stored in tags CSV — search with LIKE
+            sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
+            binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
+        } else if (kind == QStringLiteral("country")) {
+            sql += QStringLiteral(" AND countrycode = ?");
+            binds.append(value);
+        } else if (kind == QStringLiteral("language")) {
+            sql += QStringLiteral(" AND language = ?");
+            binds.append(value);
+        } else if (kind == QStringLiteral("source")) {
+            sql += QStringLiteral(" AND source = ?");
+            binds.append(value);
+        }
+    }
+
+    sql += QStringLiteral(" ORDER BY clickcount DESC");
+
+    if (limit > 0)
+        sql += QStringLiteral(" LIMIT ?");
+    if (offset > 0)
+        sql += QStringLiteral(" OFFSET ?");
+
+    // Prepare and bind
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+
+    int idx = 1;
+    for (const auto &b : binds)
+        sqlite3_bind_text(stmt, idx++, toUtf8(b).constData(), -1, SQLITE_TRANSIENT);
+    if (limit > 0)
+        sqlite3_bind_int(stmt, idx++, limit);
+    if (offset > 0)
+        sqlite3_bind_int(stmt, idx++, offset);
+
+    out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+QVector<CachedStation> RadioCache::searchStations(const QString &query,
+                                                   int limit, int offset) const
+{
+    QVector<CachedStation> out;
+    if (!db_ || query.isEmpty()) return out;
+
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral(
+        "SELECT * FROM stations WHERE dead = 0 AND name LIKE ? ORDER BY clickcount DESC LIMIT ? OFFSET ?");
+
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+
+    const QString like = QStringLiteral("%") + query + QStringLiteral("%");
+    sqlite3_bind_text(stmt, 1, toUtf8(like).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 2, limit);
+    sqlite3_bind_int(stmt, 3, offset);
+
+    out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+std::optional<CachedStation> RadioCache::station(const QString &uuid) const
+{
+    if (!db_) return std::nullopt;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "SELECT * FROM stations WHERE stationuuid = ?", -1, &stmt, nullptr) != SQLITE_OK)
+        return std::nullopt;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    auto out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out.isEmpty() ? std::nullopt : std::make_optional(out.first());
+}
+
+QVector<CachedStation> RadioCache::stationsNeedingCheck(int minAgeSec,
+                                                         int maxCount) const
+{
+    QVector<CachedStation> out;
+    if (!db_) return out;
+
+    sqlite3_stmt *stmt = nullptr;
+    // Find stations where:
+    //   - last_check_time is empty OR
+    //   - last_check_time is older than minAgeSec (for previously ok) OR
+    //   - last_check_time is older than 1h (for previously failed)
+    const QString sql = QStringLiteral(
+        "SELECT * FROM stations WHERE dead = 0 AND ("
+        "  last_check_time = ''"
+        "  OR (lastcheckok = 1 AND last_check_time < datetime('now', ?))"
+        "  OR (lastcheckok = 0 AND last_check_time < datetime('now', '-1 hours'))"
+        ") ORDER BY last_check_time ASC LIMIT ?");
+
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+
+    const QString ago = QStringLiteral("-") + QString::number(minAgeSec) + QStringLiteral(" seconds");
+    sqlite3_bind_text(stmt, 1, toUtf8(ago).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 2, maxCount);
+
+    out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+// ── Cache maintenance ───────────────────────────────────────────────────────
+
+void RadioCache::updateCheckResult(const QString &uuid, bool ok)
+{
+    if (!db_) return;
+
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    sqlite3_stmt *stmt = nullptr;
+
+    if (ok) {
+        if (sqlite3_prepare_v2(db_,
+                "UPDATE stations SET lastcheckok = 1, last_check_time = ?, "
+                "last_ok_time = ?, consecutive_failures = 0 WHERE stationuuid = ?",
+                -1, &stmt, nullptr) != SQLITE_OK) return;
+    } else {
+        if (sqlite3_prepare_v2(db_,
+                "UPDATE stations SET lastcheckok = 0, last_check_time = ?, "
+                "consecutive_failures = consecutive_failures + 1 WHERE stationuuid = ?",
+                -1, &stmt, nullptr) != SQLITE_OK) return;
+    }
+
+    sqlite3_bind_text(stmt, 1, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
+    if (ok)
+        sqlite3_bind_text(stmt, 2, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
+    const int bindIdx = ok ? 3 : 2;
+    sqlite3_bind_text(stmt, bindIdx, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+void RadioCache::markDead(const QString &uuid)
+{
+    if (!db_) return;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "UPDATE stations SET dead = 1 WHERE stationuuid = ?",
+            -1, &stmt, nullptr) != SQLITE_OK) return;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+int RadioCache::purgeDead(int days)
+{
+    if (!db_) return 0;
+
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral(
+        "DELETE FROM stations WHERE dead = 1 AND last_ok_time != '' "
+        "AND last_ok_time < datetime('now', ?)");
+
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return 0;
+
+    const QString ago = QStringLiteral("-") + QString::number(days) + QStringLiteral(" days");
+    sqlite3_bind_text(stmt, 1, toUtf8(ago).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    const int removed = sqlite3_changes(db_);
+    sqlite3_finalize(stmt);
+    return removed;
+}
+
+CacheStats RadioCache::stats() const
+{
+    CacheStats st = {};
+    if (!db_) return st;
+
+    sqlite3_stmt *stmt = nullptr;
+
+    // Total
+    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW) st.totalStations = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+
+    // Dead
+    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations WHERE dead = 1", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW) st.deadStations = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+
+    // By source
+    struct { int *ptr; const char *src; } sources[] = {
+        { &st.stationsBySource[0], "radio-browser" },
+        { &st.stationsBySource[1], "junguler" },
+        { &st.stationsBySource[2], "radioparadise" },
+    };
+    for (const auto &s : sources) {
+        const QString sql = QStringLiteral("SELECT COUNT(*) FROM stations WHERE source = ?");
+        if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(stmt, 1, s.src, -1, SQLITE_STATIC);
+            if (sqlite3_step(stmt) == SQLITE_ROW) *s.ptr = sqlite3_column_int(stmt, 0);
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    // Facet counts
+    struct { int *ptr; const char *k; } kinds[] = {
+        { &st.facetCount[0], "genre" },
+        { &st.facetCount[1], "country" },
+        { &st.facetCount[2], "language" },
+    };
+    for (const auto &k : kinds) {
+        const QString sql = QStringLiteral("SELECT COUNT(*) FROM facets WHERE kind = ?");
+        if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(stmt, 1, k.k, -1, SQLITE_STATIC);
+            if (sqlite3_step(stmt) == SQLITE_ROW) *k.ptr = sqlite3_column_int(stmt, 0);
+            sqlite3_finalize(stmt);
+        }
+    }
+
+    return st;
+}
+
+bool RadioCache::hasData() const
+{
+    if (!db_) return false;
+    sqlite3_stmt *stmt = nullptr;
+    bool has = false;
+    if (sqlite3_prepare_v2(db_, "SELECT 1 FROM stations LIMIT 1", -1, &stmt, nullptr) == SQLITE_OK) {
+        has = (sqlite3_step(stmt) == SQLITE_ROW);
+        sqlite3_finalize(stmt);
+    }
+    return has;
+}
+
+// ── Internal helper ─────────────────────────────────────────────────────────
+
+QVector<CachedStation> RadioCache::readStationsRaw(sqlite3_stmt *stmt) const
+{
+    QVector<CachedStation> out;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        CachedStation s;
+        int col = 0;
+        auto txt = [&](int c) -> QString {
+            const auto *p = sqlite3_column_text(stmt, c);
+            return p ? QString::fromUtf8(reinterpret_cast<const char *>(p)) : QString();
+        };
+
+        s.stationuuid    = txt(col++);
+        s.changeuuid     = txt(col++);
+        s.name           = txt(col++);
+        s.url            = txt(col++);
+        s.urlResolved    = txt(col++);
+        s.homepage       = txt(col++);
+        s.favicon        = txt(col++);
+        s.tags           = txt(col++);
+        s.countrycode    = txt(col++);
+        s.language       = txt(col++);
+        s.codec          = txt(col++);
+        s.bitrate        = sqlite3_column_int(stmt, col++);
+        s.hls            = sqlite3_column_int(stmt, col++) != 0;
+        s.lastcheckok    = sqlite3_column_int(stmt, col++) != 0;
+        s.clickcount     = sqlite3_column_int(stmt, col++);
+        s.clicktrend     = sqlite3_column_int(stmt, col++);
+        s.votes          = sqlite3_column_int(stmt, col++);
+        s.source         = txt(col++);
+        s.lastCheckTime  = QDateTime::fromString(txt(col++), Qt::ISODate);
+        s.lastOkTime     = QDateTime::fromString(txt(col++), Qt::ISODate);
+        s.consecutiveFailures = sqlite3_column_int(stmt, col++);
+        s.dead           = sqlite3_column_int(stmt, col++) != 0;
+        out.append(s);
+    }
+    return out;
+}

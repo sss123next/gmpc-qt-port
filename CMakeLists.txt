@@ -152,6 +152,11 @@ set(WIDGET_SOURCES
     src/widgets/track-info-panel.h
 )
 
+set(RADIO_SOURCES
+    src/radio/radio-cache.cpp
+    src/radio/radio-cache.h
+)
+
 set(TOOL_SOURCES
     src/tools/log.cpp
     src/tools/log.h
@@ -186,6 +191,7 @@ qt_add_executable(gmpc-qt WIN32
     ${METADATA_SOURCES}
     ${PROVIDER_SOURCES}
     ${WIDGET_SOURCES}
+    ${RADIO_SOURCES}
     ${TOOL_SOURCES}
     ${MPRIS_SOURCES}
 )
