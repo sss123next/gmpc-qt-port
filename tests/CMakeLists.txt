@@ -504,3 +504,14 @@ target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui
     doctest::doctest)
 target_include_directories(test-radio-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-radio-cache-leak COMMAND test-radio-cache-leak)
+
+# ── RadioCacheValidator unit tests ──────────────────────────────────────────
+
+add_executable(test-radio-cache-validator test-radio-cache-validator.cpp
+    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp
+    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache-validator.cpp)
+target_link_libraries(test-radio-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test
+    PkgConfig::SQLITE3
+    doctest::doctest)
+target_include_directories(test-radio-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-radio-cache-validator COMMAND test-radio-cache-validator)

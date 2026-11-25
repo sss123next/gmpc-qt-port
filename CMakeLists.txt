@@ -155,6 +155,8 @@ set(WIDGET_SOURCES
 set(RADIO_SOURCES
     src/radio/radio-cache.cpp
     src/radio/radio-cache.h
+    src/radio/radio-cache-validator.cpp
+    src/radio/radio-cache-validator.h
     src/radio/radio-browser-api.cpp
     src/radio/radio-browser-api.h
     src/radio/local-m3u-catalog.cpp
