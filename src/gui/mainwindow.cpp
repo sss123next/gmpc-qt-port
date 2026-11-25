@@ -36,6 +36,11 @@
 #include "browsers/music-database-model.h"
 #include "browsers/file-system-model.h"
 
+#include "radio/radio-cache.h"
+#include "radio/radio-browser-api.h"
+#include "radio/local-m3u-catalog.h"
+#include "radio/radio-browser.h"
+
 #ifndef Q_OS_WIN
 #include "mpris/mpris-player.h"
 #endif
@@ -551,6 +556,20 @@ void MainWindow::setupCentralArea()
     nowPlaying_->setConnection(conn_);
     nowPlaying_->setMetadataManager(metadataMgr_);
 
+    // ── Radio browser ──────────────────────────────────────────────────
+    radioCache_ = new RadioCache(this);
+    const QString radioCachePath = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation) + QStringLiteral("/radio/radio.db");
+    radioCache_->open(radioCachePath);
+
+    radioBrowserApi_ = new RadioBrowserApi(this);
+
+    localM3uCatalog_ = new LocalM3uCatalog(this);
+    localM3uCatalog_->setRootDir(LocalM3uCatalog::defaultRootDir());
+
+    radioBrowser_ = new RadioBrowser(conn_, cmds_, radioCache_,
+                                     radioBrowserApi_, localM3uCatalog_, this);
+
     // Apply search-as-you-type config.
     const bool searchLive = Config::instance().searchAsType();
     currentPlaylist_->setSearchAsType(searchLive);
@@ -565,6 +584,7 @@ void MainWindow::setupCentralArea()
     browserStack_->addBrowser(fileBrowser_);
     browserStack_->addBrowser(searchBrowser_);
     browserStack_->addBrowser(playlistEditor_);
+    browserStack_->addBrowser(radioBrowser_);
 
     // Browsers start disabled; onConnected() hands them the connection.
     browserStack_->setConnected(conn_->isConnected());
@@ -581,6 +601,9 @@ void MainWindow::setupCentralArea()
                             [this] { return fileBrowser_->treeIntents(); });
     setupBrowserContextMenu(searchBrowser_->treeView(),
                             [this] { return searchBrowser_->selectedIntents(); });
+
+    setupBrowserContextMenu(radioBrowser_->stationView(),
+                            [this] { return radioBrowser_->stationIntents(); });
 
     // CurrentPlaylist needs no add-to-queue menu: its rows are already in the
     // queue.  It builds its own context menu (play/remove/move/clear/save).
@@ -638,6 +661,7 @@ void MainWindow::setupBrowserTabs()
     tabBar_->addTab(tr("Files"));
     tabBar_->addTab(tr("Search"));
     tabBar_->addTab(tr("Playlist Editor"));
+    tabBar_->addTab(tr("Radio"));
     tabBar_->setExpanding(false);
 
     connect(tabBar_, &QTabBar::currentChanged, this, [this](int idx) {

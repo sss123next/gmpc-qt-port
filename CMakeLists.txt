@@ -159,6 +159,12 @@ set(RADIO_SOURCES
     src/radio/radio-cache-validator.h
     src/radio/radio-browser-api.cpp
     src/radio/radio-browser-api.h
+    src/radio/radio-browser.cpp
+    src/radio/radio-browser.h
+    src/radio/radio-browser-model.cpp
+    src/radio/radio-browser-model.h
+    src/radio/radio-browser-station-model.cpp
+    src/radio/radio-browser-station-model.h
     src/radio/local-m3u-catalog.cpp
     src/radio/local-m3u-catalog.h
 )

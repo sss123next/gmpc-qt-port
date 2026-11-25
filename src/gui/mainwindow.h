@@ -55,6 +55,12 @@ struct MpdResolvedSettings;
 class IdleWatcher;
 class QueueSync;
 
+// Radio
+class RadioCache;
+class RadioBrowserApi;
+class LocalM3uCatalog;
+class RadioBrowser;
+
 /// Top-level window composing all UI panels.
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -170,6 +176,7 @@ private:
     SearchBrowser *searchBrowser_;
     PlaylistEditor *playlistEditor_;
     NowPlaying *nowPlaying_;   ///< Страница «Now Playing»: крупная обложка и лирика.
+    RadioBrowser *radioBrowser_;  ///< Radio station browser tab.
     QPointer<ServerInfoDialog> serverInfo_;  ///< Окно статистики; живёт само (WA_DeleteOnClose).
 
     // Bars
@@ -187,6 +194,11 @@ private:
 
     // MPRIS
     MprisPlayer *mpris_ = nullptr;
+
+    // Radio
+    RadioCache *radioCache_ = nullptr;
+    RadioBrowserApi *radioBrowserApi_ = nullptr;
+    LocalM3uCatalog *localM3uCatalog_ = nullptr;
 
     // Keyboard shortcuts
     void setupShortcuts();
