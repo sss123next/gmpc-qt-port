@@ -235,36 +235,46 @@ void RadioCache::replaceFacets(const QString &kind,
 {
     if (!db_) return;
 
+    // Prepare INSERT statement first — если не получается, не начинаем транзакцию
+    const char *insertSql = "INSERT OR REPLACE INTO facets (kind, value, stationcount) VALUES (?, ?, ?)";
+    sqlite3_stmt *insertStmt = nullptr;
+    if (sqlite3_prepare_v2(db_, insertSql, -1, &insertStmt, nullptr) != SQLITE_OK)
+        return;
+
     sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
 
     // Delete old facets of this kind
     {
-        sqlite3_stmt *stmt = nullptr;
+        sqlite3_stmt *delStmt = nullptr;
         const QByteArray k = toUtf8(kind);
         if (sqlite3_prepare_v2(db_,
-                "DELETE FROM facets WHERE kind = ?", -1, &stmt, nullptr) == SQLITE_OK) {
-            sqlite3_bind_text(stmt, 1, k.constData(), -1, SQLITE_TRANSIENT);
-            sqlite3_step(stmt);
-            sqlite3_finalize(stmt);
+                "DELETE FROM facets WHERE kind = ?", -1, &delStmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(delStmt, 1, k.constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_step(delStmt);
+            sqlite3_finalize(delStmt);
         }
     }
 
     // Insert new facets
-    const char *sql = "INSERT OR REPLACE INTO facets (kind, value, stationcount) VALUES (?, ?, ?)";
-    sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
-        for (const auto &f : facets) {
-            sqlite3_bind_text(stmt, 1, toUtf8(kind).constData(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(stmt, 2, toUtf8(f.value).constData(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_int(stmt,  3, f.stationCount);
-            if (sqlite3_step(stmt) != SQLITE_DONE)
-                qWarning() << "RadioCache: facet insert failed for" << f.value;
-            sqlite3_reset(stmt);
+    bool ok = true;
+    for (const auto &f : facets) {
+        sqlite3_bind_text(insertStmt, 1, toUtf8(kind).constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(insertStmt, 2, toUtf8(f.value).constData(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(insertStmt,  3, f.stationCount);
+        if (sqlite3_step(insertStmt) != SQLITE_DONE) {
+            qWarning() << "RadioCache: facet insert failed for" << f.value;
+            ok = false;
         }
-        sqlite3_finalize(stmt);
+        sqlite3_reset(insertStmt);
     }
 
-    sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
+    sqlite3_finalize(insertStmt);
+
+    if (ok)
+        sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
+    else
+        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+
     emit cacheUpdated();
 }
 

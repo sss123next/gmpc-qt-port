@@ -492,3 +492,15 @@ target_link_libraries(test-metadata-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Network
     doctest::doctest)
 target_include_directories(test-metadata-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-metadata-leak COMMAND test-metadata-leak)
+
+# ── RadioCache stress / leak test ──────────────────────────────────────────
+# 100 cycles of write/read/maintenance through all public methods of RadioCache.
+# Run under ASan detect_leaks=1 to verify zero per-cycle growth.
+
+add_executable(test-radio-cache-leak test-radio-cache-leak.cpp
+    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
+target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui
+    PkgConfig::SQLITE3
+    doctest::doctest)
+target_include_directories(test-radio-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-radio-cache-leak COMMAND test-radio-cache-leak)
