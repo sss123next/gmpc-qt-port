@@ -150,6 +150,7 @@ SongEntry songEntryFromMpd(const mpd_song *song)
     e.composer = QString::fromUtf8(mpd_song_get_tag(song, MPD_TAG_COMPOSER, 0));
     e.performer = QString::fromUtf8(mpd_song_get_tag(song, MPD_TAG_PERFORMER, 0));
     e.comment  = QString::fromUtf8(mpd_song_get_tag(song, MPD_TAG_COMMENT, 0));
+    e.name     = QString::fromUtf8(mpd_song_get_tag(song, MPD_TAG_NAME, 0));
     e.label    = QString::fromUtf8(mpd_song_get_tag(song, MPD_TAG_LABEL, 0));
     e.musicbrainzArtistId = QString::fromUtf8(
         mpd_song_get_tag(song, MPD_TAG_MUSICBRAINZ_ARTISTID, 0));

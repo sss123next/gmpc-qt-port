@@ -266,6 +266,64 @@ void MpdCommands::addUrl(const QString &url) {
     RUN("load", mpd_run_load(MPD, u.constData()));
 }
 
+int MpdCommands::addStreamUrl(const QString &url) {
+    if (!conn_->isConnected())
+        return -1;
+
+    const QByteArray u = url.toUtf8();
+    if (u.isEmpty())
+        return -1;
+
+    const unsigned id = mpd_run_add_id(MPD, u.constData());
+    conn_->consumeError("addid");
+    return id > 0 ? static_cast<int>(id) : -1;
+}
+
+AddUrlResult MpdCommands::addUrlSmart(const QString &url) {
+    AddUrlResult r;
+
+    if (!conn_->isConnected()) {
+        r.errorDetail = tr("Not connected to MPD");
+        return r;
+    }
+
+    // 1. Определяем плейлист по расширению
+    static const QStringList playlistExts = {
+        QStringLiteral(".m3u"), QStringLiteral(".pls"),
+        QStringLiteral(".xspf"), QStringLiteral(".asx"),
+        QStringLiteral(".rss")
+    };
+    for (const QString &ext : playlistExts) {
+        if (url.endsWith(ext, Qt::CaseInsensitive)) {
+            addUrl(url);   // существующий load-путь
+            r.ok = true;
+            return r;
+        }
+    }
+
+    // 2. Одиночный стрим → addid
+    const int id = addStreamUrl(url);
+    if (id >= 0) {
+        r.ok = true;
+        r.songId = id;
+        return r;
+    }
+
+    // 3. Ошибка — достаём детали
+    r.ok = false;
+    if (conn_->isConnected()) {
+        const mpd_error err = mpd_connection_get_error(MPD);
+        if (err == MPD_ERROR_SERVER) {
+            r.errorDetail = QString::fromUtf8(mpd_connection_get_error_message(MPD));
+        } else {
+            r.errorDetail = tr("Connection error");
+        }
+    } else {
+        r.errorDetail = tr("Not connected");
+    }
+    return r;
+}
+
 void MpdCommands::deletePlaylistPosition(const QString &name, int position) {
     CHECK;
     const QByteArray n = name.toUtf8();

@@ -32,6 +32,10 @@ struct SongEntry {
     QString performer;
     QString label;           ///< record label / publisher
     QString comment;
+    /** @brief Stream name — where "badly configured internet radio stations
+     *         with broken tags" squeeze both artist and title.
+     *  MPD_TAG_NAME, documented as stream-specific. */
+    QString name;
     QString musicbrainzArtistId;
     QString musicbrainzAlbumId;
 };

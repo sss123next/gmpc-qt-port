@@ -13,6 +13,7 @@
 #include "core/queue-sync.h"
 #include "core/config.h"
 #include "core/mpd-env.h"
+#include "core/track-key.h"
 
 #include "metadata/metadata-manager.h"
 #include "widgets/cover-widget.h"
@@ -787,7 +788,7 @@ void MainWindow::onDisconnected()
 {
     statusBar_->showDisconnected();
     browserStack_->setConnected(false);
-    lastSongId_ = -2;   // гарантирует обновление UI при первом onStatusChanged после реконнекта
+    lastTrackKey_ = TrackKey{};   // сброс key — гарантирует обновление UI при реконнекте
     lastVolume_ = -1;
     songInfo_->clear();
     nowPlaying_->setSong(nullptr);
@@ -822,19 +823,27 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     trayIcon_->updateStatus(s, song);
 
     // Only update song-dependent widgets when the song actually changes.
+    // Uses TrackKey which includes revision for stream tag mutation detection.
     const int songId = song ? song->id : -1;
+    TrackKey currentKey;
+    if (song) {
+        currentKey.songId = song->id;
+        currentKey.uri    = song->uri;
+        currentKey.revision = computeTrackRevision(*song);
+    }
 
     // Detect resume from pause/stop — show mini-player even if same song.
     const bool resumed = lastState_ != MPD_STATE_PLAY
                       && lastState_ != MPD_STATE_UNKNOWN
                       && s.state == MPD_STATE_PLAY
-                      && songId == lastSongId_;
+                      && currentKey == lastTrackKey_;
     if (s.state != MPD_STATE_UNKNOWN)
         lastState_ = s.state;
 
-    if (songId == lastSongId_ && !resumed)
+    if (currentKey == lastTrackKey_ && !resumed)
         return;
-    lastSongId_ = songId;
+    lastTrackKey_ = currentKey;
+    lastSongId_ = songId;  // keep for backward compat (used elsewhere)
 
     // Auto-show mini-player on track change — единое поведение для всех платформ.
     // На Windows это тоже работает: окно не зависает в углу благодаря Qt::Tool
@@ -914,17 +923,23 @@ void MainWindow::showServerInfo()
 
 void MainWindow::showAddUrl()
 {
-    AddUrlDialog dlg(this);
+    AddUrlDialog dlg(cmds_->urlSchemes(), this);
     if (dlg.exec() != QDialog::Accepted)
         return;
 
-    // Пустое поле окно не закроет (кнопка гаснет), но проверка дешёвая: адрес
-    // без единого символа серверу отдавать незачем.
     const QString url = dlg.url();
     if (url.isEmpty())
         return;
 
-    cmds_->addUrl(url);
+    const auto result = cmds_->addUrlSmart(url);
+    if (result.ok) {
+        if (result.songId >= 0)
+            statusBar_->showMessage(tr("Added stream (id=%1)").arg(result.songId), 3000);
+        else
+            statusBar_->showMessage(tr("Playlist loaded"), 3000);
+    } else {
+        statusBar_->showMessage(tr("Failed: %1").arg(result.errorDetail), 5000);
+    }
 }
 
 void MainWindow::saveCurrentQueue()
@@ -995,11 +1010,19 @@ void MainWindow::handleIpcUrl(const QString &url)
     // Если не подключены — команда уйдёт в никуда (оригинал молча делал то же
     // самое, только с UniqueApp). Соединение могло быть разорвано между моментом
     // отправки IPC-команды и её приёмом.
-    if (cmds_ && conn_->isConnected())
-        cmds_->addUrl(url);
-    else
+    if (!cmds_ || !conn_->isConnected()) {
         qWarning("IPC: cannot handle URL <%s> — not connected",
                  qPrintable(url));
+        return;
+    }
+
+    const auto result = cmds_->addUrlSmart(url);
+    if (result.ok) {
+        qInfo("IPC: added %s (songId=%d)", qPrintable(url), result.songId);
+    } else {
+        qWarning("IPC: failed to add %s: %s", qPrintable(url),
+                 qPrintable(result.errorDetail));
+    }
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@
 #include "metadata-map.h"
 
 #include "core/mpd-commands.h"
+#include "core/track-key.h"
 
 #include <QDBusConnection>
 #include <QDBusError>
@@ -79,23 +80,32 @@ QVariantMap MprisPlayerAdaptor::metadata() const
 
 void MprisPlayerAdaptor::refreshSongTags(int songId)
 {
-    if (songId == cachedSongId_)
+    // Быстрый случай: ничего не играет — сбрасываем кэш
+    if (songId < 0) {
+        cachedTrackKey_ = TrackKey{};
+        songTitle_.clear();
+        songArtist_.clear();
+        songAlbum_.clear();
         return;
+    }
 
-    // Смена песни — единственный момент, когда теги надо спросить: `status` их не
-    // несёт вовсе. Ничего не играет (`-1`) — кэш чистится целиком.
-    cachedSongId_ = songId;
-    songTitle_.clear();
-    songArtist_.clear();
-    songAlbum_.clear();
-
-    if (songId < 0 || !cmds_)
+    if (!cmds_)
         return;
 
     const auto found = cmds_->currentSong();
     if (!found)
-        return;   // сервер не отдал трэк — показывать нечего
+        return;
 
+    // Вычисляем TrackKey: songId + revision (хеш мутабельных тегов стрима)
+    TrackKey key;
+    key.songId = songId;
+    key.uri    = found->uri;
+    key.revision = computeTrackRevision(*found);
+
+    if (key == cachedTrackKey_)
+        return;
+
+    cachedTrackKey_ = key;
     songTitle_ = found->title;
     songArtist_ = found->artist;
     songAlbum_ = found->album;

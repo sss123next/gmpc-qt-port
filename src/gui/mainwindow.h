@@ -26,6 +26,7 @@
 
 #include "browsers/browser-intent.h"
 #include "core/connection.h"
+#include "core/track-key.h"
 
 // Used by MediaKeyFilter::dispatchAction — enum class with int backing,
 // forward-declaration is sufficient for pointer/parameter usage.
@@ -229,6 +230,9 @@ private:
 
 protected:
     void mouseMoveEvent(QMouseEvent *event) override;
+
+    // Cached track key for change detection (handles stream tag mutations).
+    TrackKey lastTrackKey_;
 
     // Cached song-id to avoid redundant cover/songinfo updates.
     int lastSongId_ = -1;

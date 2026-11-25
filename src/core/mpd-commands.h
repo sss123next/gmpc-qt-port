@@ -90,6 +90,17 @@ struct DbSong {
  */
 [[nodiscard]] QString formatSpan(quint64 seconds);
 
+/** @brief Result of a smart URL add (playlist vs single stream detection).
+ *
+ *  Returned by addUrlSmart() so the caller can react differently:
+ *  playlist loads have no song id; single-stream adds have one.
+ */
+struct AddUrlResult {
+    bool ok = false;           ///< true if the server accepted the command.
+    int  songId = -1;          ///< For single-stream adds (addid). -1 = N/A or error.
+    QString errorDetail;       ///< Human-readable error from the server, if any.
+};
+
 /// Stateless set of player-command slots that operate on a Connection.
 class MpdCommands : public QObject {
     Q_OBJECT
@@ -196,9 +207,35 @@ public slots:
      *  фетчером; клентского фетчера у нас нет, поэтому отказ виден в логе
      *  (`consumeError`) — врать «добавлено» на него не будем.
      *
+     *  Используется для playlist-подобных адресов (.m3u/.pls/.xspf/.asx/.rss).
+     *  Для одиночных потоков см. addStreamUrl() или addUrlSmart().
+     *
      *  @param url адрес схемы (`http://…`), имя сохранённого списка или путь
      */
     virtual void addUrl(const QString &url);
+
+    /** @brief Добавить одиночный URL-поток в очередь (`addid`),
+     *         возвращая его song id.
+     *
+     *  Использует mpd_run_add_id, правильную команду для одного медиа-адреса
+     *  (в отличие от mpd_run_load, который ожидает плейлист).
+     *
+     *  @param url  Любая схема, которую сервер объявляет через urlhandlers.
+     *  @returns song id (≥ 0) при успехе, -1 при ошибке.
+     */
+    virtual int addStreamUrl(const QString &url);
+
+    /** @brief Умное добавление адреса: определяет плейлист по суффиксу.
+     *
+     *  Логика ветвления:
+     *    - .m3u / .pls / .xspf / .asx / .rss → load (addUrl)
+     *    - всё остальное → addStreamUrl (addid)
+     *
+     *  Заменяет старое поведение, где каждый адрес шёл через load.
+     *
+     *  @returns AddUrlResult с ok/songId/errorDetail.
+     */
+    virtual AddUrlResult addUrlSmart(const QString &url);
 
     /** @brief Удалить позицию из сохранённого списка воспроизведения.
      *  @param name      Имя списка, как его отдаёт `listplaylists`.

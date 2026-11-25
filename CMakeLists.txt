@@ -28,6 +28,8 @@ pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 set(CORE_SOURCES
     src/core/connection.cpp
     src/core/connection.h
+    src/core/media-source.cpp
+    src/core/media-source.h
     src/core/mpd-error.cpp
     src/core/mpd-error.h
     src/core/mpd-endpoint.cpp
@@ -44,6 +46,8 @@ set(CORE_SOURCES
     src/core/search-engine.h
     src/core/playlist-model.cpp
     src/core/playlist-model.h
+    src/core/track-key.cpp
+    src/core/track-key.h
     src/core/queue-diff.cpp
     src/core/queue-diff.h
     src/core/queue-sync.cpp

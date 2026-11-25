@@ -14,6 +14,7 @@
 #include <QTabWidget>
 #include <QPushButton>
 #include "browser-widget.h"
+#include "core/track-key.h"
 
 class QLabel;
 class QPlainTextEdit;
@@ -117,7 +118,7 @@ private:
     QString curTitle_;
     QString curAlbum_;
     QString curUri_;
-    int lastSongId_ = -2;     ///< songid последнего показанного трэка (-2 = никогда)
+    TrackKey lastTrackKey_;   ///< TrackKey последнего показанного трэка (вкл. ревизию стрима)
     bool needCover_ = false;  ///< обложка не загружена (трэк сменился, а страница была скрыта)
 
     void requestLyricsForCurrent();

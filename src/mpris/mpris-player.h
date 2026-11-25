@@ -18,6 +18,7 @@
 #include <QVariantMap>
 
 #include "core/connection.h"
+#include "core/track-key.h"
 
 class MpdCommands;
 
@@ -110,9 +111,9 @@ private:
     MpdCommands *cmds_;
     Connection::Status lastStatus_;
 
-    // Теги живут в кэше по идентификатору: спрашивать сервер на каждое событие
-    // статуса (тик прогресс-бара) значило бы round-trip дважды в секунду.
-    int cachedSongId_ = -1;
+    // Теги живут в кэше по TrackKey: ревизия позволяет замечать смену тегов
+    // стрима без смены songid.
+    TrackKey cachedTrackKey_;
     QString songTitle_;
     QString songArtist_;
     QString songAlbum_;

@@ -204,7 +204,10 @@ void NowPlaying::setSong(const SongEntry *song)
     curTitle_  = name;
     curAlbum_  = song->album;
     curUri_    = song->uri;
-    lastSongId_ = song->id;
+    // Обновляем TrackKey с ревизией (для стримов — хеш мутабельных тегов)
+    lastTrackKey_.songId   = song->id;
+    lastTrackKey_.uri      = song->uri;
+    lastTrackKey_.revision = computeTrackRevision(*song);
 
     // Чужой текст не должен пережить смену трэка, даже если страница скрыта:
     // при возврате он выглядел бы лирикой нового.
@@ -216,7 +219,7 @@ void NowPlaying::setSong(const SongEntry *song)
         coverViewer_->clear();
 
     // Если страница скрыта — не грузим обложку/табы/лирику: это сделает
-    // onActivate(), если ID трэка отличается от lastSongId_.
+    // onActivate(), если TrackKey трэка изменился.
     if (!isVisible()) {
         needCover_ = true;
         return;
@@ -266,7 +269,9 @@ void NowPlaying::onActivate()
         const int curId = status ? mpd_status_get_song_id(status) : -1;
         if (status) mpd_status_free(status);
 
-        if (curId != lastSongId_ && lastSongId_ >= 0) {
+        // Если songid совпадает, но ревизия могла измениться (стрим),
+        // проверяем полный TrackKey. Если songid не совпадает — точно новый трэк.
+        if (curId != lastTrackKey_.songId && lastTrackKey_.songId >= 0) {
             // Трэк сменился — перезагружаем всё.
             if (curArtist_.isEmpty() || curAlbum_.isEmpty())
                 cover_->clear();
@@ -285,9 +290,9 @@ void NowPlaying::onDeactivate()
 {
     if (Config::instance().lowMemoryMode()) {
         // In Low Memory Mode, free heavyweight resources immediately.
-        // Сбрасываем lastSongId_ — при возврате onActivate() увидит
+        // Сбрасываем lastTrackKey_ — при возврате onActivate() увидит
         // расхождение и перезагрузит всё заново.
-        lastSongId_ = -2;
+        lastTrackKey_ = TrackKey{};
         needCover_ = true;
         cover_->clear();
         lyricsView_->clear();
@@ -639,7 +644,7 @@ void NowPlaying::showNothing()
     curTitle_.clear();
     curAlbum_.clear();
     curUri_.clear();
-    lastSongId_ = -2;
+    lastTrackKey_ = TrackKey{};
     needCover_ = false;
     if (coverViewer_)
         coverViewer_->clear();
