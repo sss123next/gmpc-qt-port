@@ -185,6 +185,15 @@ void RadioBrowser::setupUi()
             this, &RadioBrowser::onValidationProgress);
     connect(validator_, &RadioCacheValidator::finished,
             this, &RadioBrowser::onValidationFinished);
+    connect(validator_, &RadioCacheValidator::networkUnavailable,
+            this, [this]() {
+        statusLabel_->setText(tr("Network unavailable — validation paused"));
+        validateBtn_->setText(tr("✓ Retry"));
+    });
+    connect(validator_, &RadioCacheValidator::warning,
+            this, [this](const QString &msg) {
+        statusLabel_->setText(msg);
+    });
 
     // Initial state
     setEnabled(false);
@@ -307,6 +316,11 @@ void RadioBrowser::onRefreshClicked()
 
 void RadioBrowser::onValidateClicked()
 {
+    if (validator_->isPaused()) {
+        validator_->resume();
+        validateBtn_->setText(tr("✕ Cancel"));
+        return;
+    }
     if (validator_->isRunning()) {
         validator_->cancel();
         validateBtn_->setText(tr("✓ Validate"));

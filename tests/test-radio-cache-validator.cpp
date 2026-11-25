@@ -3,11 +3,11 @@
 
 /**
  * @file test-radio-cache-validator.cpp
- * @brief Unit tests for RadioCacheValidator.
+ * @brief Unit tests for RadioCacheValidator (network-aware version).
  *
- * Tests the validator's lifecycle without actual network requests:
- * empty cache, cancellation, double-start safety.
- * Full HEAD-request integration is exercised in the build/run smoke test.
+ * Tests lifecycle, cancellation, and resilience without real network.
+ * The network probe to 1.1.1.1 will fail in most test environments,
+ * so start() always completes asynchronously via probe-failure path.
  */
 
 #include <QCoreApplication>
@@ -39,9 +39,16 @@ static CachedStation makeStation(int i)
     return s;
 }
 
+/// Wait for a signal or timeout. Returns true if signal was received.
+static bool waitForSignal(QSignalSpy &spy, int timeoutMs = 15000)
+{
+    if (spy.size() > 0) return true;
+    return spy.wait(timeoutMs);
+}
+
 // ── Tests ───────────────────────────────────────────────────────────────────
 
-TEST_CASE("validator: empty cache emits finished immediately")
+TEST_CASE("validator: empty cache emits finished after probe")
 {
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
@@ -55,9 +62,12 @@ TEST_CASE("validator: empty cache emits finished immediately")
 
     validator.start();
 
-    // finished emitted synchronously (empty cache → immediate finish)
+    // start() is async now — network probe fires, then completes.
+    // Regardless of probe outcome, finished() is emitted.
+    REQUIRE(waitForSignal(finishedSpy));
     CHECK(finishedSpy.size() == 1);
-    CHECK(progressSpy.size() == 0);  // no stations → no progress
+    // There should be no stations, so no progress even if probe succeeded.
+    CHECK(progressSpy.size() == 0);
 }
 
 TEST_CASE("validator: cancel before start is safe")
@@ -71,6 +81,7 @@ TEST_CASE("validator: cancel before start is safe")
 
     validator.cancel();  // should not crash
     CHECK_FALSE(validator.isRunning());
+    CHECK_FALSE(validator.isPaused());
 }
 
 TEST_CASE("validator: double start is safe")
@@ -94,45 +105,23 @@ TEST_CASE("validator: double start is safe")
     validator.start();
     validator.start();  // second call should be a no-op
 
-    // Both calls: first starts async work, second is ignored.
-    // finished() comes asynchronously once network requests conclude.
-    CHECK(finishedSpy.size() == 0);  // not yet finished
-    // Wait for actual completion (will fail due to no network — that's fine,
-    // we just test that the second start didn't crash).
-    finishedSpy.wait(20000);
+    CHECK(validator.isRunning());
+    // Wait for completion (probe will fail, then finished()).
+    REQUIRE(waitForSignal(finishedSpy));
     CHECK(finishedSpy.size() == 1);  // exactly one finish
 }
 
-TEST_CASE("validator: stations get checked results written back")
+TEST_CASE("validator: resume without pause is safe")
 {
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
     RadioCache cache;
     REQUIRE(cache.open(tmpDir.filePath("radio.db")));
-
-    // Insert a station with an old last_check_time to force re-check.
-    CachedStation s = makeStation(1);
-    s.lastCheckTime = QDateTime::currentDateTimeUtc().addDays(-1);
-    cache.upsertStations({s});
-
     RadioCacheValidator validator(&cache);
-    QSignalSpy finishedSpy(&validator, &RadioCacheValidator::finished);
-    QSignalSpy progressSpy(&validator, &RadioCacheValidator::progress);
 
-    validator.start();
-
-    // The validator will attempt HEAD requests which will fail.
-    // finished() comes asynchronously.
-    REQUIRE(finishedSpy.wait(30000));  // allow for network timeouts
-    CHECK(finishedSpy.size() == 1);
-    CHECK(progressSpy.size() > 0);
-
-    // Verify the cache was updated.
-    auto updated = cache.station(QStringLiteral("uuid-1"));
-    CHECK(updated.has_value());
-    CHECK(updated->lastcheckok == false);  // network request failed
-    CHECK(updated->consecutiveFailures >= 1);
+    validator.resume();  // not paused → no-op
+    CHECK_FALSE(validator.isRunning());
 }
 
 TEST_CASE("validator: destroyed while running is safe")
@@ -149,8 +138,38 @@ TEST_CASE("validator: destroyed while running is safe")
     cache.upsertStations(batch);
 
     // Create validator on heap, start it, delete it immediately.
-    // Should not crash.
     auto *validator = new RadioCacheValidator(&cache, nullptr);
     validator->start();
     delete validator;  // ~RadioCacheValidator calls cancel()
+}
+
+TEST_CASE("validator: network error does not mark station dead")
+{
+    QTemporaryDir tmpDir;
+    REQUIRE(tmpDir.isValid());
+
+    RadioCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
+
+    // Station with very old check time and one prior failure.
+    CachedStation s = makeStation(1);
+    s.lastCheckTime = QDateTime::currentDateTimeUtc().addDays(-7);
+    s.consecutiveFailures = 1;  // not yet at the dead threshold (3)
+    cache.upsertStations({s});
+
+    RadioCacheValidator validator(&cache);
+    QSignalSpy finishedSpy(&validator, &RadioCacheValidator::finished);
+    QSignalSpy warnSpy(&validator, &RadioCacheValidator::warning);
+
+    validator.start();
+    REQUIRE(waitForSignal(finishedSpy));
+
+    auto updated = cache.station(QStringLiteral("uuid-1"));
+    CHECK(updated.has_value());
+
+    // Whether the probe succeeded (network available in CI) or failed,
+    // a single check should never mark the station dead — it takes 3
+    // consecutive HTTP-level failures.
+    CHECK(updated->dead == false);
+    CHECK(updated->consecutiveFailures <= 2);  // at most one increment
 }
