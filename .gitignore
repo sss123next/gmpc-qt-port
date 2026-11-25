@@ -44,6 +44,17 @@ Testing/
 docs/doxygen/
 Doxyfile
 
+# ── Planning docs (not part of the project) ──────────────────────────────────
+docs/plan-*.md
+docs/research-*.md
+
+# ── Helper scripts ────────────────────────────────────────────────────────────
+translate_missing.pl
+
+# ── Compiled translations (.ts → .qm) ────────────────────────────────────────
+translations/*.qm
+!translations/*.ts
+
 # ── Codex / opencode tooling ──────────────────────────────────────────────────
 .opencode/
 .playwright-mcp/
