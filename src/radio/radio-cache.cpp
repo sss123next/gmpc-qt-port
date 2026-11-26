@@ -247,7 +247,13 @@ void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stati
     }
 
     sqlite3_finalize(stmt);
-    sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr);
+
+    if (sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        qWarning() << "RadioCache: upsert COMMIT failed —"
+                   << sqlite3_errmsg(db) << " — rolling back"
+                   << stations.size() << "stations";
+        sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
 }
 
 void RadioCache::replaceFacets(sqlite3 *db, const QString &kind,
@@ -386,9 +392,14 @@ QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &
 
     if (!kind.isEmpty() && !value.isEmpty()) {
         if (kind == QStringLiteral("genre")) {
-            // genres are stored in tags CSV — search with LIKE
-            sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
-            binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
+            if (value == QStringLiteral("Unsorted")) {
+                // Special pseudo-facet: stations with no tags
+                sql += QStringLiteral(" AND tags = ''");
+            } else {
+                // genres are stored in tags CSV — search with LIKE
+                sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
+                binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
+            }
         } else if (kind == QStringLiteral("country")) {
             sql += QStringLiteral(" AND countrycode = ?");
             binds.append(value);
@@ -733,6 +744,7 @@ void RadioCache::recountFacets(sqlite3 *db)
         const auto orig = readFacetValueMap(db, "genre");
         QHash<QString, int> counts;
 
+        // Count explicitly-tagged stations (existing behaviour)
         sqlite3_stmt *stmt = nullptr;
         if (sqlite3_prepare_v2(db,
                 "SELECT LOWER(tags) FROM stations"
@@ -755,11 +767,25 @@ void RadioCache::recountFacets(sqlite3 *db)
             sqlite3_finalize(stmt);
         }
 
+        // Count untagged stations → put under "Unsorted"
+        if (sqlite3_prepare_v2(db,
+                "SELECT COUNT(*) FROM stations"
+                " WHERE dead=0 AND tags = ''",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                int empty = sqlite3_column_int(stmt, 0);
+                if (empty > 0)
+                    counts[QStringLiteral("Unsorted")] = empty;
+            }
+            sqlite3_finalize(stmt);
+        }
+
         QVector<CachedFacet> facets;
         facets.reserve(counts.size());
         for (auto it = counts.constBegin(); it != counts.constEnd(); ++it)
             facets.append({QStringLiteral("genre"),
-                           orig.value(it.key(), it.key()), it.value()});
+                           orig.value(it.key().toLower(), it.key()),
+                           it.value()});
         replaceFacets(db, QStringLiteral("genre"), facets);
     }
 }

@@ -895,6 +895,18 @@ static void m3uWriterThread(const QString &dbPath,
 
     // ── Housekeeping ──────────────────────────────────────────────
     RadioCache::walCheckpoint(db);
+    qint64 finalDbCount = 0;
+    {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stations",
+                               -1, &stmt, nullptr) == SQLITE_OK) {
+            if (sqlite3_step(stmt) == SQLITE_ROW)
+                finalDbCount = sqlite3_column_int64(stmt, 0);
+            sqlite3_finalize(stmt);
+        }
+    }
+    qInfo() << "M3U writer: wrote" << written << "upserts, DB has"
+            << finalDbCount << "stations after dedup";
     RadioCache::recountFacets(db);
     sqlite3_close(db);
 
@@ -1066,6 +1078,12 @@ void RadioBrowser::onM3uDeepScanDone(qint64 stationsWritten)
     qInfo() << "M3U deep scan: done," << stationsWritten << "stations written";
 
     deepScanPending_ = false;
+    // Force the main-thread SQLite connection to see latest data.
+    // The writer already checkpointed on its own connection before
+    // signalling us, but a PRAGMA on the reader connection ensures
+    // any cached pages are refreshed.
+    cache_->walCheckpoint();
+
     // refreshing_ stays true until onRefreshComplete is called, but
     // if the API fetch also finished, onRefreshComplete was already
     // called — in that case the button is already enabled and we
