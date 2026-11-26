@@ -89,9 +89,16 @@ protected:
     bool lessThan(const QModelIndex &left,
                   const QModelIndex &right) const override {
         // Keep the three root items (Genres, Countries, Languages) in
-        // their fixed order regardless of sort column.
-        if (!left.parent().isValid() && !right.parent().isValid())
-            return left.row() < right.row();
+        // their fixed order regardless of sort column or sort direction.
+        // The proxy inverts lessThan for descending sort, so we must
+        // compensate: for descending we return row_a > row_b so that
+        // the proxy's !inversion keeps the natural order intact.
+        if (!left.parent().isValid() && !right.parent().isValid()) {
+            if (sortOrder() == Qt::AscendingOrder)
+                return left.row() < right.row();
+            else
+                return left.row() > right.row();
+        }
 
         // Facet children: sort by name (col 0) or station count (col 1).
         if (left.column() == RadioBrowserModel::kStationCount) {
