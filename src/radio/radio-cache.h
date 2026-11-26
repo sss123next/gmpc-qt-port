@@ -126,6 +126,24 @@ public:
     /// Quick check: is there at least one cached station?
     bool hasData() const;
 
+    /// Force a WAL checkpoint (call after large batch writes to trim WAL).
+    void walCheckpoint();
+
+    /** @brief Delete all stations, facets, and metadata from the cache.
+     *  The database file and schema remain intact.  Call reopen() to
+     *  start fresh without closing/reopening the connection. */
+    void clearAll();
+
+    /** @brief Recalculate facet stationcount from actual station data.
+     *
+     *  After M3U scan or API refresh, the stationcount in the facets table
+     *  may not reflect reality.  This method queries the stations table for
+     *  each existing facet value, removes facets with 0 matching stations,
+     *  and updates the count for the rest.
+     *
+     *  Call once after all station writes complete (e.g. in onRefreshComplete). */
+    void recountFacets();
+
 signals:
     /// Emitted after any write transaction completes.
     void cacheUpdated();

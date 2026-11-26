@@ -585,6 +585,93 @@ bool RadioCache::hasData() const
     return has;
 }
 
+void RadioCache::walCheckpoint()
+{
+    if (!db_) return;
+    sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Facet recount — remove empty categories, fix counts ─────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+void RadioCache::clearAll()
+{
+    if (!db_) return;
+
+    // DROP TABLE is orders of magnitude faster than DELETE for large tables
+    // (DDL vs DML — no per-row MVCC, no index maintenance).
+    sqlite3_exec(db_, "DROP TABLE IF EXISTS stations", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "DROP TABLE IF EXISTS facets", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "DROP TABLE IF EXISTS source_meta", nullptr, nullptr, nullptr);
+    sqlite3_exec(db_, "DROP TABLE IF EXISTS schema_version", nullptr, nullptr, nullptr);
+
+    // Recreate all tables via schema migration
+    migrateSchema();
+
+    // Flush WAL
+    sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+    emit cacheUpdated();
+}
+
+void RadioCache::recountFacets()
+{
+    if (!db_) return;
+
+    const struct { const char *kind; const char *sql; } kinds[] = {
+        { "genre",
+          "SELECT COUNT(*) FROM stations WHERE dead=0"
+          " AND ',' || LOWER(tags) || ',' LIKE ?" },
+        { "country",
+          "SELECT COUNT(*) FROM stations WHERE dead=0"
+          " AND LOWER(countrycode) = LOWER(?)" },
+        { "language",
+          "SELECT COUNT(*) FROM stations WHERE dead=0"
+          " AND LOWER(language) = LOWER(?)" },
+    };
+
+    for (const auto &k : kinds) {
+        // Get existing facets from API
+        auto existing = facets(QString::fromLatin1(k.kind));
+        if (existing.isEmpty()) continue;
+
+        QVector<CachedFacet> filtered;
+        filtered.reserve(existing.size());
+
+        for (const auto &f : existing) {
+            sqlite3_stmt *stmt = nullptr;
+            if (sqlite3_prepare_v2(db_, k.sql, -1, &stmt, nullptr) != SQLITE_OK)
+                continue;
+
+            // Bind parameter — LIKE pattern for genres, direct value for others
+            if (strcmp(k.kind, "genre") == 0) {
+                // Pattern: %,value,%
+                const QString patStr = QStringLiteral("%,")
+                    + f.value.toLower() + QStringLiteral(",%");
+                const QByteArray pat = patStr.toUtf8();
+                sqlite3_bind_text(stmt, 1, pat.constData(), -1, SQLITE_TRANSIENT);
+            } else {
+                sqlite3_bind_text(stmt, 1, toUtf8(f.value).constData(),
+                                  -1, SQLITE_TRANSIENT);
+            }
+
+            int realCount = 0;
+            if (sqlite3_step(stmt) == SQLITE_ROW)
+                realCount = sqlite3_column_int(stmt, 0);
+            sqlite3_finalize(stmt);
+
+            if (realCount > 0) {
+                CachedFacet cf = f;
+                cf.stationCount = realCount;
+                filtered.append(cf);
+            }
+        }
+
+        // Replace with real data
+        replaceFacets(QString::fromLatin1(k.kind), filtered);
+    }
+}
+
 // ── Internal helper ─────────────────────────────────────────────────────────
 
 QVector<CachedStation> RadioCache::readStationsRaw(sqlite3_stmt *stmt) const

@@ -81,6 +81,9 @@ public:
     void recordClick(const QString &uuid,
                      std::function<void(bool ok)> callback);
 
+    /// Clear all pending requests (call before starting a new refresh cycle).
+    void clearPending();
+
 signals:
     /// Emitted when rate limiting is detected (HTTP 429 or similar).
     void rateLimitHit();
@@ -105,6 +108,7 @@ private:
     QTimer *rateTimer_;
     QQueue<PendingRequest> queue_;
     bool processing_ = false;
+    bool draining_ = false;  ///< true when clearing — skip callback forwarding
 
     static constexpr int kMinDelayMs = 200;
 };

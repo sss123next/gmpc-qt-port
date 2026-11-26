@@ -349,6 +349,16 @@ target_link_libraries(test-browser-menu PRIVATE testcore Qt6::Widgets
 target_include_directories(test-browser-menu PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-browser-menu COMMAND test-browser-menu)
 
+# ── MpdCommands: addStreamUrl / addUrlSmart ──────────────────────────────────
+# MockConnection + MockCommands проверяют ветвление (суффикс плейлиста → load,
+# иначе → addid) без реального MPD. addUrlSmart остаётся реальным методом,
+# addUrl/addStreamUrl подменены через trompeloeil.
+add_executable(test-mpd-commands test-mpd-commands.cpp)
+target_link_libraries(test-mpd-commands PRIVATE testcore Qt6::Widgets
+    doctest::doctest trompeloeil::trompeloeil)
+target_include_directories(test-mpd-commands PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-mpd-commands COMMAND test-mpd-commands)
+
 # ── Редактор сохранённых списков (7.5): последовательности команд ───────────
 # MpdCommands виртуальный, поэтому мок ловит именно то, что панель отправляет серверу;
 # ни одно соединение не нужно — команды подменены.

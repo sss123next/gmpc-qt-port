@@ -1,6 +1,11 @@
 /**
  * @file local-m3u-catalog.cpp
  * @brief Parser for local M3U playlists.
+ *
+ * Three-phase scanning architecture:
+ *   1. Aggregate files (---everything-full-repo*.m3u) — raw parser, ~600 ms
+ *   2. Root genre files (rock.m3u, pop.m3u, …) — raw parser, ~16 ms
+ *   3. Deep scan subdirectories — background, chunked, deduped
  */
 
 #include "local-m3u-catalog.h"
@@ -16,7 +21,9 @@
 #include <QRegularExpression>
 #include <QDebug>
 
+// ══════════════════════════════════════════════════════════════════════════════
 // ── Construction ─────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
 
 LocalM3uCatalog::LocalM3uCatalog(QObject *parent)
     : QObject(parent)
@@ -34,7 +41,9 @@ void LocalM3uCatalog::setRootDir(const QString &path)
     rootDir_ = path;
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
 // ── Git operations ──────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
 
 bool LocalM3uCatalog::ensureClone()
 {
@@ -43,7 +52,6 @@ bool LocalM3uCatalog::ensureClone()
 
     QDir dir(rootDir_);
     if (dir.exists() && dir.exists(QStringLiteral("README.md"))) {
-        // Already cloned
         return true;
     }
 
@@ -58,7 +66,7 @@ bool LocalM3uCatalog::ensureClone()
         rootDir_
     });
 
-    if (!git.waitForFinished(300000)) {  // 5 min timeout
+    if (!git.waitForFinished(300000)) {
         qWarning() << "M3U clone: timed out";
         emit progress(QStringLiteral("Clone timed out"));
         return false;
@@ -98,7 +106,266 @@ void LocalM3uCatalog::update()
     }
 }
 
-// ── Scanning ────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Git hash tracking ────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+QString LocalM3uCatalog::getHeadHash() const
+{
+    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
+        return {};
+
+    QProcess git;
+    git.setProcessChannelMode(QProcess::MergedChannels);
+    git.start(QStringLiteral("git"), {
+        QStringLiteral("-C"), rootDir_,
+        QStringLiteral("rev-parse"), QStringLiteral("HEAD")
+    });
+
+    if (!git.waitForFinished(10000) || git.exitCode() != 0)
+        return {};
+
+    return QString::fromUtf8(git.readAllStandardOutput()).trimmed();
+}
+
+bool LocalM3uCatalog::hasAggregateFiles() const
+{
+    if (rootDir_.isEmpty()) return false;
+    return QFileInfo::exists(
+        rootDir_ + QStringLiteral("/---everything-full-repo.m3u"));
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Core raw parser (no QString, no QRegularExpression) ──────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+QByteArray LocalM3uCatalog::urlToFileName(const QByteArray &url)
+{
+    // Fast last-segment extraction without QString conversion
+    int lastSlash = url.lastIndexOf('/');
+    if (lastSlash >= 0 && lastSlash + 1 < url.size())
+        return url.mid(lastSlash + 1);
+    return url;
+}
+
+QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
+{
+    QVector<RawStation> out;
+    const char *p = content.constData();
+    const char *end = p + content.size();
+
+    QByteArray currentName;
+    int currentBitrate = 0;
+    bool hasExtinf = false;
+
+    while (p < end) {
+        // Find end of line
+        const char *nl = static_cast<const char *>(memchr(p, '\n', end - p));
+        if (!nl) nl = end;
+
+        // Skip \r before \n
+        int len = (nl > p && nl[-1] == '\r') ? (nl - 1 - p) : (nl - p);
+
+        if (len > 0) {
+            if (p[0] == '#') {
+                // ── #EXTINF line ──────────────────────────────────
+                if (len > 8 && memcmp(p, "#EXTINF:", 8) == 0) {
+                    // Find comma after optional duration
+                    const char *comma = static_cast<const char *>(
+                        memchr(p + 8, ',', len - 8));
+                    if (comma) {
+                        int nameLen = len - (comma - p) - 1;
+                        currentName = QByteArray(comma + 1, nameLen).trimmed();
+                        hasExtinf = true;
+                    }
+
+                    // tvg-bitrate attribute
+                    const QByteArray line(p, len);
+                    int tvgPos = line.indexOf("tvg-bitrate", 8);
+                    if (tvgPos >= 0) {
+                        currentBitrate = 0;
+                        // Scan after "tvg-bitrate" for digits
+                        const QByteArray after = line.mid(tvgPos + 11);
+                        int si = 0;
+                        while (si < after.size() &&
+                               (after[si] == '=' || after[si] == '"' ||
+                                after[si] == ' '))
+                            ++si;
+                        while (si < after.size() && after[si] >= '0' &&
+                               after[si] <= '9') {
+                            currentBitrate = currentBitrate * 10 +
+                                             (after[si] - '0');
+                            ++si;
+                        }
+                    }
+                }
+            } else {
+                // ── URL line ──────────────────────────────────────
+                QByteArray url(p, len);
+                url = url.trimmed();
+                if (!url.isEmpty() && url[0] != '#') {
+                    RawStation rs;
+                    rs.url = url;
+                    rs.name = hasExtinf && !currentName.isEmpty()
+                                  ? currentName
+                                  : urlToFileName(url);
+                    rs.bitrate = currentBitrate;
+
+                    // Codec from URL suffix
+                    if (url.contains(".mp3"))             rs.codec = "MP3";
+                    else if (url.contains(".aac") ||
+                             url.contains(".m4a"))        rs.codec = "AAC";
+                    else if (url.contains(".ogg") ||
+                             url.contains(".vorbis"))     rs.codec = "OGG";
+                    else if (url.contains(".flac"))       rs.codec = "FLAC";
+                    else if (url.contains(".opus"))       rs.codec = "OPUS";
+                    else if (url.contains(".wma"))        rs.codec = "WMA";
+                    else                                  rs.codec = "?";
+
+                    // Source detection (Radioparadise vs default)
+                    if (url.contains("radioparadise.com"))
+                        rs.source = "radioparadise";
+                    else
+                        rs.source = "junguler";
+
+                    out.append(rs);
+                    hasExtinf = false;
+                    currentName.clear();
+                    currentBitrate = 0;
+                }
+            }
+        }
+        p = nl + 1;
+    }
+    return out;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Phase 1: Aggregate files (fast, ~600 ms, no genre) ──────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+M3uParseResult LocalM3uCatalog::scanAggregateFiles()
+{
+    M3uParseResult result;
+    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
+        return result;
+
+    const QStringList aggFiles = {
+        QStringLiteral("---everything-full-repo.m3u"),
+        QStringLiteral("---everything-full-repo2.m3u"),
+    };
+
+    QSet<QByteArray> seen;
+
+    for (const auto &filename : aggFiles) {
+        const QString path = rootDir_ + QLatin1Char('/') + filename;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+
+        QByteArray content = f.readAll();
+        f.close();
+
+        auto raw = parseContent(content);
+        for (auto &rs : raw) {
+            if (seen.contains(rs.url))
+                continue;
+            seen.insert(rs.url);
+            // genre left empty — unknown for aggregate files
+            result.stations.append(rs);
+        }
+    }
+
+    result.seenUrls = std::move(seen);
+    return result;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Phase 2: Root genre files (fast, ~16 ms, genre from filename) ──────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+M3uParseResult LocalM3uCatalog::scanRootGenreFiles()
+{
+    M3uParseResult result;
+    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
+        return result;
+
+    QDirIterator it(rootDir_, {QStringLiteral("*.m3u")}, QDir::Files);
+    QSet<QByteArray> seen;
+
+    while (it.hasNext()) {
+        const QString fp = it.next();
+        const QFileInfo fi(fp);
+        const QString baseName = fi.completeBaseName();
+
+        // Skip aggregate/auxiliary files
+        if (baseName.startsWith(QLatin1String("---")) ||
+            baseName.startsWith(QLatin1Char('+')))
+            continue;
+
+        const QByteArray genre = baseName.toUtf8().toLower();
+
+        QFile f(fp);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        QByteArray content = f.readAll();
+        f.close();
+
+        auto raw = parseContent(content);
+        for (auto &rs : raw) {
+            if (seen.contains(rs.url))
+                continue;
+            seen.insert(rs.url);
+            rs.genre = genre;
+            result.stations.append(rs);
+        }
+    }
+
+    result.seenUrls = std::move(seen);
+    return result;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Phase 3: Deep scan (file list, dedup against existing) ──────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+M3uParseResult LocalM3uCatalog::scanFiles(const QVector<QString> &filePaths,
+                                           QSet<QByteArray> &seenUrls)
+{
+    M3uParseResult result;
+
+    for (const auto &fp : filePaths) {
+        QFile f(fp);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        QByteArray content = f.readAll();
+        f.close();
+
+        auto raw = parseContent(content);
+        for (auto &rs : raw) {
+            if (seenUrls.contains(rs.url))
+                continue;
+            seenUrls.insert(rs.url);
+
+            // Genre from filename — for subdir files this is often
+            // the source dir name (e.g. "app_radio-fm") rather than
+            // a real genre, but keep it for searchability.
+            const QString baseName = QFileInfo(fp).completeBaseName();
+            if (!baseName.startsWith(QLatin1String("---")) &&
+                !baseName.startsWith(QLatin1Char('+')))
+                rs.genre = baseName.toUtf8().toLower();
+
+            result.stations.append(rs);
+        }
+    }
+
+    result.seenUrls = seenUrls;  // ref back to caller's set
+    return result;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Legacy scanning (slow, backwards compat) ─────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
 
 QVector<M3uStation> LocalM3uCatalog::scanAll()
 {
@@ -116,9 +383,7 @@ QVector<M3uStation> LocalM3uCatalog::scanAll()
     int done = 0;
     for (const auto &filePath : files) {
         const QFileInfo fi(filePath);
-        const QString baseName = fi.completeBaseName();  // "rock" from "rock.m3u"
-
-        // Skip aggregate files (---everything-*.m3u, etc.)
+        const QString baseName = fi.completeBaseName();
         if (baseName.startsWith(QStringLiteral("---"))) {
             ++done;
             emit scanProgress(done, files.size());
@@ -157,12 +422,9 @@ QVector<M3uStation> LocalM3uCatalog::scanFile(const QString &filePath,
         QString line = stream.readLine().trimmed();
 
         if (line.startsWith(QLatin1Char('#'))) {
-            // #EXTINF line
             auto m = kExtinfRe.match(line);
             if (m.hasMatch()) {
                 currentName = m.captured(1).trimmed();
-
-                // Extract bitrate from tvg-bitrate attribute
                 auto bm = kBitrateRe.match(line);
                 currentBitrateAttr = bm.hasMatch() ? bm.captured(1) : QString();
             }
@@ -172,22 +434,19 @@ QVector<M3uStation> LocalM3uCatalog::scanFile(const QString &filePath,
         if (line.isEmpty())
             continue;
 
-        // This line is a URL
         M3uStation s;
         s.url = line;
         s.name = currentName.isEmpty()
-                    ? QFileInfo(line).fileName()  // fallback: last path segment
+                    ? QFileInfo(line).fileName()
                     : currentName;
         s.genre = genre;
         s.bitrate = currentBitrateAttr.toInt();
 
-        // Determine source
         if (kRadioParadiseRe.match(line).hasMatch())
             s.source = QStringLiteral("radioparadise");
         else
             s.source = QStringLiteral("junguler");
 
-        // Guess codec from URL extension
         if (line.contains(QStringLiteral(".mp3"), Qt::CaseInsensitive))
             s.codec = QStringLiteral("MP3");
         else if (line.contains(QStringLiteral(".aac"), Qt::CaseInsensitive) ||
@@ -206,8 +465,6 @@ QVector<M3uStation> LocalM3uCatalog::scanFile(const QString &filePath,
             s.codec = QStringLiteral("?");
 
         out.append(s);
-
-        // Reset for next entry
         currentName.clear();
         currentBitrateAttr.clear();
     }

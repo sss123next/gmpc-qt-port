@@ -10,6 +10,8 @@
 #include <QStackedWidget>
 #include <QFontComboBox>
 #include <QColorDialog>
+#include <QFileDialog>
+#include <QDir>
 #include <QApplication>
 #include <QScreen>
 #include <QToolButton>
@@ -378,6 +380,42 @@ void PreferencesDialog::setupUi()
     perfForm->addRow(lowMemoryMode_);
     innerLay->addWidget(perfGroup);
 
+    // ── Radio group ────────────────────────────────────────────────────
+    auto *radioGroup = new QGroupBox(tr("Radio"), this);
+    auto *radioForm = new QFormLayout(radioGroup);
+
+    radioValidateInterval_ = new QSpinBox(this);
+    radioValidateInterval_->setRange(1, 720);
+    radioValidateInterval_->setSuffix(tr(" hours"));
+    radioValidateInterval_->setToolTip(tr("How old a cached station must be before the validator re-checks it"));
+    radioForm->addRow(tr("Validate interval:"), radioValidateInterval_);
+
+    radioCachePurgeDays_ = new QSpinBox(this);
+    radioCachePurgeDays_->setRange(7, 365);
+    radioCachePurgeDays_->setSuffix(tr(" days"));
+    radioCachePurgeDays_->setToolTip(tr("Remove dead stations after this many days"));
+    radioForm->addRow(tr("Purge dead after:"), radioCachePurgeDays_);
+
+    auto *m3uRow = new QHBoxLayout();
+    radioM3uPath_ = new QLineEdit(this);
+    radioM3uPath_->setPlaceholderText(tr("Default: ~/.cache/gmpc-qt/radio/m3u"));
+    radioM3uBrowse_ = new QPushButton(tr("Browse…"), this);
+    m3uRow->addWidget(radioM3uPath_, 1);
+    m3uRow->addWidget(radioM3uBrowse_);
+    radioForm->addRow(tr("M3U path:"), m3uRow);
+
+    connect(radioM3uBrowse_, &QPushButton::clicked, this, [this]() {
+        QString dir = QFileDialog::getExistingDirectory(this,
+            tr("Choose M3U clone directory"),
+            radioM3uPath_->text().isEmpty()
+                ? QDir::homePath()
+                : radioM3uPath_->text());
+        if (!dir.isEmpty())
+            radioM3uPath_->setText(dir);
+    });
+
+    innerLay->addWidget(radioGroup);
+
     // ── Metadata group ──────────────────────────────────────────────
     auto *metaGroup = new QGroupBox(tr("Metadata"), this);
     auto *metaForm = new QFormLayout(metaGroup);
@@ -679,6 +717,11 @@ void PreferencesDialog::loadFromConfig()
     // Performance
     lowMemoryMode_->setChecked(cfg.lowMemoryMode());
 
+    // Radio
+    radioValidateInterval_->setValue(cfg.radioValidateIntervalHours());
+    radioCachePurgeDays_->setValue(cfg.radioCachePurgeDays());
+    radioM3uPath_->setText(cfg.radioM3uPath());
+
     // Metadata
     const QString mFont = cfg.metadataFont();
     if (!mFont.isEmpty())
@@ -786,6 +829,11 @@ void PreferencesDialog::accept()
 
     // Performance
     cfg.setLowMemoryMode(lowMemoryMode_->isChecked());
+
+    // Radio
+    cfg.setRadioValidateIntervalHours(radioValidateInterval_->value());
+    cfg.setRadioCachePurgeDays(radioCachePurgeDays_->value());
+    cfg.setRadioM3uPath(radioM3uPath_->text());
 
     // Metadata
     {

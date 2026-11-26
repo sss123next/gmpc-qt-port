@@ -5,8 +5,10 @@
 
 #include "radio-browser-model.h"
 #include "radio-cache.h"
+#include "radio-constants.h"
 
 #include <QIcon>
+#include <QTimer>
 
 // ── Construction ─────────────────────────────────────────────────────────────
 
@@ -168,10 +170,22 @@ QVariant RadioBrowserModel::headerData(int section, Qt::Orientation orientation,
 
 void RadioBrowserModel::refresh()
 {
+    // Clear model immediately — tree shows empty roots, tab switch is instant.
     beginResetModel();
-    buildNodes();
+    nodes_.clear();
+    nodes_.append({NodeType::RootGenres,    {}, 0, false});
+    nodes_.append({NodeType::RootCountries, {}, 0, false});
+    nodes_.append({NodeType::RootLanguages, {}, 0, false});
     endResetModel();
-    emit facetsLoaded();
+
+    // Defer actual SQL queries to next event-loop iteration so the caller
+    // (e.g. onActivate, onConnectionChanged) returns immediately.
+    QTimer::singleShot(0, this, [this]() {
+        beginResetModel();
+        buildNodes();
+        endResetModel();
+        emit facetsLoaded();
+    });
 }
 
 QString RadioBrowserModel::facetValue(const QModelIndex &index) const
@@ -194,6 +208,25 @@ int RadioBrowserModel::facetStationCount(const QModelIndex &index) const
 
 // ── Internal ─────────────────────────────────────────────────────────────────
 
+/// True if the facet value should be excluded (blacklisted tags, too few stations).
+static bool shouldSkipFacet(const CachedFacet &f, bool isGenre)
+{
+    // Skip facets with very few stations
+    if (f.stationCount < kRadioFacetMinStations)
+        return true;
+
+    // For genres, apply music-only blacklist
+    if (isGenre) {
+        const QString lower = f.value.toLower();
+        for (const auto &b : kRadioMusicBlacklist) {
+            if (lower.contains(QString::fromLatin1(b)))
+                return true;
+        }
+    }
+
+    return false;
+}
+
 void RadioBrowserModel::buildNodes()
 {
     nodes_.clear();
@@ -206,15 +239,21 @@ void RadioBrowserModel::buildNodes()
     if (!cache_ || !cache_->isOpen())
         return;
 
-    // Load facets from cache
+    // Load facets from cache and apply filters
     const auto genres    = cache_->facets(QStringLiteral("genre"));
     const auto countries = cache_->facets(QStringLiteral("country"));
     const auto languages = cache_->facets(QStringLiteral("language"));
 
-    for (const auto &f : genres)
-        nodes_.append({NodeType::FacetGenre, f.value, f.stationCount, false});
-    for (const auto &f : countries)
-        nodes_.append({NodeType::FacetCountry, f.value, f.stationCount, false});
-    for (const auto &f : languages)
-        nodes_.append({NodeType::FacetLanguage, f.value, f.stationCount, false});
+    for (const auto &f : genres) {
+        if (!shouldSkipFacet(f, /*isGenre=*/true))
+            nodes_.append({NodeType::FacetGenre, f.value, f.stationCount, false});
+    }
+    for (const auto &f : countries) {
+        if (!shouldSkipFacet(f, /*isGenre=*/false))
+            nodes_.append({NodeType::FacetCountry, f.value, f.stationCount, false});
+    }
+    for (const auto &f : languages) {
+        if (!shouldSkipFacet(f, /*isGenre=*/false))
+            nodes_.append({NodeType::FacetLanguage, f.value, f.stationCount, false});
+    }
 }

@@ -96,7 +96,7 @@ private:
     bool tabsBuilt_ = false;
     QWidget *detailsTab_ = nullptr;   QLabel *detTrack_ = nullptr, *detDisc_ = nullptr;
     QLabel *detYear_ = nullptr, *detOrigDate_ = nullptr, *detGenre_ = nullptr;
-    QLabel *detAlbumArtist_ = nullptr, *detDuration_ = nullptr;
+    QLabel *detAlbumArtist_ = nullptr, *detDuration_ = nullptr, *detName_ = nullptr;
 
     QWidget *creditsTab_ = nullptr;   QLabel *credComposer_ = nullptr, *credPerformer_ = nullptr;
     QLabel *credConductor_ = nullptr, *credEnsemble_ = nullptr, *credGrouping_ = nullptr;

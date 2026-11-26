@@ -192,16 +192,36 @@ void NowPlaying::setSong(const SongEntry *song)
         return;
     }
 
-    const QString name = song->title.isEmpty()
-                             ? QFileInfo(song->uri).fileName()
-                             : song->title;
+    // For streams, prefer title from ICY metadata, fall back to stream name,
+    // then to filename.  MPD_TAG_NAME (song->name) is the stream name
+    // (e.g. "Radio Paradise"), while song->title is the current track title
+    // from ICY (e.g. "Smells Like Teen Spirit").
+    const bool isStream = song->uri.startsWith(QLatin1String("http://"))
+                       || song->uri.startsWith(QLatin1String("https://"))
+                       || song->uri.startsWith(QLatin1String("rtmp://"));
 
-    titleLabel_->setText(name);
-    artistLabel_->setText(song->artist);
+    if (!song->title.isEmpty()) {
+        titleLabel_->setText(song->title);
+    } else if (!song->name.isEmpty()) {
+        titleLabel_->setText(song->name);
+    } else {
+        titleLabel_->setText(QFileInfo(song->uri).fileName());
+    }
+
+    // Artist: for streams with ICY metadata this is the track artist;
+    // if empty but stream name is present, show stream name in artist field.
+    if (!song->artist.isEmpty()) {
+        artistLabel_->setText(song->artist);
+    } else if (isStream && !song->name.isEmpty()) {
+        artistLabel_->setText(song->name);
+    } else {
+        artistLabel_->clear();
+    }
+
     albumLabel_->setText(song->album);
 
     curArtist_ = song->artist;
-    curTitle_  = name;
+    curTitle_  = song->title.isEmpty() ? song->name : song->title;
     curAlbum_  = song->album;
     curUri_    = song->uri;
     // Обновляем TrackKey с ревизией (для стримов — хеш мутабельных тегов)
@@ -341,6 +361,7 @@ void NowPlaying::buildTabs()
         detGenre_       = addFormField(f, tr("Genre"));
         detAlbumArtist_ = addFormField(f, tr("Album artist"));
         detDuration_    = addFormField(f, tr("Duration"));
+        detName_        = addFormField(f, tr("Stream name"));
     }
 
     // ── Tab: Credits ──
@@ -441,6 +462,7 @@ void NowPlaying::refreshMetadata()
     const QString grouping     = tag(mpd, MPD_TAG_GROUPING);
     const QString mood         = tag(mpd, MPD_TAG_MOOD);
     const QString location     = tag(mpd, MPD_TAG_LOCATION);
+    const QString name         = tag(mpd, MPD_TAG_NAME);  ///< stream name (ICY/SHOUTcast)
     const QString titleSort    = tag(mpd, MPD_TAG_TITLE_SORT);
     const QString compSort     = tag(mpd, MPD_TAG_COMPOSER_SORT);
     const QString alsortArt    = tag(mpd, MPD_TAG_ALBUM_ARTIST_SORT);
@@ -472,11 +494,37 @@ void NowPlaying::refreshMetadata()
         }
     }
 
+    // ── Format detection ────────────────────────────────────────────
+    // Try extension first; fall back to audio-format heuristics for
+    // streams that lack a file extension.
+    QString formatLabel;
+    const QString ext = curUri_.isEmpty() ? QString()
+        : QFileInfo(curUri_).suffix().toUpper();
+    if (!ext.isEmpty()) {
+        formatLabel = ext;
+    } else if (sampleRate > 0) {
+        // Infer a human-readable codec name from the audio format.
+        // MPD does not expose the codec name directly, so we use
+        // common heuristics based on sample rate and bit depth.
+        if (bits == 32 || bits == 24 || bits == 64)
+            formatLabel = QStringLiteral("PCM");
+        else if (sampleRate % 11025 == 0 || sampleRate % 8000 == 0)
+            formatLabel = QStringLiteral("MP3");     // common MP3 rates
+        else if (sampleRate >= 8000 && sampleRate <= 48000)
+            formatLabel = QStringLiteral("AAC");     // typical AAC rates
+        else
+            formatLabel = QStringLiteral("PCM");
+        // Append sample rate & bit depth for precision
+        formatLabel += QStringLiteral(" (%1 kHz, %2 bit)")
+            .arg(sampleRate / 1000.0, 0, 'f', 1)
+            .arg(bits);
+    } else {
+        formatLabel.clear();
+    }
+
     const QString durStr = dur > 0
         ? QStringLiteral("%1:%2").arg(dur / 60).arg(dur % 60, 2, 10, QLatin1Char('0'))
         : QString();
-    const QString ext = curUri_.isEmpty() ? QString()
-        : QFileInfo(curUri_).suffix().toUpper();
 
     // ── Обновляем текст строк, пустые прячем ─────────────────────────
     setFormField(detTrack_,       track);
@@ -487,6 +535,7 @@ void NowPlaying::refreshMetadata()
     setFormField(detGenre_,       genre);
     setFormField(detAlbumArtist_, albumArtist);
     setFormField(detDuration_,    durStr);
+    setFormField(detName_,        name);
 
     setFormField(credComposer_,  composer);
     setFormField(credPerformer_, perform);
@@ -530,7 +579,7 @@ void NowPlaying::refreshMetadata()
     }
     setFormField(techChannels_, channels > 0 ? QString::number(channels) : QString());
     setFormField(techBitrate_,  bitrate > 0 ? QStringLiteral("%1 kbps").arg(bitrate) : QString());
-    setFormField(techFormat_,   ext);
+    setFormField(techFormat_,   formatLabel);
     setFormField(techFile_,     curUri_);
 
     // Показываем вкладки, только если хоть одна строка непустая
@@ -607,7 +656,7 @@ void NowPlaying::clearTabs()
     // Details
     clearField(detTrack_); clearField(detDisc_);
     clearField(detYear_); clearField(detOrigDate_); clearField(detGenre_);
-    clearField(detAlbumArtist_); clearField(detDuration_);
+    clearField(detAlbumArtist_); clearField(detDuration_); clearField(detName_);
 
     // Credits
     clearField(credComposer_); clearField(credPerformer_);

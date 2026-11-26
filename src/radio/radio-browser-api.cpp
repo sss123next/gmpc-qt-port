@@ -190,6 +190,17 @@ void RadioBrowserApi::recordClick(const QString &uuid,
 
 // ── Rate-limited request queue ───────────────────────────────────────────────
 
+void RadioBrowserApi::clearPending()
+{
+    draining_ = true;
+    queue_.clear();
+    // Give a short tick so in-flight reply lambdas see draining_ before they fire.
+    QTimer::singleShot(0, this, [this]() {
+        draining_ = false;
+        processing_ = false;
+    });
+}
+
 void RadioBrowserApi::enqueue(const QNetworkRequest &req,
                                std::function<void(QJsonDocument)> callback)
 {
@@ -220,19 +231,27 @@ void RadioBrowserApi::processQueue()
     connect(reply, &QNetworkReply::finished, this, [this, reply, callback, retries]() {
         reply->deleteLater();
 
+        // If we're draining (new refresh cycle started), discard stale replies.
+        if (draining_) {
+            rateTimer_->start();
+            return;
+        }
+
         if (reply->error() != QNetworkReply::NoError) {
             // Retry on server/network errors
             if (retries > 0 && reply->error() != QNetworkReply::ContentAccessDenied
                 && reply->error() != QNetworkReply::AuthenticationRequiredError) {
-                PendingRequest pr;
-                pr.request = reply->request();
-                pr.callback = callback;
-                pr.retriesLeft = retries - 1;
-                queue_.prepend(pr);
+                if (!draining_) {
+                    PendingRequest pr;
+                    pr.request = reply->request();
+                    pr.callback = callback;
+                    pr.retriesLeft = retries - 1;
+                    queue_.prepend(pr);
+                }
                 emit apiError(QStringLiteral("RadioBrowserApi retry: ") + reply->errorString());
             } else {
                 emit apiError(QStringLiteral("RadioBrowserApi error: ") + reply->errorString());
-                if (callback)
+                if (callback && !draining_)
                     callback(QJsonDocument());
             }
             rateTimer_->start();
@@ -243,10 +262,10 @@ void RadioBrowserApi::processQueue()
         QJsonDocument doc = parseReply(reply->readAll(), ok);
         if (!ok) {
             emit apiError(QStringLiteral("RadioBrowserApi parse error"));
-            if (callback)
+            if (callback && !draining_)
                 callback(QJsonDocument());
         } else {
-            if (callback)
+            if (callback && !draining_)
                 callback(doc);
         }
 

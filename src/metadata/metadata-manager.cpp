@@ -299,7 +299,12 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
 
     // Try embedded lyrics from the audio file's own tags before hitting
     // the network — many files carry USLT or LYRICS tag.
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()) {
+    // Skip for remote streams (no local file to read tags from).
+    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
+        && !uri.startsWith(QLatin1String("http://"))
+        && !uri.startsWith(QLatin1String("https://"))
+        && !uri.startsWith(QLatin1String("rtmp://"))
+        && !uri.startsWith(QLatin1String("rtsp://"))) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         const QString embedded = readEmbeddedLyrics(absPath);
         if (!embedded.isEmpty()) {

@@ -199,6 +199,20 @@ bool Config::lowMemoryMode() const
 void Config::setLowMemoryMode(bool v)
     { s_.setValue("performance/lowMemory", v); }
 
+// ── Radio ─────────────────────────────────────────────────────────────────
+int Config::radioValidateIntervalHours() const
+    { return s_.value("radio/validateIntervalHours", 6).toInt(); }
+void Config::setRadioValidateIntervalHours(int hours)
+    { s_.setValue("radio/validateIntervalHours", qBound(1, hours, 720)); }
+int Config::radioCachePurgeDays() const
+    { return s_.value("radio/cachePurgeDays", 30).toInt(); }
+void Config::setRadioCachePurgeDays(int days)
+    { s_.setValue("radio/cachePurgeDays", qBound(7, days, 365)); }
+QString Config::radioM3uPath() const
+    { return s_.value("radio/m3uPath", QString()).toString(); }
+void Config::setRadioM3uPath(const QString &path)
+    { s_.setValue("radio/m3uPath", path); }
+
 // ── Tray ──────────────────────────────────────────────────────────────────
 bool Config::trayEnabled() const
     { return s_.value("tray/enabled", true).toBool(); }

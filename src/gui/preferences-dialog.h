@@ -140,5 +140,11 @@ private:
     // Performance
     QCheckBox *lowMemoryMode_;
 
+    // Radio
+    QSpinBox  *radioValidateInterval_;
+    QSpinBox  *radioCachePurgeDays_;
+    QLineEdit *radioM3uPath_;
+    QPushButton *radioM3uBrowse_;
+
     QDialogButtonBox *buttons_;
 };

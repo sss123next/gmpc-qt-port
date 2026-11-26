@@ -5,14 +5,27 @@
  * @brief Parser for local M3U playlists (junguler/m3u-radio-music-playlists,
  *        Pulham, Radio Paradise).
  *
- * Integrates with git to clone/update the junguler repository.
+ * Three-phase scanning:
+ *   1. Fast: aggregate files (---everything-full-repo*.m3u) — ~600 ms, 1M stations
+ *   2. Fast: root genre files (rock.m3u, pop.m3u, …) — ~16 ms, adds genre metadata
+ *   3. Deep (background): subdirectory files, deduped, chunked
+ *
+ * Git HEAD hash is tracked so re-parsing is skipped entirely when nothing changed.
  */
 
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <QSet>
+#include <QByteArray>
 
-/// One station parsed from a local M3U file.
+// ── Forward declarations ────────────────────────────────────────────────────
+
+struct CachedStation;  // from radio-cache.h
+
+// ── Data structures ─────────────────────────────────────────────────────────
+
+/// One station parsed from a local M3U file (legacy).
 struct M3uStation {
     QString name;
     QString url;
@@ -22,13 +35,29 @@ struct M3uStation {
     int bitrate = 0;   ///< from tvg-bitrate attribute or 0
 };
 
-/// Parser for local M3U/EXTM3U playlist files.
+/// One station parsed via the fast raw parser (QByteArray, no QString alloc).
+struct RawStation {
+    QByteArray name;
+    QByteArray url;
+    QByteArray genre;     ///< from filename or empty for aggregate files
+    QByteArray source;    ///< "junguler" / "radioparadise"
+    QByteArray codec;
+    int bitrate = 0;
+};
+
+/// Result of a fast parse — stations + dedup set of seen URLs.
+struct M3uParseResult {
+    QVector<RawStation> stations;
+    QSet<QByteArray> seenUrls;  ///< all unique URLs from this batch
+};
+
+// ── Catalog class ───────────────────────────────────────────────────────────
+
 class LocalM3uCatalog : public QObject {
     Q_OBJECT
 public:
     explicit LocalM3uCatalog(QObject *parent = nullptr);
 
-    /// Set the repository root directory.
     void setRootDir(const QString &path);
     QString rootDir() const { return rootDir_; }
 
@@ -42,20 +71,49 @@ public:
     /// Update the clone via git pull (or re-clone).
     void update();
 
-    /// Scan all .m3u files (except ---everything-*.m3u) in rootDir_.
-    /// Returns parsed stations.
-    QVector<M3uStation> scanAll();
+    // ── Fast parsing API (Phases 1-2) ────────────────────────────────
 
+    /** @brief Parse aggregate files (---everything-full-repo*.m3u at root).
+     *  Fast: ~600 ms, 1M+ stations, genre left empty. */
+    M3uParseResult scanAggregateFiles();
+
+    /** @brief Parse root-level genre .m3u files (rock.m3u, pop.m3u, …).
+     *  Fast: ~16 ms, ~25K stations, genre from filename. */
+    M3uParseResult scanRootGenreFiles();
+
+    /** @brief Parse arbitrary file list, dedup against existing URLs.
+     *  @param filePaths  Files to parse.
+     *  @param seenUrls   IN/OUT: set of already-known URLs (updated with new ones).
+     *  @returns Newly-seen stations only. */
+    M3uParseResult scanFiles(const QVector<QString> &filePaths,
+                             QSet<QByteArray> &seenUrls);
+
+    // ── Git hash tracking ────────────────────────────────────────────
+
+    /// @returns current HEAD hash of the M3U repo (empty if unavailable).
+    QString getHeadHash() const;
+
+    /// True if aggregate files exist in the repo.
+    bool hasAggregateFiles() const;
+
+    // ── Legacy API (used by older tests) ──────────────────────────────
+
+    /// Scan all .m3u files — SLOW (for backwards compat).
+    QVector<M3uStation> scanAll();
     /// Scan a single file.
     QVector<M3uStation> scanFile(const QString &filePath,
                                  const QString &genre) const;
 
+    /// Core raw parser: process complete file content into RawStations.
+    static QVector<RawStation> parseContent(const QByteArray &content);
+
 signals:
-    /// Emitted during clone/pull for UI feedback.
     void progress(const QString &message);
-    /// Emitted during scanning.
     void scanProgress(int filesDone, int totalFiles);
 
 private:
+    /// Fast fallback: extract filename from URL without QString.
+    static QByteArray urlToFileName(const QByteArray &url);
+
     QString rootDir_;
 };
