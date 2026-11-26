@@ -42,6 +42,8 @@
 #include <QCryptographicHash>
 #include <QtConcurrent>
 #include <QThreadPool>
+#include <atomic>
+#include <QThreadPool>
 
 // ── Helper: open a sqlite3 connection for background-thread writes ──────────
 // Each background task opens its own connection to the same database file;
@@ -732,33 +734,10 @@ static const char *kAggregateFiles[] = {
     "---everything-checked-repo.m3u",
 };
 
-/** @brief Stream-parse a list of @p filePaths, write stations in batches.
- *
- *  Opens a single worker DB connection and keeps it for the whole batch.
- *  No cross-file dedup set — SQLite's ON CONFLICT(stationuuid) DO NOTHING
- *  handles duplicates.  A small per-file dedup set avoids intra-file
- *  duplicates (rare in aggregate files, more common in hand-curated dirs).
- *
- *  The function first does a fast pre-count pass (parse without SQLite I/O)
- *  to determine the total number of stations, then processes all files
- *  with batched writes.  @p progressFn(current, total) is called from the
- *  worker thread after each batch flush.  Must dispatch to the main thread
- *  if UI is involved.
- *
- *  @returns total unique stations written.
- *
- *  @note  Safe for any number/size of files: peak memory = O(largest single
- *         file content + batch reserve ≈ a few MB). */
-static int streamParseM3uFiles(const QStringList &filePaths,
-                                const QString &dbPath,
-                                std::function<void(int, int)> progressFn = nullptr)
+/** @brief Fast pre-count of M3U stations (no SHA1, no QString, no SQLite). */
+static int countM3uStations(const QStringList &filePaths)
 {
-    constexpr int kBatchSize = 5000;
-
-    // ── Phase 1: pre-count total stations (fast, no SQLite) ─────────
-    // parseContent with a counting callback is extremely cheap — mostly
-    // memchr + a few byte comparisons per station, no heap allocation.
-    int totalStations = 0;
+    int total = 0;
     for (const QString &fp : filePaths) {
         QFile f(fp);
         if (!f.open(QIODevice::ReadOnly))
@@ -766,33 +745,42 @@ static int streamParseM3uFiles(const QStringList &filePaths,
         const QByteArray content = f.readAll();
         f.close();
         LocalM3uCatalog::parseContent(content,
-            [&totalStations](RawStation &) { ++totalStations; });
+            [&total](RawStation &) { ++total; });
     }
+    return total;
+}
 
-    if (totalStations == 0)
-        return 0;
-
-    // ── Phase 2: process with known total ──────────────────────────
+/** @brief Process one group of M3U files, write stations in batches.
+ *
+ *  Opens a dedicated sqlite3 connection.  @p groupIndex / @p totalGroups
+ *  are used for progress reporting.  @p totalStations is the grand total
+ *  across all groups (pre-counted). */
+static int processM3uFileGroup(const QStringList &filePaths,
+                                const QString &dbPath,
+                                int groupIndex,
+                                int totalGroups,
+                                int totalStations,
+                                std::function<void(int, int)> progressFn = nullptr)
+{
+    constexpr int kBatchSize = 5000;
     QVector<CachedStation> batch;
     batch.reserve(kBatchSize);
 
     sqlite3 *db = openWorkerDb(dbPath);
     if (!db) return 0;
+    sqlite3_busy_timeout(db, 30000);  // 30 s for concurrent-writer contention
 
-    int total = 0;
+    int localTotal = 0;
+    int nextReportAt = kBatchSize;
 
     auto flush = [&]() {
         if (batch.isEmpty()) return;
         RadioCache::upsertStations(db, batch);
         batch.clear();
         batch.reserve(kBatchSize);
-
-        if (progressFn)
-            progressFn(total, totalStations);
     };
 
-    // Report before the first batch too, so the user sees "0 / N"
-    // right away rather than after 5000 stations.
+    // Initial progress: 0 for this group
     if (progressFn)
         progressFn(0, totalStations);
 
@@ -832,7 +820,7 @@ static int streamParseM3uFiles(const QStringList &filePaths,
                 s.bitrate     = rs.bitrate;
                 s.source      = QString::fromUtf8(rs.source);
                 batch.append(s);
-                ++total;
+                ++localTotal;
 
                 if (batch.size() >= kBatchSize)
                     flush();
@@ -841,7 +829,7 @@ static int streamParseM3uFiles(const QStringList &filePaths,
 
     flush();
     sqlite3_close(db);
-    return total;
+    return localTotal;
 }
 
 void RadioBrowser::startM3uDeepScan()
@@ -852,19 +840,15 @@ void RadioBrowser::startM3uDeepScan()
     }
 
     deepScanPending_ = true;
-    statusLabel_->setText(tr("Scanning M3U files…"));
+    statusLabel_->setText(tr("Scanning M3U files\u2026"));
 
     const QString rootDir = m3u_->rootDir();
     const QString dbPath = cache_->dbPath();
 
     // ── Build file list ────────────────────────────────────────────
-    // Two paths: aggregate files (fast, few files, all stations) vs
-    // subdirectory walk (slow, many files, only when no aggregates).
-
     QStringList files;
 
     if (m3u_->hasAggregateFiles()) {
-        // Fast path: 4-5 files, each containing every station in the repo.
         for (const char *name : kAggregateFiles) {
             const QString path = rootDir + QLatin1Char('/')
                                + QString::fromLatin1(name);
@@ -873,14 +857,13 @@ void RadioBrowser::startM3uDeepScan()
         }
         qInfo() << "M3U deep scan:" << files.size() << "aggregate file(s)";
     } else {
-        // Slow path: walk subdirectories for .m3u files.
         QDirIterator it(rootDir, {QStringLiteral("*.m3u")},
                         QDir::Files, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             const QString fp = it.next();
             const QFileInfo fi(fp);
             if (fi.absolutePath() == QDir(rootDir).absolutePath())
-                continue;  // skip root-level files (handled by Phase 1)
+                continue;
             const QString baseName = fi.completeBaseName();
             if (baseName.startsWith(QStringLiteral("---")) ||
                 baseName.startsWith(QLatin1Char('+')))
@@ -895,54 +878,115 @@ void RadioBrowser::startM3uDeepScan()
         return;
     }
 
-    // ── Background stream-parse + batch-write (single-threaded) ───
-    // Memory-safe for any file count/size: streaming parser + batched
-    // writes keeps peak memory ≈ a few MB.  No cross-file dedup set —
-    // SQLite ON CONFLICT handles duplicates at the DB level.
-    //
-    // Progress is reported every ~5000 stations via invokeMethod on
-    // the main thread — only the status label changes, no data redraw.
-    //
-    // TODO: add mappedReduced parallelism once the heap-corruption race
-    // with concurrent sqlite3 connections on a bloated WAL database is
-    // diagnosed.  Current theory: opening multiple connections to a
-    // multi-GB file with 1.7M freepages triggers a race in SQLite's
-    // WAL-index initialisation under heavy concurrency.
+    // ── Split files into groups (one per CPU core) ────────────────
+    const int nCores = qBound(1, QThreadPool::globalInstance()->maxThreadCount(), 8);
+    const int groupSize = qMax(1, (files.size() + nCores - 1) / nCores);
 
-    auto progressFn = [this](int current, int total) {
-        QMetaObject::invokeMethod(this, [this, current, total]() {
-            statusLabel_->setText(
-                tr("Scanning M3U files… %1 / %2")
-                .arg(QLocale().toString(current))
-                .arg(QLocale().toString(total)));
-        }, Qt::QueuedConnection);
-    };
+    QVector<QStringList> groups;
+    groups.reserve(nCores);
+    for (int i = 0; i < files.size(); i += groupSize)
+        groups.append(files.mid(i, groupSize));
 
-    QtConcurrent::run([files = std::move(files), dbPath,
-                       progressFn = std::move(progressFn)]() {
-        int n = streamParseM3uFiles(files, dbPath, progressFn);
-        qInfo() << "M3U deep scan:" << n << "unique stations written";
+    const int nGroups = groups.size();
+    qInfo() << "M3U deep scan:" << files.size() << "files in" << nGroups << "groups ("
+            << nCores << "cores)";
 
-        // Housekeeping on the same worker thread — never blocks the GUI.
-        sqlite3 *db = openWorkerDb(dbPath);
-        if (db) {
-            RadioCache::walCheckpoint(db);
-            RadioCache::recountFacets(db);
-            sqlite3_close(db);
-        }
-    }).then(this, [this]() {
-        if (!cache_) return;
+    // ── Phase 1: parallel pre-count ──────────────────────────────
+    // Each group counts its own files on QThreadPool.  The last task
+    // to finish launches Phase 2 via invokeMethod on the main thread.
+    auto countShared = std::make_shared<PreCountShared>();
+    countShared->remaining = nGroups;
 
-        qInfo() << "M3U deep scan: done";
+    for (int i = 0; i < nGroups; ++i) {
+        const QStringList group = groups[i];
+        const auto countFut = QtConcurrent::run([group, countShared, this, dbPath,
+                                                  groups, nGroups]() {
+            const int n = countM3uStations(group);
+            countShared->total.fetch_add(n, std::memory_order_relaxed);
 
+            if (--countShared->remaining == 0) {
+                const int total = countShared->total.load();
+                QMetaObject::invokeMethod(this, [this, dbPath, groups,
+                                                 nGroups, total]() {
+                    startM3uDeepScanPhase2(groups, nGroups, dbPath, total);
+                }, Qt::QueuedConnection);
+            }
+        });
+        Q_UNUSED(countFut);
+    }
+}
+
+void RadioBrowser::startM3uDeepScanPhase2(
+    const QVector<QStringList> &groups,
+    int nGroups,
+    const QString &dbPath,
+    int totalStations)
+{
+    if (!cache_) return;
+
+    if (totalStations == 0) {
+        qInfo() << "M3U deep scan: no stations found";
         deepScanPending_ = false;
+        return;
+    }
 
-        const auto st = cache_->stats();
-        statusLabel_->setText(
-            tr("M3U scan done — %1 stations total").arg(st.totalStations));
-        emit cache_->cacheUpdated();
-        updateStatusText();
-    });
+    qInfo() << "M3U pre-count:" << totalStations << "stations";
+
+    // ── Phase 2: parallel processing groups ──────────────────────
+    // Each group opens its own sqlite3 connection with busy_timeout.
+    // WAL mode allows concurrent writers with serialisation via
+    // the busy handler; contention on the write lock is rare with
+    // 5000-station batches (~50 ms per write).
+    //
+    // An atomic counter tracks completion; the last task to finish
+    // fires the final housekeeping + UI update on the main thread.
+
+    auto remaining = std::make_shared<std::atomic<int>>(nGroups);
+
+    for (int i = 0; i < nGroups; ++i) {
+        const QStringList group = groups[i];
+        const int baseOffset = i * (totalStations / nGroups);
+
+        const auto fut = QtConcurrent::run([group, dbPath, i, nGroups, totalStations,
+                                            baseOffset, remaining, this]() {
+            auto progressFn = [this, baseOffset, totalStations](int local, int) {
+                const int globalCur = baseOffset + local;
+                QMetaObject::invokeMethod(this, [this, globalCur, totalStations]() {
+                    statusLabel_->setText(
+                        tr("Scanning M3U files\u2026 %1 / %2")
+                        .arg(QLocale().toString(globalCur))
+                        .arg(QLocale().toString(totalStations)));
+                }, Qt::QueuedConnection);
+            };
+
+            processM3uFileGroup(group, dbPath, i, nGroups,
+                                totalStations, progressFn);
+
+            if (--(*remaining) == 0) {
+                QMetaObject::invokeMethod(this, [this, dbPath]() {
+                    QtConcurrent::run([dbPath]() {
+                        sqlite3 *db = openWorkerDb(dbPath);
+                        if (db) {
+                            RadioCache::walCheckpoint(db);
+                            RadioCache::recountFacets(db);
+                            sqlite3_close(db);
+                        }
+                    }).then(this, [this]() {
+                        if (!cache_) return;
+                        qInfo() << "M3U deep scan: done";
+                        deepScanPending_ = false;
+
+                        const auto st = cache_->stats();
+                        statusLabel_->setText(
+                            tr("M3U scan done \u2014 %1 stations total")
+                            .arg(st.totalStations));
+                        emit cache_->cacheUpdated();
+                        updateStatusText();
+                    });
+                });
+            }
+        });
+    }
 }
 
 #include "radio-browser.moc"

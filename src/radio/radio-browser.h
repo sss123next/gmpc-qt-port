@@ -25,6 +25,7 @@
 
 #include <QVector>
 #include <functional>
+#include <atomic>
 
 class MpdCommands;
 class RadioCache;
@@ -104,6 +105,18 @@ private:
     /// Parse root genre files (Phase 1, sync, fast).
     /// Schedule background deep scan (Phase 2).
     void startM3uDeepScan();
+
+    /// Continue with Phase 2 after parallel pre-count completes.
+    void startM3uDeepScanPhase2(const QVector<QStringList> &groups,
+                                int nGroups,
+                                const QString &dbPath,
+                                int totalStations);
+
+    /// Shared state for parallel pre-count.
+    struct PreCountShared {
+        std::atomic<int> remaining{0};
+        std::atomic<int> total{0};
+    };
 
     /// Convert RawStation → CachedStation.
     static CachedStation rawToCached(const RawStation &rs);
