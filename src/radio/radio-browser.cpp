@@ -755,9 +755,11 @@ static const char *kAggregateFiles[] = {
  *  handles duplicates.  A small per-file dedup set avoids intra-file
  *  duplicates (rare in aggregate files, more common in hand-curated dirs).
  *
- *  @p progressFn is called from the worker thread with the number of unique
- *  stations written so far, at roughly every @c kBatchSize stations.
- *  Must dispatch to the main thread if UI is involved.
+ *  The function first does a fast pre-count pass (parse without SQLite I/O)
+ *  to determine the total number of stations, then processes all files
+ *  with batched writes.  @p progressFn(current, total) is called from the
+ *  worker thread after each batch flush.  Must dispatch to the main thread
+ *  if UI is involved.
  *
  *  @returns total unique stations written.
  *
@@ -765,18 +767,35 @@ static const char *kAggregateFiles[] = {
  *         file content + batch reserve ≈ a few MB). */
 static int streamParseM3uFiles(const QStringList &filePaths,
                                 const QString &dbPath,
-                                std::function<void(int)> progressFn = nullptr)
+                                std::function<void(int, int)> progressFn = nullptr)
 {
     constexpr int kBatchSize = 5000;
+
+    // ── Phase 1: pre-count total stations (fast, no SQLite) ─────────
+    // parseContent with a counting callback is extremely cheap — mostly
+    // memchr + a few byte comparisons per station, no heap allocation.
+    int totalStations = 0;
+    for (const QString &fp : filePaths) {
+        QFile f(fp);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray content = f.readAll();
+        f.close();
+        LocalM3uCatalog::parseContent(content,
+            [&totalStations](RawStation &) { ++totalStations; });
+    }
+
+    if (totalStations == 0)
+        return 0;
+
+    // ── Phase 2: process with known total ──────────────────────────
     QVector<CachedStation> batch;
     batch.reserve(kBatchSize);
 
-    // Open one DB connection for the whole run
     sqlite3 *db = openWorkerDb(dbPath);
     if (!db) return 0;
 
     int total = 0;
-    int nextReportAt = kBatchSize;
 
     auto flush = [&]() {
         if (batch.isEmpty()) return;
@@ -784,12 +803,14 @@ static int streamParseM3uFiles(const QStringList &filePaths,
         batch.clear();
         batch.reserve(kBatchSize);
 
-        // Report every ~kBatchSize stations
-        while (progressFn && nextReportAt <= total) {
-            progressFn(total);
-            nextReportAt += kBatchSize;
-        }
+        if (progressFn)
+            progressFn(total, totalStations);
     };
+
+    // Report before the first batch too, so the user sees "0 / N"
+    // right away rather than after 5000 stations.
+    if (progressFn)
+        progressFn(0, totalStations);
 
     for (const QString &fp : filePaths) {
         QFile f(fp);
@@ -904,10 +925,12 @@ void RadioBrowser::startM3uDeepScan()
     // multi-GB file with 1.7M freepages triggers a race in SQLite's
     // WAL-index initialisation under heavy concurrency.
 
-    auto progressFn = [this](int n) {
-        QMetaObject::invokeMethod(this, [this, n]() {
+    auto progressFn = [this](int current, int total) {
+        QMetaObject::invokeMethod(this, [this, current, total]() {
             statusLabel_->setText(
-                tr("Scanning M3U files… %n station(s)", nullptr, n));
+                tr("Scanning M3U files… %1 / %2")
+                .arg(QLocale().toString(current))
+                .arg(QLocale().toString(total)));
         }, Qt::QueuedConnection);
     };
 
