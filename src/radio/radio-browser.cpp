@@ -718,12 +718,17 @@ static const char *kAggregateFiles[] = {
  *  handles duplicates.  A small per-file dedup set avoids intra-file
  *  duplicates (rare in aggregate files, more common in hand-curated dirs).
  *
+ *  @p progressFn is called from the worker thread with the number of unique
+ *  stations written so far, at roughly every @c kBatchSize stations.
+ *  Must dispatch to the main thread if UI is involved.
+ *
  *  @returns total unique stations written.
  *
  *  @note  Safe for any number/size of files: peak memory = O(largest single
  *         file content + batch reserve ≈ a few MB). */
 static int streamParseM3uFiles(const QStringList &filePaths,
-                                const QString &dbPath)
+                                const QString &dbPath,
+                                std::function<void(int)> progressFn = nullptr)
 {
     constexpr int kBatchSize = 5000;
     QVector<CachedStation> batch;
@@ -733,14 +738,21 @@ static int streamParseM3uFiles(const QStringList &filePaths,
     sqlite3 *db = openWorkerDb(dbPath);
     if (!db) return 0;
 
+    int total = 0;
+    int nextReportAt = kBatchSize;
+
     auto flush = [&]() {
         if (batch.isEmpty()) return;
         RadioCache::upsertStations(db, batch);
         batch.clear();
         batch.reserve(kBatchSize);
-    };
 
-    int total = 0;
+        // Report every ~kBatchSize stations
+        while (progressFn && nextReportAt <= total) {
+            progressFn(total);
+            nextReportAt += kBatchSize;
+        }
+    };
 
     for (const QString &fp : filePaths) {
         QFile f(fp);
@@ -841,57 +853,46 @@ void RadioBrowser::startM3uDeepScan()
         return;
     }
 
-    // ── Parallel stream-parse + batch-write ──────────────────────
-    // Split files into N chunks (N = thread count).  Each chunk runs
-    // as a separate mappedReduced task on QThreadPool.  Every worker
-    // opens its own sqlite3 connection; WAL mode + busy_timeout
-    // serializes writers at the storage layer while parsing is fully
-    // parallel.  mappedReduced fans out, then reduces results.
+    // ── Background stream-parse + batch-write (single-threaded) ───
+    // Memory-safe for any file count/size: streaming parser + batched
+    // writes keeps peak memory ≈ a few MB.  No cross-file dedup set —
+    // SQLite ON CONFLICT handles duplicates at the DB level.
     //
-    // Memory: each worker = O(largest single-file content + batch reserve)
-    // ≈ a few MB.  No cross-worker dedup set — ON CONFLICT(stationuuid)
-    // replicates the final dedup in SQLite.
+    // Progress is reported every ~5000 stations via invokeMethod on
+    // the main thread — only the status label changes, no data redraw.
+    //
+    // TODO: add mappedReduced parallelism once the heap-corruption race
+    // with concurrent sqlite3 connections on a bloated WAL database is
+    // diagnosed.  Current theory: opening multiple connections to a
+    // multi-GB file with 1.7M freepages triggers a race in SQLite's
+    // WAL-index initialisation under heavy concurrency.
 
-    const int nChunks = std::max(1, QThreadPool::globalInstance()->maxThreadCount());
-    const qsizetype chunkSize = (files.size() + nChunks - 1) / nChunks;
-    QList<QStringList> chunks;
-    chunks.reserve(nChunks);
-
-    for (qsizetype i = 0; i < files.size(); i += chunkSize) {
-        const qsizetype end = std::min(i + chunkSize, files.size());
-        QStringList chunk;
-        chunk.reserve(end - i);
-        for (qsizetype j = i; j < end; ++j)
-            chunk.append(files.at(j));
-        chunks.append(std::move(chunk));
-    }
-
-    auto mapFn = [dbPath](const QStringList &chunkFiles) -> int {
-        return streamParseM3uFiles(chunkFiles, dbPath);
-    };
-    auto reduceFn = [](int &total, int chunkResult) {
-        total += chunkResult;
-    };
-
-    QtConcurrent::mappedReduced(chunks.cbegin(), chunks.cend(),
-                                std::move(mapFn), std::move(reduceFn))
-        .then(this, [this](int total) {
-            if (!cache_) return;
-
-            qInfo() << "M3U deep scan:" << total << "unique stations ("
-                    << QThreadPool::globalInstance()->maxThreadCount()
-                    << "parallel workers)";
-
-            deepScanPending_ = false;
-            cache_->walCheckpoint();
-            cache_->recountFacets();
-
-            const auto st = cache_->stats();
+    auto progressFn = [this](int n) {
+        QMetaObject::invokeMethod(this, [this, n]() {
             statusLabel_->setText(
-                tr("M3U scan done — %1 stations total").arg(st.totalStations));
-            emit cache_->cacheUpdated();
-            updateStatusText();
-        });
+                tr("Scanning M3U files… %n station(s)", nullptr, n));
+        }, Qt::QueuedConnection);
+    };
+
+    QtConcurrent::run([files = std::move(files), dbPath,
+                       progressFn = std::move(progressFn)]() {
+        int n = streamParseM3uFiles(files, dbPath, progressFn);
+        qInfo() << "M3U deep scan:" << n << "unique stations written";
+    }).then(this, [this]() {
+        if (!cache_) return;
+
+        qInfo() << "M3U deep scan: done";
+
+        deepScanPending_ = false;
+        cache_->walCheckpoint();
+        cache_->recountFacets();
+
+        const auto st = cache_->stats();
+        statusLabel_->setText(
+            tr("M3U scan done — %1 stations total").arg(st.totalStations));
+        emit cache_->cacheUpdated();
+        updateStatusText();
+    });
 }
 
 #include "radio-browser.moc"
