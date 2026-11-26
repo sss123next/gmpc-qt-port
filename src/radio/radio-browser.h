@@ -24,7 +24,6 @@
 #include "core/connection.h"
 
 #include <QVector>
-#include <QSet>
 #include <functional>
 
 class MpdCommands;
@@ -104,7 +103,7 @@ private:
 
     /// Parse root genre files (Phase 1, sync, fast).
     /// Schedule background deep scan (Phase 2).
-    void startM3uDeepScan(QSet<QByteArray> seenUrls);
+    void startM3uDeepScan();
 
     /// Convert RawStation → CachedStation.
     static CachedStation rawToCached(const RawStation &rs);

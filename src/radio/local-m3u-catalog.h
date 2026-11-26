@@ -18,6 +18,7 @@
 #include <QVector>
 #include <QSet>
 #include <QByteArray>
+#include <functional>
 
 // ── Forward declarations ────────────────────────────────────────────────────
 
@@ -106,6 +107,18 @@ public:
 
     /// Core raw parser: process complete file content into RawStations.
     static QVector<RawStation> parseContent(const QByteArray &content);
+
+    /** @brief Streaming parser — calls @p callback for each URL line found.
+     *
+     *  Does NOT allocate a QVector<RawStation>; the callback receives each
+     *  parsed RawStation immediately.  Use this for large files (aggregate
+     *  files, >1M stations) to keep peak memory bounded.
+     *
+     *  The callback signature is:
+     *    void(RawStation &rs)
+     *  `rs` is valid only during the call — copy or move fields out. */
+    using StationCallback = std::function<void(RawStation&)>;
+    static void parseContent(const QByteArray &content, StationCallback callback);
 
 signals:
     void progress(const QString &message);

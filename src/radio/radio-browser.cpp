@@ -691,7 +691,7 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
             tr("Genre stations loaded — scanning subdirectories in background…"));
 
         // Phase 2: Deep scan (background thread, not counted in tasks).
-        startM3uDeepScan(std::move(seenUrls));
+        startM3uDeepScan();
 
         // Phase 1 done — signal the refresh orchestrator.
         if (onTaskDone) onTaskDone();
@@ -699,91 +699,67 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── M3U: Phase 2 — Deep scan (background, all subdirectory .m3u files) ──────
+// ── M3U: Phase 2 — Deep scan (streaming, background, any file count/size) ──
 // ══════════════════════════════════════════════════════════════════════════════
 
-void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
+/// Known aggregate-file basenames (checked by hasAggregateFiles).
+static const char *kAggregateFiles[] = {
+    "---everything-full-repo.m3u",
+    "---everything-full-repo2.m3u",
+    "---everything-lite-repo.m3u",
+    "---everything-checked-repo.m3u",
+};
+
+/** @brief Stream-parse a list of @p filePaths, write stations in batches.
+ *
+ *  Opens a single worker DB connection and keeps it for the whole batch.
+ *  No cross-file dedup set — SQLite's ON CONFLICT(stationuuid) DO NOTHING
+ *  handles duplicates.  A small per-file dedup set avoids intra-file
+ *  duplicates (rare in aggregate files, more common in hand-curated dirs).
+ *
+ *  @returns total unique stations written.
+ *
+ *  @note  Safe for any number/size of files: peak memory = O(largest single
+ *         file content + batch reserve ≈ a few MB). */
+static int streamParseM3uFiles(const QStringList &filePaths,
+                                const QString &dbPath)
 {
-    if (!m3u_ || !cache_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
-        deepScanPending_ = false;
-        return;
-    }
-
-    // ── Fast path ────────────────────────────────────────────────────
-    // When aggregate files exist they already contain every station
-    // in the repo.  The root-genre files (Phase 1) provide genre
-    // metadata.  Parsing 121K subdirectory files individually would
-    // consume enormous memory (freelist pages, ASAN overhead, seen
-    // set, allNew vector).  Skip the deep scan entirely in this case.
-    if (m3u_->hasAggregateFiles()) {
-        qInfo() << "M3U: aggregate files exist — skipping subdirectory deep scan";
-        deepScanPending_ = false;
-        return;
-    }
-
-    deepScanPending_ = true;
-    statusLabel_->setText(tr("Scanning M3U files…"));
-
-    const QString rootDir = m3u_->rootDir();
-    const QString dbPath = cache_->dbPath();
-
-    // Batch size for SQLite writes — keeps peak memory bounded
-    // to roughly this many CachedStations (~192 bytes each).
     constexpr int kBatchSize = 5000;
+    QVector<CachedStation> batch;
+    batch.reserve(kBatchSize);
 
-    QtConcurrent::run([rootDir, dbPath, seenUrls = std::move(seenUrls)]() {
-        // Collect subdirectory .m3u files (skip root level, skip aggregate)
-        QStringList files;
-        {
-            QDirIterator it(rootDir, {QStringLiteral("*.m3u")},
-                            QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                const QString fp = it.next();
-                const QFileInfo fi(fp);
-                if (fi.absolutePath() == QDir(rootDir).absolutePath())
-                    continue;
-                const QString baseName = fi.completeBaseName();
-                if (baseName.startsWith(QStringLiteral("---")) ||
-                    baseName.startsWith(QLatin1Char('+')))
-                    continue;
-                files.append(fp);
-            }
-        }
+    // Open one DB connection for the whole run
+    sqlite3 *db = openWorkerDb(dbPath);
+    if (!db) return 0;
 
-        // Read, parse, dedup — batch-write to keep memory bounded
-        QSet<QByteArray> seen = std::move(seenUrls);
-        QVector<CachedStation> batch;
+    auto flush = [&]() {
+        if (batch.isEmpty()) return;
+        RadioCache::upsertStations(db, batch);
+        batch.clear();
         batch.reserve(kBatchSize);
+    };
 
-        // Helper: flush current batch to SQLite
-        auto flush = [&]() {
-            if (batch.isEmpty()) return;
-            sqlite3 *db = openWorkerDb(dbPath);
-            if (db) {
-                RadioCache::upsertStations(db, batch);
-                sqlite3_close(db);
-            }
-            batch.clear();
-            batch.reserve(kBatchSize);
-        };
+    int total = 0;
 
-        for (const QString &fp : files) {
-            QFile f(fp);
-            if (!f.open(QIODevice::ReadOnly))
-                continue;
-            const QByteArray content = f.readAll();
-            f.close();
+    for (const QString &fp : filePaths) {
+        QFile f(fp);
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray content = f.readAll();
+        f.close();
 
-            auto raw = LocalM3uCatalog::parseContent(content);
-            const QByteArray baseName =
-                QFileInfo(fp).completeBaseName().toUtf8().toLower();
-            const bool skipBase = baseName.startsWith("---")
-                               || baseName.startsWith("+");
+        // Per-file dedup (tiny for genre files, useful for hand-curated dirs)
+        QSet<QByteArray> seenInFile;
+        const QByteArray baseName =
+            QFileInfo(fp).completeBaseName().toUtf8().toLower();
+        const bool skipBase = baseName.startsWith("---")
+                           || baseName.startsWith("+");
 
-            for (auto &rs : raw) {
-                if (seen.contains(rs.url))
-                    continue;
-                seen.insert(rs.url);
+        LocalM3uCatalog::parseContent(content,
+            [&](RawStation &rs) {
+                if (seenInFile.contains(rs.url))
+                    return;
+                seenInFile.insert(rs.url);
 
                 if (!skipBase)
                     rs.genre = baseName;
@@ -801,15 +777,77 @@ void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
                 s.bitrate     = rs.bitrate;
                 s.source      = QString::fromUtf8(rs.source);
                 batch.append(s);
+                ++total;
 
-                // Flush when batch is full
                 if (batch.size() >= kBatchSize)
                     flush();
-            }
-        }
+            });
+    }
 
-        // Final flush of remaining stations
-        flush();
+    flush();
+    sqlite3_close(db);
+    return total;
+}
+
+void RadioBrowser::startM3uDeepScan()
+{
+    if (!m3u_ || !cache_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
+        deepScanPending_ = false;
+        return;
+    }
+
+    deepScanPending_ = true;
+    statusLabel_->setText(tr("Scanning M3U files…"));
+
+    const QString rootDir = m3u_->rootDir();
+    const QString dbPath = cache_->dbPath();
+
+    // ── Build file list ────────────────────────────────────────────
+    // Two paths: aggregate files (fast, few files, all stations) vs
+    // subdirectory walk (slow, many files, only when no aggregates).
+
+    QStringList files;
+
+    if (m3u_->hasAggregateFiles()) {
+        // Fast path: 4-5 files, each containing every station in the repo.
+        for (const char *name : kAggregateFiles) {
+            const QString path = rootDir + QLatin1Char('/')
+                               + QString::fromLatin1(name);
+            if (QFileInfo::exists(path))
+                files.append(path);
+        }
+        qInfo() << "M3U deep scan:" << files.size() << "aggregate file(s)";
+    } else {
+        // Slow path: walk subdirectories for .m3u files.
+        QDirIterator it(rootDir, {QStringLiteral("*.m3u")},
+                        QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString fp = it.next();
+            const QFileInfo fi(fp);
+            if (fi.absolutePath() == QDir(rootDir).absolutePath())
+                continue;  // skip root-level files (handled by Phase 1)
+            const QString baseName = fi.completeBaseName();
+            if (baseName.startsWith(QStringLiteral("---")) ||
+                baseName.startsWith(QLatin1Char('+')))
+                continue;
+            files.append(fp);
+        }
+    }
+
+    if (files.isEmpty()) {
+        qInfo() << "M3U deep scan: no files to process";
+        deepScanPending_ = false;
+        return;
+    }
+
+    // ── Background stream-parse + batch-write ─────────────────────
+    // Memory-safe for any file count/size: each file is stream-parsed,
+    // stations are batched and flushed every 5000 rows.  No cross-file
+    // dedup set — SQLite ON CONFLICT handles duplicates at the DB level.
+
+    QtConcurrent::run([files = std::move(files), dbPath]() {
+        int n = streamParseM3uFiles(files, dbPath);
+        qInfo() << "M3U deep scan:" << n << "unique stations written";
     }).then(this, [this]() {
         if (!cache_) return;
 

@@ -148,9 +148,24 @@ QByteArray LocalM3uCatalog::urlToFileName(const QByteArray &url)
     return url;
 }
 
-QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
+// ── URL-to-filename fallback (file-static helper, not a class member) ──────
+
+static QByteArray extractUrlFileName(const QByteArray &url)
 {
-    QVector<RawStation> out;
+    int lastSlash = url.lastIndexOf('/');
+    if (lastSlash >= 0 && lastSlash + 1 < url.size())
+        return url.mid(lastSlash + 1);
+    return url;
+}
+
+// ── Core parsing engine (shared by vector and callback overloads) ───────────
+//
+// Scans @p content line by line; for each URL line encountered, builds a
+// RawStation and calls @p emitStation(RawStation &).  The EXTINF state
+// (name, bitrate) is carried across consecutive lines within one file.
+template <typename EmitFn>
+static void parseContentImpl(const QByteArray &content, EmitFn &&emitStation)
+{
     const char *p = content.constData();
     const char *end = p + content.size();
 
@@ -208,7 +223,7 @@ QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
                     rs.url = url;
                     rs.name = hasExtinf && !currentName.isEmpty()
                                   ? currentName
-                                  : urlToFileName(url);
+                                  : extractUrlFileName(url);
                     rs.bitrate = currentBitrate;
 
                     // Codec from URL suffix
@@ -228,7 +243,7 @@ QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
                     else
                         rs.source = "junguler";
 
-                    out.append(rs);
+                    emitStation(rs);
                     hasExtinf = false;
                     currentName.clear();
                     currentBitrate = 0;
@@ -237,7 +252,25 @@ QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
         }
         p = nl + 1;
     }
+}
+
+// ── Vector-based overload (original API, used by tests) ───────────────────
+
+QVector<RawStation> LocalM3uCatalog::parseContent(const QByteArray &content)
+{
+    QVector<RawStation> out;
+    parseContentImpl(content, [&out](RawStation &rs) {
+        out.append(std::move(rs));
+    });
     return out;
+}
+
+// ── Streaming overload (memory-efficient for large aggregate files) ──────
+
+void LocalM3uCatalog::parseContent(const QByteArray &content,
+                                   StationCallback callback)
+{
+    parseContentImpl(content, std::move(callback));
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
