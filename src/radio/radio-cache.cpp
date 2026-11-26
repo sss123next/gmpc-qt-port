@@ -628,9 +628,149 @@ void RadioCache::walCheckpoint()
     sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
 }
 
+void RadioCache::walCheckpoint(sqlite3 *db)
+{
+    if (!db) return;
+    sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Facet recount — remove empty categories, fix counts ─────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
+
+/// Helper: read existing facets of one kind into a lower→original case map.
+static QHash<QString, QString> readFacetValueMap(sqlite3 *db, const char *kind)
+{
+    QHash<QString, QString> map;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db,
+            "SELECT value FROM facets WHERE kind = ?",
+            -1, &stmt, nullptr) != SQLITE_OK)
+        return map;
+    sqlite3_bind_text(stmt, 1, kind, -1, SQLITE_STATIC);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const auto *val = sqlite3_column_text(stmt, 0);
+        if (val) {
+            const QString v = QString::fromUtf8(
+                reinterpret_cast<const char *>(val));
+            map.insert(v.toLower(), v);
+        }
+    }
+    sqlite3_finalize(stmt);
+    return map;
+}
+
+/** @brief Optimised static recount — 3 scans instead of N.
+ *
+ *  Countries and languages use GROUP BY (one scan each).
+ *  Genres use a single pass with CSV splitting in application code.
+ *  Original facet case is preserved via a lookup map. */
+void RadioCache::recountFacets(sqlite3 *db)
+{
+    if (!db) return;
+
+    // ── Countries ──────────────────────────────────────────────────
+    {
+        // Preserve display case from existing DB values
+        const auto orig = readFacetValueMap(db, "country");
+        QHash<QString, int> counts;
+
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db,
+                "SELECT LOWER(countrycode), COUNT(*) FROM stations"
+                " WHERE dead=0 AND countrycode != ''"
+                " GROUP BY LOWER(countrycode)",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const auto *val = sqlite3_column_text(stmt, 0);
+                if (val)
+                    counts[QString::fromUtf8(
+                        reinterpret_cast<const char*>(val))]
+                        = sqlite3_column_int(stmt, 1);
+            }
+            sqlite3_finalize(stmt);
+        }
+
+        QVector<CachedFacet> facets;
+        facets.reserve(counts.size());
+        for (auto it = counts.constBegin(); it != counts.constEnd(); ++it)
+            facets.append({QStringLiteral("country"),
+                           orig.value(it.key(), it.key()), it.value()});
+        replaceFacets(db, QStringLiteral("country"), facets);
+    }
+
+    // ── Languages ──────────────────────────────────────────────────
+    {
+        const auto orig = readFacetValueMap(db, "language");
+        QHash<QString, int> counts;
+
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db,
+                "SELECT LOWER(language), COUNT(*) FROM stations"
+                " WHERE dead=0 AND language != ''"
+                " GROUP BY LOWER(language)",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const auto *val = sqlite3_column_text(stmt, 0);
+                if (val)
+                    counts[QString::fromUtf8(
+                        reinterpret_cast<const char*>(val))]
+                        = sqlite3_column_int(stmt, 1);
+            }
+            sqlite3_finalize(stmt);
+        }
+
+        QVector<CachedFacet> facets;
+        facets.reserve(counts.size());
+        for (auto it = counts.constBegin(); it != counts.constEnd(); ++it)
+            facets.append({QStringLiteral("language"),
+                           orig.value(it.key(), it.key()), it.value()});
+        replaceFacets(db, QStringLiteral("language"), facets);
+    }
+
+    // ── Genres ─────────────────────────────────────────────────────
+    {
+        const auto orig = readFacetValueMap(db, "genre");
+        QHash<QString, int> counts;
+
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(db,
+                "SELECT LOWER(tags) FROM stations"
+                " WHERE dead=0 AND tags != ''",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const auto *val = sqlite3_column_text(stmt, 0);
+                if (val) {
+                    const QString tags = QString::fromUtf8(
+                        reinterpret_cast<const char*>(val));
+                    const auto parts = tags.split(QStringLiteral(","),
+                                                  Qt::SkipEmptyParts);
+                    for (const auto &tag : parts) {
+                        const QString t = tag.trimmed();
+                        if (!t.isEmpty())
+                            counts[t]++;
+                    }
+                }
+            }
+            sqlite3_finalize(stmt);
+        }
+
+        QVector<CachedFacet> facets;
+        facets.reserve(counts.size());
+        for (auto it = counts.constBegin(); it != counts.constEnd(); ++it)
+            facets.append({QStringLiteral("genre"),
+                           orig.value(it.key(), it.key()), it.value()});
+        replaceFacets(db, QStringLiteral("genre"), facets);
+    }
+}
+
+void RadioCache::recountFacets()
+{
+    // Delegate to the static optimised version on the main-thread handle.
+    // For large databases consider calling the static version on a
+    // worker connection to avoid blocking the GUI.
+    recountFacets(db_);
+}
 
 void RadioCache::clearAll()
 {
@@ -669,64 +809,6 @@ void RadioCache::clearAll(sqlite3 *db)
     // SQLite never shrinks the file on DROP; for a multi-GB database that
     // has been cleared many times, this can save gigabytes of disk.
     sqlite3_exec(db, "VACUUM", nullptr, nullptr, nullptr);
-}
-
-void RadioCache::recountFacets()
-{
-    if (!db_) return;
-
-    const struct { const char *kind; const char *sql; } kinds[] = {
-        { "genre",
-          "SELECT COUNT(*) FROM stations WHERE dead=0"
-          " AND ',' || LOWER(tags) || ',' LIKE ?" },
-        { "country",
-          "SELECT COUNT(*) FROM stations WHERE dead=0"
-          " AND LOWER(countrycode) = LOWER(?)" },
-        { "language",
-          "SELECT COUNT(*) FROM stations WHERE dead=0"
-          " AND LOWER(language) = LOWER(?)" },
-    };
-
-    for (const auto &k : kinds) {
-        // Get existing facets from API
-        auto existing = facets(QString::fromLatin1(k.kind));
-        if (existing.isEmpty()) continue;
-
-        QVector<CachedFacet> filtered;
-        filtered.reserve(existing.size());
-
-        for (const auto &f : existing) {
-            sqlite3_stmt *stmt = nullptr;
-            if (sqlite3_prepare_v2(db_, k.sql, -1, &stmt, nullptr) != SQLITE_OK)
-                continue;
-
-            // Bind parameter — LIKE pattern for genres, direct value for others
-            if (strcmp(k.kind, "genre") == 0) {
-                // Pattern: %,value,%
-                const QString patStr = QStringLiteral("%,")
-                    + f.value.toLower() + QStringLiteral(",%");
-                const QByteArray pat = patStr.toUtf8();
-                sqlite3_bind_text(stmt, 1, pat.constData(), -1, SQLITE_TRANSIENT);
-            } else {
-                sqlite3_bind_text(stmt, 1, toUtf8(f.value).constData(),
-                                  -1, SQLITE_TRANSIENT);
-            }
-
-            int realCount = 0;
-            if (sqlite3_step(stmt) == SQLITE_ROW)
-                realCount = sqlite3_column_int(stmt, 0);
-            sqlite3_finalize(stmt);
-
-            if (realCount > 0) {
-                CachedFacet cf = f;
-                cf.stationCount = realCount;
-                filtered.append(cf);
-            }
-        }
-
-        // Replace with real data
-        replaceFacets(QString::fromLatin1(k.kind), filtered);
-    }
 }
 
 // ── Internal helper ─────────────────────────────────────────────────────────

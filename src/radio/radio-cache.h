@@ -153,6 +153,21 @@ public:
      *  other thread).  The caller owns the open/close lifecycle. */
     static void clearAll(sqlite3 *db);
 
+    /** @brief Static overload for background-thread use.
+     *  Forces a WAL checkpoint on an arbitrary connection. */
+    static void walCheckpoint(sqlite3 *db);
+
+    /** @brief Static overload for background-thread use.
+     *
+     *  Recalculates facet stationcounts using GROUP BY (country, language)
+     *  and a single-pass hash map (genre) — 3 full scans instead of
+     *  one-per-facet.  Much faster than the instance method for large
+     *  databases.
+     *
+     *  @p progressFn  Optional callback(current_step, total_steps=3) called
+     *                 before each kind's scan.  Must be thread-safe. */
+    static void recountFacets(sqlite3 *db);
+
     /** @brief Recalculate facet stationcount from actual station data.
      *
      *  After M3U scan or API refresh, the stationcount in the facets table

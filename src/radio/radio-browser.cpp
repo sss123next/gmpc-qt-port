@@ -938,14 +938,20 @@ void RadioBrowser::startM3uDeepScan()
                        progressFn = std::move(progressFn)]() {
         int n = streamParseM3uFiles(files, dbPath, progressFn);
         qInfo() << "M3U deep scan:" << n << "unique stations written";
+
+        // Housekeeping on the same worker thread — never blocks the GUI.
+        sqlite3 *db = openWorkerDb(dbPath);
+        if (db) {
+            RadioCache::walCheckpoint(db);
+            RadioCache::recountFacets(db);
+            sqlite3_close(db);
+        }
     }).then(this, [this]() {
         if (!cache_) return;
 
         qInfo() << "M3U deep scan: done";
 
         deepScanPending_ = false;
-        cache_->walCheckpoint();
-        cache_->recountFacets();
 
         const auto st = cache_->stats();
         statusLabel_->setText(
