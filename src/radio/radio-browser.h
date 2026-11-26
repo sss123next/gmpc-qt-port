@@ -12,8 +12,11 @@
  *
  * M3U scanning is two-phase:
  *   1. Root genre files (fast, sync, ~16 ms) — 25K stations with genre
- *   2. All other .m3u files (background, chunked via QTimer) — deduped, with genre
+ *   2. All other .m3u files (background, via QtConcurrent::run) — deduped
  * Git HEAD hash is stored in SQLite to skip re-parse when unchanged.
+ *
+ * All SQLite writes and file I/O are offloaded to QThreadPool; the main
+ * thread is never blocked during refresh.
  */
 
 #include "browsers/browser-widget.h"
@@ -89,9 +92,6 @@ private slots:
     void onValidationFinished();
     void onSourceFilterChanged(int index);
 
-    /// Timer tick for background subdirectory deep scan.
-    void onM3uDeepTick();
-
 private:
     void setupUi();
     void loadStationsForFacet(const QString &kind, const QString &value);
@@ -142,16 +142,10 @@ private:
 
     // Refresh state
     bool refreshing_ = false;
+    bool deepScanPending_ = false;   ///< Phase 2 deep scan is running in background
 
     // Source filter values
     QStringList sourceFilterValues_;
-
-    // ── M3U deep scan state ─────────────────────────────────────────
-    QTimer *m3uDeepTimer_ = nullptr;
-    QVector<QString> m3uDeepFiles_;
-    int m3uDeepIndex_ = 0;
-    QSet<QByteArray> m3uDeepSeen_;   ///< URLs already in cache + new ones found
-    int m3uDeepNewStations_ = 0;      ///< new stations found in this deep scan
 };
 
 #endif // RADIO_BROWSER_H

@@ -166,13 +166,13 @@ void RadioCache::migrateSchema()
     }
 }
 
-// ── Batch writes ─────────────────────────────────────────────────────────────
+// ── Batch writes (static helpers — thread-safe, take explicit sqlite3 handle) ──
 
-void RadioCache::upsertStations(const QVector<CachedStation> &stations)
+void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stations)
 {
-    if (!db_ || stations.isEmpty()) return;
+    if (!db || stations.isEmpty()) return;
 
-    sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
 
     const char *sql = R"(
         INSERT OR REPLACE INTO stations
@@ -186,9 +186,9 @@ void RadioCache::upsertStations(const QVector<CachedStation> &stations)
     )";
 
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
         qWarning() << "RadioCache: upsert prepare failed";
-        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
         return;
     }
 
@@ -226,28 +226,27 @@ void RadioCache::upsertStations(const QVector<CachedStation> &stations)
     }
 
     sqlite3_finalize(stmt);
-    sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
-    emit cacheUpdated();
+    sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr);
 }
 
-void RadioCache::replaceFacets(const QString &kind,
+void RadioCache::replaceFacets(sqlite3 *db, const QString &kind,
                                const QVector<CachedFacet> &facets)
 {
-    if (!db_) return;
+    if (!db) return;
 
     // Prepare INSERT statement first — если не получается, не начинаем транзакцию
     const char *insertSql = "INSERT OR REPLACE INTO facets (kind, value, stationcount) VALUES (?, ?, ?)";
     sqlite3_stmt *insertStmt = nullptr;
-    if (sqlite3_prepare_v2(db_, insertSql, -1, &insertStmt, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db, insertSql, -1, &insertStmt, nullptr) != SQLITE_OK)
         return;
 
-    sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
 
     // Delete old facets of this kind
     {
         sqlite3_stmt *delStmt = nullptr;
         const QByteArray k = toUtf8(kind);
-        if (sqlite3_prepare_v2(db_,
+        if (sqlite3_prepare_v2(db,
                 "DELETE FROM facets WHERE kind = ?", -1, &delStmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(delStmt, 1, k.constData(), -1, SQLITE_TRANSIENT);
             sqlite3_step(delStmt);
@@ -271,19 +270,17 @@ void RadioCache::replaceFacets(const QString &kind,
     sqlite3_finalize(insertStmt);
 
     if (ok)
-        sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr);
+        sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr);
     else
-        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
-
-    emit cacheUpdated();
+        sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
 }
 
-void RadioCache::setMeta(const QString &key, const QString &value)
+void RadioCache::setMeta(sqlite3 *db, const QString &key, const QString &value)
 {
-    if (!db_) return;
+    if (!db) return;
 
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_,
+    if (sqlite3_prepare_v2(db,
             "INSERT OR REPLACE INTO source_meta (key, val) VALUES (?, ?)",
             -1, &stmt, nullptr) != SQLITE_OK) return;
 
@@ -291,6 +288,25 @@ void RadioCache::setMeta(const QString &key, const QString &value)
     sqlite3_bind_text(stmt, 2, toUtf8(value).constData(), -1, SQLITE_TRANSIENT);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+}
+
+// ── Instance methods (delegate to static, emit signals) ─────────────────────
+
+void RadioCache::upsertStations(const QVector<CachedStation> &stations)
+{
+    upsertStations(db_, stations);
+    emit cacheUpdated();
+}
+
+void RadioCache::replaceFacets(const QString &kind, const QVector<CachedFacet> &facets)
+{
+    replaceFacets(db_, kind, facets);
+    emit cacheUpdated();
+}
+
+void RadioCache::setMeta(const QString &key, const QString &value)
+{
+    setMeta(db_, key, value);
 }
 
 QString RadioCache::meta(const QString &key, const QString &defaultValue) const

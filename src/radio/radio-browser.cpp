@@ -40,6 +40,20 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QCryptographicHash>
+#include <QtConcurrent>
+
+// ── Helper: open a sqlite3 connection for background-thread writes ──────────
+// Each background task opens its own connection to the same database file;
+// WAL mode allows concurrent readers + one writer without conflicts.
+static sqlite3 *openWorkerDb(const QString &path)
+{
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK)
+        return nullptr;
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    return db;
+}
 
 // ── Proxy for left-panel tree search ─────────────────────────────────────────
 
@@ -115,10 +129,6 @@ RadioBrowser::RadioBrowser(Connection *conn, MpdCommands *cmds,
 
 RadioBrowser::~RadioBrowser()
 {
-    if (m3uDeepTimer_) {
-        m3uDeepTimer_->stop();
-        delete m3uDeepTimer_;
-    }
 }
 
 // ── UI setup ────────────────────────────────────────────────────────────────
@@ -228,12 +238,6 @@ void RadioBrowser::setupUi()
             this, [this](const QString &msg) {
         statusLabel_->setText(msg);
     });
-
-    // ── Deep scan timer (lazily created) ──────────────────────────────
-    m3uDeepTimer_ = new QTimer(this);
-    m3uDeepTimer_->setInterval(0);
-    connect(m3uDeepTimer_, &QTimer::timeout,
-            this, &RadioBrowser::onM3uDeepTick);
 
     setEnabled(false);
     updateStatusText();
@@ -349,10 +353,6 @@ void RadioBrowser::onRefreshClicked()
     if (refreshing_) return;
     if (!cache_) return;
 
-    // Stop any ongoing deep scan
-    if (m3uDeepTimer_)
-        m3uDeepTimer_->stop();
-
     // Clear stale API queue
     if (api_)
         api_->clearPending();
@@ -376,10 +376,6 @@ void RadioBrowser::onClearClicked()
 
     if (btn != QMessageBox::Yes)
         return;
-
-    // Stop any ongoing deep scan
-    if (m3uDeepTimer_)
-        m3uDeepTimer_->stop();
 
     // Show clearing state (no model refresh — cache still has old data,
     // but we'll refresh after clearing)
@@ -497,28 +493,49 @@ void RadioBrowser::refreshCacheFromAllSources()
 
     statusLabel_->setText(tr("Refreshing radio stations…"));
 
-    // ── Radio-Browser API ──────────────────────────────────────────
+    // ── Radio-Browser API — writes are offloaded to QThreadPool via
+    // QtConcurrent::run; the main thread is never blocked by SQLite I/O. ────
     if (api_) {
         statusLabel_->setText(tr("Fetching tags…"));
         api_->fetchTags([this, onTaskDone](QVector<CachedFacet> genres) {
-            if (cache_) {
-                cache_->replaceFacets(QStringLiteral("genre"), genres);
-                cache_->setMeta(QStringLiteral("last_genre_sync"),
+            const QString path = cache_ ? cache_->dbPath() : QString();
+            if (path.isEmpty()) { onTaskDone(); return; }
+            QtConcurrent::run([path, genres = std::move(genres)]() {
+                sqlite3 *db = openWorkerDb(path);
+                if (!db) return;
+                RadioCache::replaceFacets(db, QStringLiteral("genre"), genres);
+                RadioCache::setMeta(db, QStringLiteral("last_genre_sync"),
                     QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-            }
-            onTaskDone();
+                sqlite3_close(db);
+            }).then(this, [onTaskDone]() {
+                onTaskDone();
+            });
         });
 
         api_->fetchCountries([this, onTaskDone](QVector<CachedFacet> countries) {
-            if (cache_)
-                cache_->replaceFacets(QStringLiteral("country"), countries);
-            onTaskDone();
+            const QString path = cache_ ? cache_->dbPath() : QString();
+            if (path.isEmpty()) { onTaskDone(); return; }
+            QtConcurrent::run([path, countries = std::move(countries)]() {
+                sqlite3 *db = openWorkerDb(path);
+                if (!db) return;
+                RadioCache::replaceFacets(db, QStringLiteral("country"), countries);
+                sqlite3_close(db);
+            }).then(this, [onTaskDone]() {
+                onTaskDone();
+            });
         });
 
         api_->fetchLanguages([this, onTaskDone](QVector<CachedFacet> languages) {
-            if (cache_)
-                cache_->replaceFacets(QStringLiteral("language"), languages);
-            onTaskDone();
+            const QString path = cache_ ? cache_->dbPath() : QString();
+            if (path.isEmpty()) { onTaskDone(); return; }
+            QtConcurrent::run([path, languages = std::move(languages)]() {
+                sqlite3 *db = openWorkerDb(path);
+                if (!db) return;
+                RadioCache::replaceFacets(db, QStringLiteral("language"), languages);
+                sqlite3_close(db);
+            }).then(this, [onTaskDone]() {
+                onTaskDone();
+            });
         });
 
         RadioBrowserApi::SearchParams params;
@@ -528,42 +545,44 @@ void RadioBrowser::refreshCacheFromAllSources()
         statusLabel_->setText(tr("Fetching stations…"));
         api_->searchStations(params,
             [this, onTaskDone](QVector<RadioBrowserApi::RawStation> rawStations) {
-            if (cache_) {
-                QVector<CachedStation> batch;
-                batch.reserve(rawStations.size());
-                statusLabel_->setText(
-                    tr("Saving %1 stations…").arg(rawStations.size()));
-                for (const auto &rs : rawStations) {
-                    CachedStation s;
-                    s.stationuuid  = rs.stationuuid;
-                    s.changeuuid   = rs.changeuuid;
-                    s.name         = rs.name;
-                    s.url          = rs.url;
-                    s.urlResolved  = rs.urlResolved;
-                    s.homepage     = rs.homepage;
-                    s.favicon      = rs.favicon;
-                    s.tags         = rs.tags;
-                    s.countrycode  = rs.countrycode;
-                    s.language     = rs.language;
-                    s.codec        = rs.codec;
-                    s.bitrate      = rs.bitrate;
-                    s.hls          = rs.hls;
-                    s.lastcheckok  = rs.lastcheckok;
-                    s.clickcount   = rs.clickcount;
-                    s.clicktrend   = rs.clicktrend;
-                    s.votes        = rs.votes;
-                    s.source       = QStringLiteral("radio-browser");
-                    batch.append(s);
-                }
-                // Defer SQL write to next event-loop iteration so the network
-                // callback returns immediately and the UI can repaint.
-                QTimer::singleShot(0, this, [this, batch, onTaskDone]() {
-                    cache_->upsertStations(batch);
-                    onTaskDone();
-                });
-            } else {
-                onTaskDone();
+            if (!cache_) { onTaskDone(); return; }
+
+            // Convert to CachedStation on main thread (fast, no I/O).
+            QVector<CachedStation> batch;
+            batch.reserve(rawStations.size());
+            for (const auto &rs : rawStations) {
+                CachedStation s;
+                s.stationuuid  = rs.stationuuid;
+                s.changeuuid   = rs.changeuuid;
+                s.name         = rs.name;
+                s.url          = rs.url;
+                s.urlResolved  = rs.urlResolved;
+                s.homepage     = rs.homepage;
+                s.favicon      = rs.favicon;
+                s.tags         = rs.tags;
+                s.countrycode  = rs.countrycode;
+                s.language     = rs.language;
+                s.codec        = rs.codec;
+                s.bitrate      = rs.bitrate;
+                s.hls          = rs.hls;
+                s.lastcheckok  = rs.lastcheckok;
+                s.clickcount   = rs.clickcount;
+                s.clicktrend   = rs.clicktrend;
+                s.votes        = rs.votes;
+                s.source       = QStringLiteral("radio-browser");
+                batch.append(s);
             }
+
+            // Write on background thread.
+            const QString path = cache_->dbPath();
+            QtConcurrent::run([path, batch = std::move(batch)]() {
+                sqlite3 *db = openWorkerDb(path);
+                if (!db) return;
+                RadioCache::upsertStations(db, batch);
+                sqlite3_close(db);
+            }).then(this, [onTaskDone]() {
+                onTaskDone();
+            });
         });
     }
 
@@ -581,18 +600,19 @@ void RadioBrowser::onRefreshComplete()
     refreshBtn_->setText(tr("↻ Refresh"));
 
     if (cache_) {
-        // Show data immediately; defer housekeeping (WAL + recount) so the
-        // event loop can paint the tree before we do heavier SQLite work.
         const auto st = cache_->stats();
         statusLabel_->setText(
             tr("Loaded — %1 stations, %2 genres")
             .arg(st.totalStations).arg(st.facetCount[0]));
 
-        QTimer::singleShot(0, this, [this]() {
+        // If a deep scan is running in background it will do housekeeping
+        // (walCheckpoint + recountFacets) when it finishes.  Otherwise we
+        // do it now.
+        if (!deepScanPending_) {
             cache_->walCheckpoint();
             cache_->recountFacets();
             emit cache_->cacheUpdated();
-        });
+        }
     } else {
         statusLabel_->setText(tr("Refresh complete"));
     }
@@ -603,7 +623,7 @@ void RadioBrowser::onRefreshComplete()
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── M3U: Phase 1 — Root genre files (fast, has genre) ───────────────────────
+// ── M3U: Phase 1 — Root genre files ─────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
 void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
@@ -614,7 +634,6 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
     }
 
     // ── Git hash check ─────────────────────────────────────────────
-    // If HEAD hash matches stored hash, M3U data is already current.
     const QString headHash = m3u_->getHeadHash();
     const QString storedHash = cache_->meta(QStringLiteral("m3u_head_hash"));
     if (!headHash.isEmpty() && headHash == storedHash && cache_->hasData()) {
@@ -623,152 +642,141 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
         return;
     }
 
-    // ── Phase 1: Root genre files ─────────────────────────────────
-    // These 95 files have stations organised by genre (rock.m3u → genre=rock).
-    // Fast (~16 ms), and the genre info is correct.
+    // ── Phase 1: Root genre files (~16 ms, fast enough for main thread) ──
     statusLabel_->setText(tr("Parsing genre files…"));
     auto rootResult = m3u_->scanRootGenreFiles();
     qInfo() << "M3U: root genre files ->" << rootResult.stations.size() << "stations";
 
+    // Convert to CachedStation on main thread.
+    QVector<CachedStation> batch;
     if (!rootResult.stations.isEmpty()) {
-        QVector<CachedStation> batch;
         batch.reserve(rootResult.stations.size());
         for (const auto &rs : rootResult.stations)
             batch.append(rawToCached(rs));
-        cache_->upsertStations(batch);
     }
 
-    // Save git hash (deep scan will be skipped on subsequent runs too)
-    if (!headHash.isEmpty())
-        cache_->setMeta(QStringLiteral("m3u_head_hash"), headHash);
+    // Write to SQLite and start deep scan on background thread.
+    const QString dbPath = cache_->dbPath();
+    const QString headCopy = headHash;
+    QSet<QByteArray> seenUrls = std::move(rootResult.seenUrls);
 
-    statusLabel_->setText(
-        tr("Genre stations loaded — now deep-scanning subdirectories…"));
+    QtConcurrent::run([dbPath, batch = std::move(batch), headCopy]() {
+        sqlite3 *db = openWorkerDb(dbPath);
+        if (!db) return;
+        if (!batch.isEmpty())
+            RadioCache::upsertStations(db, batch);
+        if (!headCopy.isEmpty())
+            RadioCache::setMeta(db, QStringLiteral("m3u_head_hash"), headCopy);
+        sqlite3_close(db);
+    }).then(this, [this, onTaskDone, seenUrls = std::move(seenUrls)]() {
+        statusLabel_->setText(
+            tr("Genre stations loaded — scanning subdirectories in background…"));
 
-    // ── Phase 2: Deep scan (background) ───────────────────────────
-    // All remaining .m3u files (subdirectories) are scanned in background.
-    // Each station gets a genre from its source filename.
-    // This replaces the old full-sync scan but runs asynchronously.
-    startM3uDeepScan(rootResult.seenUrls);
+        // Phase 2: Deep scan (background thread, not counted in tasks).
+        startM3uDeepScan(std::move(seenUrls));
 
-    // Fast scan is complete — signal the refresh orchestrator.
-    if (onTaskDone) onTaskDone();
+        // Phase 1 done — signal the refresh orchestrator.
+        if (onTaskDone) onTaskDone();
+    });
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── M3U: Phase 2 — Background deep scan of remaining .m3u files ─────────────
+// ── M3U: Phase 2 — Deep scan (background, all subdirectory .m3u files) ──────
 // ══════════════════════════════════════════════════════════════════════════════
 
 void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
 {
-    if (!m3u_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists())
-        return;
-
-    // Collect all non-root .m3u files (subdirectories, skip aggregate ---*)
-    m3uDeepFiles_.clear();
-    m3uDeepIndex_ = 0;
-    m3uDeepNewStations_ = 0;
-    m3uDeepSeen_ = std::move(seenUrls);
-
-    QDirIterator it(m3u_->rootDir(), {QStringLiteral("*.m3u")},
-                    QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QString fp = it.next();
-        const QFileInfo fi(fp);
-
-        // Skip root-level files (already processed by Phase 1)
-        if (fi.absolutePath() == QDir(m3u_->rootDir()).absolutePath())
-            continue;
-
-        // Skip aggregate files
-        const QString baseName = fi.completeBaseName();
-        if (baseName.startsWith(QStringLiteral("---")) ||
-            baseName.startsWith(QLatin1Char('+')))
-            continue;
-
-        m3uDeepFiles_.append(fp);
-    }
-
-    if (m3uDeepFiles_.isEmpty()) {
-        qInfo() << "M3U deep scan: no files to scan";
+    if (!m3u_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
+        deepScanPending_ = false;
         return;
     }
 
-    qInfo() << "M3U deep scan:" << m3uDeepFiles_.size() << "files to scan";
-    statusLabel_->setText(
-        tr("Scanning M3U files… 0 / %1")
-        .arg(m3uDeepFiles_.size()));
+    deepScanPending_ = true;
+    statusLabel_->setText(tr("Scanning M3U files…"));
 
-    m3uDeepTimer_->start();
-}
+    const QString rootDir = m3u_->rootDir();
+    const QString dbPath = cache_->dbPath();
 
-void RadioBrowser::onM3uDeepTick()
-{
-    if (!m3u_ || !cache_) {
-        m3uDeepTimer_->stop();
-        return;
-    }
-
-    constexpr int kFilesPerTick = 20;   // more per tick since raw parser is fast
-    constexpr int kBatchWrite = 500;     // smaller batches → shorter block per tick
-
-    QVector<CachedStation> batch;
-    batch.reserve(kBatchWrite);
-
-    int processed = 0;
-    for (; processed < kFilesPerTick && m3uDeepIndex_ < m3uDeepFiles_.size();
-         ++processed, ++m3uDeepIndex_)
-    {
-        const QString &fp = m3uDeepFiles_[m3uDeepIndex_];
-
-        QFile f(fp);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        QByteArray content = f.readAll();
-        f.close();
-
-        auto raw = m3u_->parseContent(content);  // static method, accessible via m3u_
-        for (auto &rs : raw) {
-            if (m3uDeepSeen_.contains(rs.url))
-                continue;
-            m3uDeepSeen_.insert(rs.url);
-
-            // Set genre from filename
-            const QString baseName = QFileInfo(fp).completeBaseName();
-            if (!baseName.startsWith(QStringLiteral("---")) &&
-                !baseName.startsWith(QLatin1Char('+')))
-                rs.genre = baseName.toUtf8().toLower();
-
-            batch.append(rawToCached(rs));
-            ++m3uDeepNewStations_;
+    QtConcurrent::run([rootDir, dbPath, seenUrls = std::move(seenUrls)]() {
+        // Collect subdirectory .m3u files (skip root level, skip aggregate)
+        QStringList files;
+        {
+            QDirIterator it(rootDir, {QStringLiteral("*.m3u")},
+                            QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString fp = it.next();
+                const QFileInfo fi(fp);
+                if (fi.absolutePath() == QDir(rootDir).absolutePath())
+                    continue;
+                const QString baseName = fi.completeBaseName();
+                if (baseName.startsWith(QStringLiteral("---")) ||
+                    baseName.startsWith(QLatin1Char('+')))
+                    continue;
+                files.append(fp);
+            }
         }
-    }
 
-    if (!batch.isEmpty())
-        cache_->upsertStations(batch);
+        // Read, parse, dedup
+        QSet<QByteArray> seen = std::move(seenUrls);
+        QVector<CachedStation> allNew;
+        allNew.reserve(static_cast<int>(files.size()) * 8);
 
-    // Update progress — heavier reward: show both files & stations added
-    statusLabel_->setText(
-        tr("Scanning M3U files… %1 / %2  (%3 found)")
-        .arg(m3uDeepIndex_).arg(m3uDeepFiles_.size()).arg(m3uDeepNewStations_));
+        for (const QString &fp : files) {
+            QFile f(fp);
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QByteArray content = f.readAll();
+            f.close();
 
-    // Done?
-    if (m3uDeepIndex_ >= m3uDeepFiles_.size()) {
-        m3uDeepTimer_->stop();
+            auto raw = LocalM3uCatalog::parseContent(content);
+            const QByteArray baseName =
+                QFileInfo(fp).completeBaseName().toUtf8().toLower();
+            const bool skipBase = baseName.startsWith("---")
+                               || baseName.startsWith("+");
+
+            for (auto &rs : raw) {
+                if (seen.contains(rs.url))
+                    continue;
+                seen.insert(rs.url);
+
+                if (!skipBase)
+                    rs.genre = baseName;
+
+                const QByteArray urlHash = QCryptographicHash::hash(
+                    rs.url, QCryptographicHash::Sha1);
+                CachedStation s;
+                s.stationuuid = QStringLiteral("m3u-")
+                    + QString::fromLatin1(urlHash.toHex().left(32));
+                s.name        = QString::fromUtf8(rs.name);
+                s.url         = QString::fromUtf8(rs.url);
+                s.urlResolved = s.url;
+                s.tags        = QString::fromUtf8(rs.genre);
+                s.codec       = QString::fromUtf8(rs.codec);
+                s.bitrate     = rs.bitrate;
+                s.source      = QString::fromUtf8(rs.source);
+                allNew.append(s);
+            }
+        }
+
+        // Write to SQLite
+        sqlite3 *db = openWorkerDb(dbPath);
+        if (db) {
+            if (!allNew.isEmpty())
+                RadioCache::upsertStations(db, allNew);
+            sqlite3_close(db);
+        }
+    }).then(this, [this]() {
+        deepScanPending_ = false;
         cache_->walCheckpoint();
-        cache_->recountFacets();   // remove empty categories, fix counts
-        qInfo() << "M3U deep scan: done,"
-                << m3uDeepNewStations_ << "stations added";
+        cache_->recountFacets();
+        qInfo() << "M3U deep scan: done";
 
         const auto st = cache_->stats();
         statusLabel_->setText(
             tr("M3U scan done — %1 stations total").arg(st.totalStations));
-
-        // Reset status after 15 s
-        QTimer::singleShot(15000, this, [this]() {
-            if (!refreshing_) updateStatusText();
-        });
-    }
+        emit cache_->cacheUpdated();
+        updateStatusText();
+    });
 }
 
 #include "radio-browser.moc"

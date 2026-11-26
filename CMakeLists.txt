@@ -11,7 +11,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC OFF)  # no .ui files — pure code layout
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Svg LinguistTools)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Svg Concurrent LinguistTools)
 if(NOT WIN32)
     find_package(Qt6 REQUIRED COMPONENTS DBus)
 endif()
@@ -223,6 +223,7 @@ target_link_libraries(gmpc-qt PRIVATE
     Qt6::Widgets
     Qt6::Network
     Qt6::Svg
+    Qt6::Concurrent
     PkgConfig::LIBMPDCLIENT
     PkgConfig::SQLITE3
     PkgConfig::CURL

@@ -79,6 +79,8 @@ public:
     void close();
     /// True after a successful open().
     bool isOpen() const { return open_; }
+    /// The database file path (empty if not opened).
+    QString dbPath() const { return dbPath_; }
 
     // -- Batch writes (transactional) ----------------------------------------
     /// Upsert a batch of stations in a single transaction.
@@ -87,6 +89,17 @@ public:
     void replaceFacets(const QString &kind, const QVector<CachedFacet> &facets);
     /// Store a key-value pair in source_meta (e.g. last_sync, junguler_commit).
     void setMeta(const QString &key, const QString &value);
+
+    // -- Static write helpers (thread-safe, usable from any thread) ---------
+    /** @brief Upsert stations on an externally-owned sqlite3 connection.
+     *  The caller must open/close the connection; this method starts and
+     *  commits its own transaction. */
+    static void upsertStations(sqlite3 *db, const QVector<CachedStation> &stations);
+    /// Replace facets of one kind on an externally-owned connection.
+    static void replaceFacets(sqlite3 *db, const QString &kind,
+                              const QVector<CachedFacet> &facets);
+    /// Set a source_meta key on an externally-owned connection.
+    static void setMeta(sqlite3 *db, const QString &key, const QString &value);
     /// Retrieve a metadata value.
     QString meta(const QString &key, const QString &defaultValue = {}) const;
 
