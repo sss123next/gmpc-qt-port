@@ -525,9 +525,13 @@ void RadioBrowser::refreshCacheFromAllSources()
     }
     dataLoaded_ = true;
 
-    // Count expected tasks (API calls)
+    // Count expected tasks: API stations + M3U fast scan.
+    // Facets are NOT written from API data — they are recalculated from
+    // the stations table by recountFacets() after all writes complete.
+    // This avoids a race where API facet writes overwrite the correct
+    // counts produced by recountFacets() after the deep scan.
     int tasksTotal = 0;
-    if (api_) tasksTotal += 4;  // tags, countries, languages, stations
+    if (api_) tasksTotal += 1;  // stations
     tasksTotal++;  // M3U fast scan
 
     struct RefreshState {
@@ -552,48 +556,6 @@ void RadioBrowser::refreshCacheFromAllSources()
     // ── Radio-Browser API — writes are offloaded to QThreadPool via
     // QtConcurrent::run; the main thread is never blocked by SQLite I/O. ────
     if (api_) {
-        statusLabel_->setText(tr("Fetching tags…"));
-        api_->fetchTags([this, onTaskDone](QVector<CachedFacet> genres) {
-            const QString path = cache_ ? cache_->dbPath() : QString();
-            if (path.isEmpty()) { onTaskDone(); return; }
-            QtConcurrent::run([path, genres = std::move(genres)]() {
-                sqlite3 *db = openWorkerDb(path);
-                if (!db) return;
-                RadioCache::replaceFacets(db, QStringLiteral("genre"), genres);
-                RadioCache::setMeta(db, QStringLiteral("last_genre_sync"),
-                    QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-                sqlite3_close(db);
-            }).then(this, [onTaskDone]() {
-                onTaskDone();
-            });
-        });
-
-        api_->fetchCountries([this, onTaskDone](QVector<CachedFacet> countries) {
-            const QString path = cache_ ? cache_->dbPath() : QString();
-            if (path.isEmpty()) { onTaskDone(); return; }
-            QtConcurrent::run([path, countries = std::move(countries)]() {
-                sqlite3 *db = openWorkerDb(path);
-                if (!db) return;
-                RadioCache::replaceFacets(db, QStringLiteral("country"), countries);
-                sqlite3_close(db);
-            }).then(this, [onTaskDone]() {
-                onTaskDone();
-            });
-        });
-
-        api_->fetchLanguages([this, onTaskDone](QVector<CachedFacet> languages) {
-            const QString path = cache_ ? cache_->dbPath() : QString();
-            if (path.isEmpty()) { onTaskDone(); return; }
-            QtConcurrent::run([path, languages = std::move(languages)]() {
-                sqlite3 *db = openWorkerDb(path);
-                if (!db) return;
-                RadioCache::replaceFacets(db, QStringLiteral("language"), languages);
-                sqlite3_close(db);
-            }).then(this, [onTaskDone]() {
-                onTaskDone();
-            });
-        });
-
         RadioBrowserApi::SearchParams params;
         params.limit = 200;
         params.order = QStringLiteral("clickcount");
@@ -656,18 +618,40 @@ void RadioBrowser::onRefreshComplete()
     refreshBtn_->setText(tr("↻ Refresh"));
 
     if (cache_) {
-        const auto st = cache_->stats();
-        statusLabel_->setText(
-            tr("Loaded — %1 stations, %2 genres")
-            .arg(st.totalStations).arg(st.facetCount[0]));
-
-        // If a deep scan is running in background it will do housekeeping
-        // (walCheckpoint + recountFacets) when it finishes.  Otherwise we
-        // do it now.
+        // Always recalculate facet counts from actual station data in the
+        // background — never block the GUI.  If a deep scan is running it
+        // will do its own housekeeping; we skip to avoid double work and
+        // let the deep scan's .then() update the UI with final counts.
         if (!deepScanPending_) {
-            cache_->walCheckpoint();
-            cache_->recountFacets();
-            emit cache_->cacheUpdated();
+            const QString path = cache_->dbPath();
+            QtConcurrent::run([path]() {
+                sqlite3 *db = openWorkerDb(path);
+                if (!db) return;
+                RadioCache::walCheckpoint(db);
+                RadioCache::recountFacets(db);
+                sqlite3_close(db);
+            }).then(this, [this]() {
+                if (!cache_) return;
+                treeModel_->refresh();
+                const auto st = cache_->stats();
+                statusLabel_->setText(
+                    tr("Loaded — %1 stations, %2 genres")
+                    .arg(st.totalStations).arg(st.facetCount[0]));
+                emit cache_->cacheUpdated();
+                updateStatusText();
+                refreshBtn_->setEnabled(true);
+                refreshBtn_->setText(tr("↻ Refresh"));
+            });
+        } else {
+            // Deep scan will do housekeeping and UI update when finished.
+            // Show a provisional status so the user knows something is
+            // happening.
+            const auto st = cache_->stats();
+            statusLabel_->setText(
+                tr("Loaded — %1 stations (deep scan running…)")
+                .arg(st.totalStations));
+            refreshBtn_->setEnabled(true);
+            refreshBtn_->setText(tr("↻ Refresh"));
         }
     } else {
         statusLabel_->setText(tr("Refresh complete"));
