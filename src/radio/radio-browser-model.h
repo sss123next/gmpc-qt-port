@@ -50,6 +50,9 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const override;
 
+    /// Column indices
+    enum Column { kName = 0, kStationCount = 1, kColumnCount = 2 };
+
     /// Reload all facet data from the cache.
     void refresh();
 

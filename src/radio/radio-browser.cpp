@@ -72,6 +72,7 @@ public:
         : QSortFilterProxyModel(parent) {
         setFilterCaseSensitivity(Qt::CaseInsensitive);
         setFilterRole(Qt::DisplayRole);
+        setFilterKeyColumn(RadioBrowserModel::kName);
     }
 protected:
     bool filterAcceptsRow(int sourceRow,
@@ -79,10 +80,27 @@ protected:
         if (!sourceParent.isValid())
             return true;
         const auto srcModel = sourceModel();
-        const auto idx = srcModel->index(sourceRow, 0, sourceParent);
+        const auto idx = srcModel->index(sourceRow, RadioBrowserModel::kName, sourceParent);
         if (!idx.isValid()) return false;
         return srcModel->data(idx, Qt::DisplayRole).toString()
                .contains(filterRegularExpression());
+    }
+
+    bool lessThan(const QModelIndex &left,
+                  const QModelIndex &right) const override {
+        // Keep the three root items (Genres, Countries, Languages) in
+        // their fixed order regardless of sort column.
+        if (!left.parent().isValid() && !right.parent().isValid())
+            return left.row() < right.row();
+
+        // Facet children: sort by name (col 0) or station count (col 1).
+        if (left.column() == RadioBrowserModel::kStationCount) {
+            const int lv = sourceModel()->data(left, Qt::DisplayRole).toInt();
+            const int rv = sourceModel()->data(right, Qt::DisplayRole).toInt();
+            return lv < rv;
+        }
+        // Default string comparison for the name column
+        return QSortFilterProxyModel::lessThan(left, right);
     }
 };
 
@@ -197,10 +215,17 @@ void RadioBrowser::setupUi()
 
     treeView_ = new QTreeView(this);
     treeView_->setModel(treeProxy_);
-    treeView_->setHeaderHidden(true);
     treeView_->setAnimated(true);
     treeView_->setIndentation(16);
     treeView_->setExpandsOnDoubleClick(true);
+    treeView_->setSortingEnabled(true);
+    treeView_->header()->setStretchLastSection(false);
+    treeView_->header()->setSectionResizeMode(
+        RadioBrowserModel::kName, QHeaderView::Stretch);
+    treeView_->header()->setSectionResizeMode(
+        RadioBrowserModel::kStationCount, QHeaderView::ResizeToContents);
+    // Default sort: alphabetically by name
+    treeView_->sortByColumn(RadioBrowserModel::kName, Qt::AscendingOrder);
     connect(treeView_->selectionModel(), &QItemSelectionModel::currentChanged,
             this, &RadioBrowser::onFacetSelected);
     splitter_->addWidget(treeView_);

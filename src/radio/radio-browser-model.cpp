@@ -116,12 +116,12 @@ int RadioBrowserModel::rowCount(const QModelIndex &parent) const
 
 int RadioBrowserModel::columnCount(const QModelIndex &) const
 {
-    return 1;  // single column: facet name
+    return kColumnCount;  // name + station count
 }
 
 QVariant RadioBrowserModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid())
+    if (!index.isValid() || index.column() >= kColumnCount)
         return {};
 
     const int id = static_cast<int>(index.internalId());
@@ -133,19 +133,24 @@ QVariant RadioBrowserModel::data(const QModelIndex &index, int role) const
     switch (role) {
     case Qt::DisplayRole: {
         if (id < kRootCount) {
-            // Root names
-            switch (node.type) {
-            case NodeType::RootGenres:    return tr("Genres");
-            case NodeType::RootCountries: return tr("Countries");
-            case NodeType::RootLanguages: return tr("Languages");
-            default: return {};
+            if (index.column() == kName) {
+                switch (node.type) {
+                case NodeType::RootGenres:    return tr("Genres");
+                case NodeType::RootCountries: return tr("Countries");
+                case NodeType::RootLanguages: return tr("Languages");
+                default: return {};
+                }
             }
+            return {};  // no count for root items
         }
-        // Facet value + count
-        return QStringLiteral("%1 (%2)").arg(node.value).arg(node.stationCount);
+        if (index.column() == kName)
+            return node.value;
+        if (index.column() == kStationCount)
+            return node.stationCount;
+        return {};
     }
     case Qt::ToolTipRole: {
-        if (id < kRootCount)
+        if (id < kRootCount || index.column() != kName)
             return {};
         return QStringLiteral("%1 — %2 stations").arg(node.value).arg(node.stationCount);
     }
@@ -161,8 +166,8 @@ QVariant RadioBrowserModel::headerData(int section, Qt::Orientation orientation,
 {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
         return {};
-    if (section == 0)
-        return tr("Category");
+    if (section == kName)        return tr("Category");
+    if (section == kStationCount) return tr("Stations");
     return {};
 }
 
