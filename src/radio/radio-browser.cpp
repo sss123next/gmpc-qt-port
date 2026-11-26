@@ -42,12 +42,15 @@
 #include <QCryptographicHash>
 #include <QtConcurrent>
 #include <QThreadPool>
+#include <QMutex>
+#include <QWaitCondition>
+#include <QQueue>
 #include <atomic>
-#include <QThreadPool>
 
-// ── Helper: open a sqlite3 connection for background-thread writes ──────────
-// Each background task opens its own connection to the same database file;
-// WAL mode allows concurrent readers + one writer without conflicts.
+// ── Helper: open a sqlite3 connection for background writes ─────────────────
+// Used by the single writer thread in the producer-consumer pipeline and by
+// the housekeeping tasks (walCheckpoint + recountFacets).  WAL mode keeps
+// reads non-blocking while the writer holds the write lock briefly.
 // Returns null if the database file does not exist or cannot be opened.
 static sqlite3 *openWorkerDb(const QString &path)
 {
@@ -616,15 +619,20 @@ void RadioBrowser::onRefreshComplete()
     refreshing_ = false;
 
     treeModel_->refresh();
-    refreshBtn_->setEnabled(true);
-    refreshBtn_->setText(tr("↻ Refresh"));
 
     if (cache_) {
-        // Always recalculate facet counts from actual station data in the
-        // background — never block the GUI.  If a deep scan is running it
-        // will do its own housekeeping; we skip to avoid double work and
-        // let the deep scan's .then() update the UI with final counts.
-        if (!deepScanPending_) {
+        if (deepScanPending_) {
+            // Deep scan is still running in background (producer-consumer).
+            // It will do its own housekeeping (walCheckpoint + recountFacets)
+            // and call onM3uDeepScanDone when finished.  Keep the button
+            // disabled so the user knows something is still happening.
+            const auto st = cache_->stats();
+            statusLabel_->setText(
+                tr("Loaded \u2014 %1 stations (\u2750 deep scan in progress\u2026)")
+                .arg(st.totalStations));
+            // refreshBtn_ stays disabled; onM3uDeepScanDone will re-enable it.
+        } else {
+            // No deep scan: do housekeeping in background, then update UI.
             const QString path = cache_->dbPath();
             QtConcurrent::run([path]() {
                 sqlite3 *db = openWorkerDb(path);
@@ -637,26 +645,18 @@ void RadioBrowser::onRefreshComplete()
                 treeModel_->refresh();
                 const auto st = cache_->stats();
                 statusLabel_->setText(
-                    tr("Loaded — %1 stations, %2 genres")
+                    tr("Loaded \u2014 %1 stations, %2 genres")
                     .arg(st.totalStations).arg(st.facetCount[0]));
                 emit cache_->cacheUpdated();
                 updateStatusText();
                 refreshBtn_->setEnabled(true);
-                refreshBtn_->setText(tr("↻ Refresh"));
+                refreshBtn_->setText(tr("\u21BB Refresh"));
             });
-        } else {
-            // Deep scan will do housekeeping and UI update when finished.
-            // Show a provisional status so the user knows something is
-            // happening.
-            const auto st = cache_->stats();
-            statusLabel_->setText(
-                tr("Loaded — %1 stations (deep scan running…)")
-                .arg(st.totalStations));
-            refreshBtn_->setEnabled(true);
-            refreshBtn_->setText(tr("↻ Refresh"));
         }
     } else {
         statusLabel_->setText(tr("Refresh complete"));
+        refreshBtn_->setEnabled(true);
+        refreshBtn_->setText(tr("\u21BB Refresh"));
     }
 
     QTimer::singleShot(30000, this, [this]() {
@@ -734,6 +734,28 @@ static const char *kAggregateFiles[] = {
     "---everything-checked-repo.m3u",
 };
 
+// ── Producer-consumer shared types ──────────────────────────────────────────
+
+/// One batch of parsed stations, enqueued by a parser and dequeued by the writer.
+struct StationBatch {
+    QVector<CachedStation> stations;
+};
+
+/// Shared state for the M3U producer-consumer pipeline.
+struct M3uWork {
+    QMutex mutex;
+    QWaitCondition cond;       // writer waits here for batches
+    QWaitCondition parserCond; // parsers wait here when queue is full (back-pressure)
+    QQueue<StationBatch> queue;
+    std::atomic<int> parsersRemaining{0};
+    int totalStations{0};
+    QObject *owner = nullptr;
+
+    /// Maximum batches in flight before parsers block (back-pressure).
+    /// At 5000 stations/batch × this depth = max queue memory.
+    static constexpr int kMaxQueueDepth = 4;
+};
+
 /** @brief Fast pre-count of M3U stations (no SHA1, no QString, no SQLite). */
 static int countM3uStations(const QStringList &filePaths)
 {
@@ -750,39 +772,32 @@ static int countM3uStations(const QStringList &filePaths)
     return total;
 }
 
-/** @brief Process one group of M3U files, write stations in batches.
+/** @brief Parse one group of M3U files and push batched stations to a shared
+ *         work queue for the single writer thread.
  *
- *  Opens a dedicated sqlite3 connection.  @p groupIndex / @p totalGroups
- *  are used for progress reporting.  @p totalStations is the grand total
- *  across all groups (pre-counted). */
-static int processM3uFileGroup(const QStringList &filePaths,
-                                const QString &dbPath,
-                                int groupIndex,
-                                int totalGroups,
-                                int totalStations,
-                                std::function<void(int, int)> progressFn = nullptr)
+ *  Takes @p work (producer-consumer shared state), fills batches of
+ *  CachedStation, and enqueues them.  The writer thread pops batches
+ *  and writes them to SQLite sequentially, eliminating lock contention. */
+static void processM3uFileGroup(const QStringList &filePaths,
+                                 M3uWork *work)
 {
-    constexpr int kBatchSize = 5000;
+    constexpr int kBatchSize = 50000;
     QVector<CachedStation> batch;
     batch.reserve(kBatchSize);
 
-    sqlite3 *db = openWorkerDb(dbPath);
-    if (!db) return 0;
-    sqlite3_busy_timeout(db, 30000);  // 30 s for concurrent-writer contention
-
-    int localTotal = 0;
-    int nextReportAt = kBatchSize;
-
     auto flush = [&]() {
         if (batch.isEmpty()) return;
-        RadioCache::upsertStations(db, batch);
+        {
+            QMutexLocker lock(&work->mutex);
+            // Wait if queue is too deep (back-pressure prevents OOM)
+            while (work->queue.size() >= M3uWork::kMaxQueueDepth)
+                work->parserCond.wait(&work->mutex);
+            work->queue.enqueue({std::move(batch)});
+            work->cond.wakeOne();  // wake the writer
+        }
         batch.clear();
         batch.reserve(kBatchSize);
     };
-
-    // Initial progress: 0 for this group
-    if (progressFn)
-        progressFn(0, totalStations);
 
     for (const QString &fp : filePaths) {
         QFile f(fp);
@@ -820,16 +835,77 @@ static int processM3uFileGroup(const QStringList &filePaths,
                 s.bitrate     = rs.bitrate;
                 s.source      = QString::fromUtf8(rs.source);
                 batch.append(s);
-                ++localTotal;
 
                 if (batch.size() >= kBatchSize)
                     flush();
             });
     }
 
+    // Flush remaining batch
     flush();
+}
+
+/** @brief Single writer thread for the producer-consumer M3U pipeline.
+ *
+ *  Opens ONE sqlite3 connection, pops batches from @p work->queue,
+ *  writes them sequentially, reports progress every kReportInterval
+ *  stations, and runs housekeeping (walCheckpoint + recountFacets)
+ *  when all parsers are done. */
+static void m3uWriterThread(const QString &dbPath,
+                             M3uWork *work,
+                             QObject *owner,
+                             std::function<void(qint64,int)> reportProgress,
+                             int totalStations)
+{
+    sqlite3 *db = openWorkerDb(dbPath);
+    if (!db) return;
+
+    qint64 written = 0;
+    qint64 nextReportAt = 5000;
+
+    while (true) {
+        StationBatch batch;
+        {
+            QMutexLocker lock(&work->mutex);
+            // Wait while queue is empty but parsers still active
+            while (work->queue.isEmpty() && work->parsersRemaining > 0)
+                work->cond.wait(&work->mutex);
+
+            if (work->queue.isEmpty() && work->parsersRemaining == 0)
+                break;  // all done
+
+            batch = work->queue.dequeue();
+            work->parserCond.wakeAll();  // back-pressure: queue has room now
+        }
+
+        // Write outside the mutex — sqlite3 is not re-entrant w.r.t. our mutex
+        RadioCache::upsertStations(db, batch.stations);
+        written += batch.stations.size();
+
+        // Periodic progress report
+        if (reportProgress && written >= nextReportAt) {
+            reportProgress(written, totalStations);
+            nextReportAt += 5000;
+        }
+    }
+
+    // Final report
+    if (reportProgress)
+        reportProgress(written, totalStations);
+
+    // ── Housekeeping ──────────────────────────────────────────────
+    RadioCache::walCheckpoint(db);
+    RadioCache::recountFacets(db);
     sqlite3_close(db);
-    return localTotal;
+
+    // Signal completion on the main thread.
+    // Capture owner by raw pointer (RadioBrowser lives for app lifetime)
+    // and written by value — don't capture work (may be destroyed by then).
+    QMetaObject::invokeMethod(owner, [owner, written]() {
+        auto *browser = qobject_cast<RadioBrowser*>(owner);
+        if (!browser) return;
+        browser->onM3uDeepScanDone(written);
+    }, Qt::QueuedConnection);
 }
 
 void RadioBrowser::startM3uDeepScan()
@@ -894,18 +970,18 @@ void RadioBrowser::startM3uDeepScan()
     // ── Phase 1: parallel pre-count ──────────────────────────────
     // Each group counts its own files on QThreadPool.  The last task
     // to finish launches Phase 2 via invokeMethod on the main thread.
-    auto countShared = std::make_shared<PreCountShared>();
-    countShared->remaining = nGroups;
+    auto countRemaining = std::make_shared<std::atomic<int>>(nGroups);
+    auto countTotal = std::make_shared<std::atomic<int>>(0);
 
     for (int i = 0; i < nGroups; ++i) {
         const QStringList group = groups[i];
-        const auto countFut = QtConcurrent::run([group, countShared, this, dbPath,
-                                                  groups, nGroups]() {
+        const auto countFut = QtConcurrent::run([group, countRemaining, countTotal,
+                                                  this, dbPath, groups, nGroups]() {
             const int n = countM3uStations(group);
-            countShared->total.fetch_add(n, std::memory_order_relaxed);
+            countTotal->fetch_add(n, std::memory_order_relaxed);
 
-            if (--countShared->remaining == 0) {
-                const int total = countShared->total.load();
+            if (--(*countRemaining) == 0) {
+                const int total = countTotal->load();
                 QMetaObject::invokeMethod(this, [this, dbPath, groups,
                                                  nGroups, total]() {
                     startM3uDeepScanPhase2(groups, nGroups, dbPath, total);
@@ -932,60 +1008,81 @@ void RadioBrowser::startM3uDeepScanPhase2(
 
     qInfo() << "M3U pre-count:" << totalStations << "stations";
 
-    // ── Phase 2: parallel processing groups ──────────────────────
-    // Each group opens its own sqlite3 connection with busy_timeout.
-    // WAL mode allows concurrent writers with serialisation via
-    // the busy handler; contention on the write lock is rare with
-    // 5000-station batches (~50 ms per write).
+    // ── Phase 2: producer-consumer pipeline ──────────────────────
     //
-    // An atomic counter tracks completion; the last task to finish
-    // fires the final housekeeping + UI update on the main thread.
+    //   N parser threads (one per group)   → read M3U files, parse,
+    //     build CachedStation batches, push to shared queue.
+    //
+    //   1 writer thread                    → pop batches from queue,
+    //     write to SQLite sequentially (single connection, no lock
+    //     contention).  Runs housekeeping when all parsers finish.
+    //
+    // This eliminates the «бешенный i/o» caused by N concurrent
+    // SQLite writers thrashing the WAL lock.
 
-    auto remaining = std::make_shared<std::atomic<int>>(nGroups);
+    auto work = std::make_shared<M3uWork>();
+    work->parsersRemaining = nGroups;
+    work->totalStations = totalStations;
+    work->owner = this;
 
+    // Progress callback: marshal to main thread for UI updates.
+    auto reportProgress = [this](qint64 current, int total) {
+        QMetaObject::invokeMethod(this, [this, current, total]() {
+            statusLabel_->setText(
+                tr("Scanning M3U files\u2026 %1 / %2")
+                .arg(QLocale().toString(current))
+                .arg(QLocale().toString(static_cast<qint64>(total))));
+        }, Qt::QueuedConnection);
+    };
+
+    // ── Start writer thread ──────────────────────────────────────
+    const auto writerFut = QtConcurrent::run([dbPath, work, reportProgress,
+                                               totalStations, this]() {
+        m3uWriterThread(dbPath, work.get(), this, reportProgress, totalStations);
+    });
+    Q_UNUSED(writerFut);
+
+    // ── Start parser threads ────────────────────────────────────
     for (int i = 0; i < nGroups; ++i) {
         const QStringList group = groups[i];
-        const int baseOffset = i * (totalStations / nGroups);
+        const auto parserFut = QtConcurrent::run([group, work]() {
+            processM3uFileGroup(group, work.get());
 
-        const auto fut = QtConcurrent::run([group, dbPath, i, nGroups, totalStations,
-                                            baseOffset, remaining, this]() {
-            auto progressFn = [this, baseOffset, totalStations](int local, int) {
-                const int globalCur = baseOffset + local;
-                QMetaObject::invokeMethod(this, [this, globalCur, totalStations]() {
-                    statusLabel_->setText(
-                        tr("Scanning M3U files\u2026 %1 / %2")
-                        .arg(QLocale().toString(globalCur))
-                        .arg(QLocale().toString(totalStations)));
-                }, Qt::QueuedConnection);
-            };
-
-            processM3uFileGroup(group, dbPath, i, nGroups,
-                                totalStations, progressFn);
-
-            if (--(*remaining) == 0) {
-                QMetaObject::invokeMethod(this, [this, dbPath]() {
-                    QtConcurrent::run([dbPath]() {
-                        sqlite3 *db = openWorkerDb(dbPath);
-                        if (db) {
-                            RadioCache::walCheckpoint(db);
-                            RadioCache::recountFacets(db);
-                            sqlite3_close(db);
-                        }
-                    }).then(this, [this]() {
-                        if (!cache_) return;
-                        qInfo() << "M3U deep scan: done";
-                        deepScanPending_ = false;
-
-                        const auto st = cache_->stats();
-                        statusLabel_->setText(
-                            tr("M3U scan done \u2014 %1 stations total")
-                            .arg(st.totalStations));
-                        emit cache_->cacheUpdated();
-                        updateStatusText();
-                    });
-                });
+            // Signal this parser is done
+            if (--work->parsersRemaining == 0) {
+                QMutexLocker lock(&work->mutex);
+                work->cond.wakeOne();  // wake writer for final drain
             }
         });
+        Q_UNUSED(parserFut);
+    }
+}
+
+/** @brief Called on the main thread when the M3U deep scan pipeline completes.
+ *  Updates the UI and signals the cache. */
+void RadioBrowser::onM3uDeepScanDone(qint64 stationsWritten)
+{
+    if (!cache_) return;
+    qInfo() << "M3U deep scan: done," << stationsWritten << "stations written";
+
+    deepScanPending_ = false;
+    // refreshing_ stays true until onRefreshComplete is called, but
+    // if the API fetch also finished, onRefreshComplete was already
+    // called — in that case the button is already enabled and we
+    // just update the tree.
+    treeModel_->refresh();
+    const auto st = cache_->stats();
+    statusLabel_->setText(
+        tr("M3U scan done \u2014 %1 stations total")
+        .arg(st.totalStations));
+    emit cache_->cacheUpdated();
+    updateStatusText();
+
+    // If the orchestrator already finished (refreshing_ == false), the
+    // button is already enabled; otherwise onRefreshComplete will do it.
+    if (!refreshing_) {
+        refreshBtn_->setEnabled(true);
+        refreshBtn_->setText(tr("↻ Refresh"));
     }
 }
 

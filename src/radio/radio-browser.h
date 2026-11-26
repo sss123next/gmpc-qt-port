@@ -77,6 +77,9 @@ public:
     /// The station table view (for context menu setup).
     QTableView *stationView() const { return stationView_; }
 
+    /// Called on the main thread when the M3U deep scan pipeline finishes.
+    void onM3uDeepScanDone(qint64 stationsWritten);
+
 signals:
     /// Emitted when a station wants to show its info panel.
     void infoRequested(const QString &uri, const QString &name);
@@ -111,12 +114,6 @@ private:
                                 int nGroups,
                                 const QString &dbPath,
                                 int totalStations);
-
-    /// Shared state for parallel pre-count.
-    struct PreCountShared {
-        std::atomic<int> remaining{0};
-        std::atomic<int> total{0};
-    };
 
     /// Convert RawStation → CachedStation.
     static CachedStation rawToCached(const RawStation &rs);
