@@ -520,7 +520,7 @@ add_test(NAME test-metadata-leak COMMAND test-metadata-leak)
 
 add_executable(test-radio-cache-leak test-radio-cache-leak.cpp
     ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
-target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui
+target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
     PkgConfig::SQLITE3
     doctest::doctest)
 target_include_directories(test-radio-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -530,7 +530,7 @@ add_test(NAME test-radio-cache-leak COMMAND test-radio-cache-leak)
 
 add_executable(test-radio-cache-sync test-radio-cache-sync.cpp
     ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
-target_link_libraries(test-radio-cache-sync PRIVATE Qt6::Core Qt6::Gui
+target_link_libraries(test-radio-cache-sync PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
     PkgConfig::SQLITE3
     doctest::doctest)
 target_include_directories(test-radio-cache-sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -541,7 +541,7 @@ add_test(NAME test-radio-cache-sync COMMAND test-radio-cache-sync)
 add_executable(test-radio-cache-validator test-radio-cache-validator.cpp
     ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp
     ${CMAKE_SOURCE_DIR}/src/radio/radio-cache-validator.cpp)
-target_link_libraries(test-radio-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test
+target_link_libraries(test-radio-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network Qt6::Test
     PkgConfig::SQLITE3
     doctest::doctest)
 target_include_directories(test-radio-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)

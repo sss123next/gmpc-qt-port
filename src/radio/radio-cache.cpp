@@ -13,7 +13,27 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QDateTime>
+#include <QtConcurrent>
 #include <sqlite3.h>
+
+// ── Helper: open a worker-thread sqlite3 connection ──────────────────────────
+// (Duplicated from radio-browser.cpp because the static clearAll path runs
+//  on QThreadPool and must not touch the main-thread db_ handle.)
+
+static sqlite3 *openWorkerDb(const QString &path)
+{
+    if (path.isEmpty())
+        return nullptr;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return nullptr;
+    }
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_busy_timeout(db, 5000);
+    return db;
+}
 
 // ── Schema DDL ───────────────────────────────────────────────────────────────
 
@@ -616,26 +636,39 @@ void RadioCache::clearAll()
 {
     if (!db_) return;
 
+    // Schedule background DDL + VACUUM so the GUI never blocks.
+    const QString path = dbPath_;
+    QtConcurrent::run([path]() {
+        sqlite3 *db = openWorkerDb(path);
+        if (!db) return;
+        RadioCache::clearAll(db);
+        sqlite3_close(db);
+    }).then(this, [this]() {
+        emit cacheUpdated();
+    });
+}
+
+void RadioCache::clearAll(sqlite3 *db)
+{
+    if (!db) return;
+
     // DROP TABLE is orders of magnitude faster than DELETE for large tables
     // (DDL vs DML — no per-row MVCC, no index maintenance).
-    sqlite3_exec(db_, "DROP TABLE IF EXISTS stations", nullptr, nullptr, nullptr);
-    sqlite3_exec(db_, "DROP TABLE IF EXISTS facets", nullptr, nullptr, nullptr);
-    sqlite3_exec(db_, "DROP TABLE IF EXISTS source_meta", nullptr, nullptr, nullptr);
-    sqlite3_exec(db_, "DROP TABLE IF EXISTS schema_version", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DROP TABLE IF EXISTS stations", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DROP TABLE IF EXISTS facets", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DROP TABLE IF EXISTS source_meta", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DROP TABLE IF EXISTS schema_version", nullptr, nullptr, nullptr);
 
-    // Recreate all tables via schema migration
-    migrateSchema();
+    // Recreate schema
+    sqlite3_exec(db, kSchemaV1, nullptr, nullptr, nullptr);
 
     // Flush WAL
-    sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
 
     // VACUUM to reclaim disk space from dropped tables / freelist bloat.
     // SQLite never shrinks the file on DROP; for a multi-GB database that
-    // has been cleared many times, this can save gigabytes of disk and
-    // prevent subsequent OOM from page-map overhead under ASAN builds.
-    sqlite3_exec(db_, "VACUUM", nullptr, nullptr, nullptr);
-
-    emit cacheUpdated();
+    // has been cleared many times, this can save gigabytes of disk.
+    sqlite3_exec(db, "VACUUM", nullptr, nullptr, nullptr);
 }
 
 void RadioCache::recountFacets()

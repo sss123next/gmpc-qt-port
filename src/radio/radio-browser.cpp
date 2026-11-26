@@ -421,28 +421,33 @@ void RadioBrowser::onClearClicked()
     if (btn != QMessageBox::Yes)
         return;
 
-    // Show clearing state (no model refresh — cache still has old data,
-    // but we'll refresh after clearing)
+    // Show clearing state before the background thread starts.
     stationModel_->setStations({});
     statusLabel_->setText(tr("Clearing database\u2026"));
     refreshBtn_->setEnabled(false);
     clearBtn_->setEnabled(false);
 
-    // Defer SQL + model rebuild — DROP TABLE is fast DDL, but WAL
-    // truncation might take a moment for very large databases.
-    QTimer::singleShot(0, this, [this]() {
-        cache_->clearAll();
-        dataLoaded_ = false;
+    // On completion, rebuild the UI from the now-empty cache.
+    const auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(cache_, &RadioCache::cacheUpdated, this,
+        [this, conn]() {
+            disconnect(*conn);
 
-        // Rebuild models from empty cache
-        treeModel_->refresh();       // deferred — shows empty tree
-        updateStatusText();
+            dataLoaded_ = false;
+            treeModel_->refresh();
+            updateStatusText();
 
-        refreshBtn_->setEnabled(true);
-        clearBtn_->setEnabled(true);
-        if (!cache_->hasData())
-            statusLabel_->setText(tr("Radio database cleared \u2014 click Refresh to load"));
-    });
+            refreshBtn_->setEnabled(true);
+            clearBtn_->setEnabled(true);
+
+            if (!cache_->hasData())
+                statusLabel_->setText(
+                    tr("Radio database cleared \u2014 click Refresh to load"));
+        });
+
+    // Fire-and-forget: clearAll returns immediately; background DDL +
+    // VACUUM runs on a worker thread; cacheUpdated fires on completion.
+    cache_->clearAll();
 }
 
 void RadioBrowser::onValidateClicked()

@@ -147,6 +147,12 @@ public:
      *  start fresh without closing/reopening the connection. */
     void clearAll();
 
+    /** @brief Static overload for background-thread use.
+     *  Drops + recreates schema, checkpoints and VACUUMs the database.
+     *  @p db must be a dedicated worker connection (not shared with any
+     *  other thread).  The caller owns the open/close lifecycle. */
+    static void clearAll(sqlite3 *db);
+
     /** @brief Recalculate facet stationcount from actual station data.
      *
      *  After M3U scan or API refresh, the stationcount in the facets table
