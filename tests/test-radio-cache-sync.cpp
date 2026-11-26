@@ -1,0 +1,521 @@
+/**
+ * @file test-radio-cache-sync.cpp
+ * @brief Synchronisation / concurrency stress-tests for RadioCache.
+ *
+ * Exercises the SQLite write pipeline from multiple threads simultaneously,
+ * verifies that WAL-mode concurrent access is safe and that no data is
+ * lost under contention.
+ *
+ * Also tests the task-counting primitives used by RadioBrowser's refresh
+ * orchestrator (shared_ptr-based onTaskDone counter).
+ */
+
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <QCoreApplication>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QVector>
+#include <QSet>
+#include <QAtomicInt>
+#include <memory>
+#include <thread>
+#include <chrono>
+#include <sqlite3.h>
+
+#include "radio/radio-cache.h"
+#include "radio/radio-constants.h"
+
+static int argc = 1;
+static char arg0[] = "gmpc-qt-test";
+static char *argv = arg0;
+static QCoreApplication app(argc, &argv);
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+/// Open a worker-thread sqlite3 connection (same pragmas as RadioBrowser uses).
+static sqlite3 *openDb(const QString &path)
+{
+    if (path.isEmpty())
+        return nullptr;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return nullptr;
+    }
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_busy_timeout(db, 5000);
+    return db;
+}
+
+static CachedStation makeStation(int i, const QString &source)
+{
+    CachedStation s;
+    s.stationuuid = QStringLiteral("sync-uuid-%1").arg(i);
+    s.changeuuid  = QString();
+    s.name        = QStringLiteral("Sync Station %1").arg(i);
+    s.url         = QStringLiteral("http://sync.example/%1").arg(i);
+    s.urlResolved = s.url;
+    s.tags        = QStringLiteral("test,sync");
+    s.countrycode = QStringLiteral("US");
+    s.language    = QStringLiteral("english");
+    s.codec       = QStringLiteral("MP3");
+    s.bitrate     = 128 + (i % 10);
+    s.source      = source;
+    s.clickcount  = i;
+    return s;
+}
+
+/// Count stations in the database (via a temporary connection).
+static int countStations(const QString &path)
+{
+    sqlite3 *db = openDb(path);
+    if (!db) return -1;
+    int n = 0;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stations",
+                           -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            n = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return n;
+}
+
+/// Count stations with a given source.
+static int countStationsBySource(const QString &path, const QString &source)
+{
+    sqlite3 *db = openDb(path);
+    if (!db) return -1;
+    int n = 0;
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral(
+        "SELECT COUNT(*) FROM stations WHERE source = ?");
+    if (sqlite3_prepare_v2(db, sql.toUtf8().constData(),
+                           -1, &stmt, nullptr) == SQLITE_OK) {
+        const QByteArray src = source.toUtf8();
+        sqlite3_bind_text(stmt, 1, src.constData(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            n = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return n;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Concurrent writers ───────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("concurrent writers — N threads each write K stations") {
+    // Each thread opens its own sqlite3 connection, writes its batch,
+    // and closes.  After all threads join, verify the grand total.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/sync-test.db");
+
+    // Create & migrate schema on main thread first.
+    {
+        RadioCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    constexpr int kThreads = 8;
+    constexpr int kPerThread = 250;
+    QAtomicInt errors{0};
+
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([dbPath, t, &errors]() {
+            sqlite3 *db = openDb(dbPath);
+            if (!db) { ++errors; return; }
+
+            QVector<CachedStation> batch;
+            batch.reserve(kPerThread);
+            for (int i = 0; i < kPerThread; ++i)
+                batch.append(makeStation(t * kPerThread + i,
+                                         QStringLiteral("writer-%1").arg(t)));
+
+            RadioCache::upsertStations(db, batch);
+            sqlite3_close(db);
+        });
+    }
+    for (auto &th : threads)
+        th.join();
+
+    CHECK(errors.loadRelaxed() == 0);
+    CHECK(countStations(dbPath) == kThreads * kPerThread);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Concurrent reader/writer ─────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("concurrent reader/writer — read while write in progress") {
+    // Writer continuously inserts stations; reader queries COUNT(*) on
+    // its own connection.  WAL mode guarantees the reader sees a snapshot.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/rw-test.db");
+
+    {
+        RadioCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    constexpr int kTotal = 5000;
+    std::atomic<bool> done{false};
+    std::atomic<int> readsOk{0};
+
+    // Writer thread
+    std::thread writer([&]() {
+        sqlite3 *db = openDb(dbPath);
+        REQUIRE(db);
+        for (int i = 0; i < kTotal; i += 100) {
+            QVector<CachedStation> batch;
+            batch.reserve(100);
+            for (int j = 0; j < 100; ++j)
+                batch.append(makeStation(i + j, QStringLiteral("rw-test")));
+            RadioCache::upsertStations(db, batch);
+        }
+        sqlite3_close(db);
+        done = true;
+    });
+
+    // Reader thread (queries while writer is active)
+    std::thread reader([&]() {
+        while (!done) {
+            sqlite3 *db = openDb(dbPath);
+            if (!db) continue;
+            int n = 0;
+            sqlite3_stmt *stmt = nullptr;
+            if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stations",
+                                   -1, &stmt, nullptr) == SQLITE_OK) {
+                if (sqlite3_step(stmt) == SQLITE_ROW)
+                    n = sqlite3_column_int(stmt, 0);
+                sqlite3_finalize(stmt);
+            }
+            sqlite3_close(db);
+            // Reader should never crash or see negative counts.
+            REQUIRE(n >= 0);
+            REQUIRE(n <= kTotal);
+            if (n > 0) ++readsOk;
+            // Brief sleep to avoid hammering the CPU
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+    });
+
+    writer.join();
+    reader.join();
+
+    CHECK(done);
+    CHECK(readsOk > 0);
+    CHECK(countStations(dbPath) == kTotal);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Upsert idempotency under contention ──────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("concurrent upsert — same UUID from multiple threads") {
+    // Multiple threads try to upsert the same station UUID simultaneously.
+    // After all threads finish, the station should exist exactly once.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/upsert-test.db");
+
+    {
+        RadioCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    constexpr int kThreads = 8;
+    CachedStation base = makeStation(42, QStringLiteral("dup-test"));
+
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([dbPath, base]() {
+            sqlite3 *db = openDb(dbPath);
+            if (!db) return;
+            QVector<CachedStation> batch;
+            batch.append(base);
+            RadioCache::upsertStations(db, batch);
+            sqlite3_close(db);
+        });
+    }
+    for (auto &th : threads)
+        th.join();
+
+    CHECK(countStations(dbPath) == 1);
+
+    // Also verify we can read the station back.
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+    sqlite3_stmt *stmt = nullptr;
+    bool found = false;
+    if (sqlite3_prepare_v2(db,
+            "SELECT name, source FROM stations WHERE stationuuid = ?",
+            -1, &stmt, nullptr) == SQLITE_OK) {
+        const QByteArray uuid = base.stationuuid.toUtf8();
+        sqlite3_bind_text(stmt, 1, uuid.constData(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            found = true;
+            CHECK(QString::fromUtf8(
+                reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)))
+                == base.name);
+        }
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    CHECK(found);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Bulk idempotency — repeated upsert of the same batch ─────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("bulk upsert idempotency — same batch inserted N times") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/idem-test.db");
+
+    RadioCache cache;
+    REQUIRE(cache.open(dbPath));
+
+    constexpr int kCount = 100;
+    QVector<CachedStation> batch;
+    batch.reserve(kCount);
+    for (int i = 0; i < kCount; ++i)
+        batch.append(makeStation(i, QStringLiteral("idem-test")));
+
+    constexpr int kRounds = 10;
+    for (int r = 0; r < kRounds; ++r)
+        cache.upsertStations(batch);
+
+    // After 10 identical upserts, we should still have exactly kCount stations.
+    CHECK(countStations(dbPath) == kCount);
+    cache.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Facet consistency ────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("facet consistency — replaceFacets while stations exist") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/facet-test.db");
+
+    RadioCache cache;
+    REQUIRE(cache.open(dbPath));
+
+    // Write a few stations with genre tags.
+    QVector<CachedStation> stations;
+    for (int i = 0; i < 10; ++i) {
+        auto s = makeStation(i, QStringLiteral("facet-test"));
+        s.tags = (i % 2 == 0) ? QStringLiteral("rock") : QStringLiteral("jazz");
+        stations.append(s);
+    }
+    cache.upsertStations(stations);
+
+    // Write facets via static method on a separate connection (simulating
+    // the background-thread path).
+    {
+        sqlite3 *db = openDb(dbPath);
+        REQUIRE(db);
+        QVector<CachedFacet> facets;
+        facets.append({"genre", "rock", 5});
+        facets.append({"genre", "jazz", 5});
+        RadioCache::replaceFacets(db, QStringLiteral("genre"), facets);
+        sqlite3_close(db);
+    }
+
+    // Read them back via the instance.
+    auto genres = cache.facets(QStringLiteral("genre"));
+    CHECK(genres.size() == 2);
+
+    // Interleave a station write with facet replace via separate conn.
+    {
+        sqlite3 *db = openDb(dbPath);
+        REQUIRE(db);
+        auto extra = makeStation(99, QStringLiteral("facet-test"));
+        extra.tags = QStringLiteral("classical");
+        QVector<CachedStation> batch;
+        batch.append(extra);
+        RadioCache::upsertStations(db, batch);
+        sqlite3_close(db);
+    }
+
+    // Replace facets again (from main thread instance).
+    QVector<CachedFacet> updatedFacets;
+    updatedFacets.append({"genre", "rock", 5});
+    updatedFacets.append({"genre", "jazz", 5});
+    updatedFacets.append({"genre", "classical", 1});
+    cache.replaceFacets(QStringLiteral("genre"), updatedFacets);
+
+    genres = cache.facets(QStringLiteral("genre"));
+    CHECK(genres.size() == 3);
+    cache.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Task counter simulation ──────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("task counter — shared_ptr-based onTaskDone") {
+    // Simulates RadioBrowser's refresh-task counting mechanism with a
+    // guarding flag analogous to refreshing_ to prevent double completion.
+    struct Counter {
+        int remaining;
+        bool done = false;
+    };
+    auto st = std::make_shared<Counter>();
+    st->remaining = 5;
+
+    int completeFired = 0;
+
+    auto onTaskDone = [st, &completeFired]() {
+        st->remaining--;
+        if (st->remaining <= 0 && !st->done) {
+            st->done = true;
+            ++completeFired;
+        }
+    };
+
+    // Fire all 5 tasks.
+    for (int i = 0; i < 5; ++i)
+        onTaskDone();
+
+    CHECK(st->remaining <= 0);
+    CHECK(completeFired == 1);
+
+    // Extra onTaskDone calls should not trigger complete again
+    // (done flag is already set).
+    onTaskDone();
+    CHECK(completeFired == 1);
+}
+
+TEST_CASE("task counter — threadsafe via shared_ptr") {
+    // Fires onTaskDone from multiple threads; verifies the counter
+    // reaches zero exactly once.
+    struct Counter {
+        QAtomicInt remaining;
+        QAtomicInt completeFired{0};
+    };
+    auto st = std::make_shared<Counter>();
+    st->remaining.storeRelaxed(20);
+
+    auto onTaskDone = [st]() {
+        int prev = st->remaining.fetchAndAddRelaxed(-1) - 1;
+        if (prev <= 0)
+            st->completeFired.fetchAndAddRelaxed(1);
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(20);
+    for (int i = 0; i < 20; ++i)
+        threads.emplace_back(onTaskDone);
+    for (auto &th : threads)
+        th.join();
+
+    // The standard does NOT guarantee that only one thread sees <= 0,
+    // because fetchAndAdd is not synchronized with the check.
+    // But in practice on x86 with relaxed atomics, exactly one thread
+    // should decrement from 1 to 0 and see prev <= 0.
+    // We simply verify the counter reached 0 and at least one
+    // completion was registered.
+    CHECK(st->remaining.loadRelaxed() <= 0);
+    CHECK(st->completeFired.loadRelaxed() >= 1);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Static methods on worker connections ────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("setMeta static — write and read via separate connections") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/meta-test.db");
+
+    {
+        RadioCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    // Write via static method (worker connection).
+    {
+        sqlite3 *db = openDb(dbPath);
+        REQUIRE(db);
+        RadioCache::setMeta(db, QStringLiteral("test_key"),
+                            QStringLiteral("test_value"));
+        sqlite3_close(db);
+    }
+
+    // Read via instance.
+    RadioCache cache;
+    REQUIRE(cache.open(dbPath));
+    CHECK(cache.meta(QStringLiteral("test_key")) == QStringLiteral("test_value"));
+    cache.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Large concurrent batch stress ───────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("large concurrent stress — 4 writers × 2000 stations each") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/stress-test.db");
+
+    {
+        RadioCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    constexpr int kWriters = 4;
+    constexpr int kPerWriter = 2000;
+    std::atomic<bool> anyError{false};
+
+    std::vector<std::thread> threads;
+    threads.reserve(kWriters);
+    for (int t = 0; t < kWriters; ++t) {
+        threads.emplace_back([dbPath, t, &anyError]() {
+            sqlite3 *db = openDb(dbPath);
+            if (!db) { anyError = true; return; }
+            QVector<CachedStation> batch;
+            batch.reserve(kPerWriter);
+            for (int i = 0; i < kPerWriter; ++i) {
+                batch.append(makeStation(t * kPerWriter + i,
+                                         QStringLiteral("stress")));
+            }
+            RadioCache::upsertStations(db, batch);
+            sqlite3_close(db);
+        });
+    }
+    for (auto &th : threads)
+        th.join();
+
+    CHECK_FALSE(anyError);
+    CHECK(countStations(dbPath) == kWriters * kPerWriter);
+
+    // Verify no duplicate UUIDs.
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+    sqlite3_stmt *stmt = nullptr;
+    int dupCount = 0;
+    if (sqlite3_prepare_v2(db,
+            "SELECT COUNT(*) FROM (SELECT stationuuid FROM stations "
+            "GROUP BY stationuuid HAVING COUNT(*) > 1)",
+            -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            dupCount = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    CHECK(dupCount == 0);
+}

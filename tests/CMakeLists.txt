@@ -349,6 +349,17 @@ target_link_libraries(test-browser-menu PRIVATE testcore Qt6::Widgets
 target_include_directories(test-browser-menu PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-browser-menu COMMAND test-browser-menu)
 
+# ── M3U raw parser fuzz / edge-case tests ────────────────────────────────────
+# Exercises parseContent() with valid M3U, malformed EXTINF tags, binary
+# garbage, empty inputs, unicode, and systematic noise.
+
+add_executable(test-m3u-parser test-m3u-parser.cpp
+    ${CMAKE_SOURCE_DIR}/src/radio/local-m3u-catalog.cpp)
+target_link_libraries(test-m3u-parser PRIVATE testcore
+    doctest::doctest)
+target_include_directories(test-m3u-parser PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-m3u-parser COMMAND test-m3u-parser)
+
 # ── MpdCommands: addStreamUrl / addUrlSmart ──────────────────────────────────
 # MockConnection + MockCommands проверяют ветвление (суффикс плейлиста → load,
 # иначе → addid) без реального MPD. addUrlSmart остаётся реальным методом,
@@ -514,6 +525,16 @@ target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui
     doctest::doctest)
 target_include_directories(test-radio-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-radio-cache-leak COMMAND test-radio-cache-leak)
+
+# ── RadioCache concurrency / synchronisation stress tests ───────────────────
+
+add_executable(test-radio-cache-sync test-radio-cache-sync.cpp
+    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
+target_link_libraries(test-radio-cache-sync PRIVATE Qt6::Core Qt6::Gui
+    PkgConfig::SQLITE3
+    doctest::doctest)
+target_include_directories(test-radio-cache-sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-radio-cache-sync COMMAND test-radio-cache-sync)
 
 # ── RadioCacheValidator unit tests ──────────────────────────────────────────
 

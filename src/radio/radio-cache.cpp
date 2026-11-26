@@ -121,6 +121,7 @@ bool RadioCache::open(const QString &dbPath)
     sqlite3_exec(db_, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
     sqlite3_exec(db_, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
     sqlite3_exec(db_, "PRAGMA cache_size=-2048", nullptr, nullptr, nullptr);  // 2 MB
+    sqlite3_busy_timeout(db_, 5000);  // Wait up to 5 s for concurrent writer
 
     migrateSchema();
     open_ = true;
@@ -627,6 +628,13 @@ void RadioCache::clearAll()
 
     // Flush WAL
     sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+
+    // VACUUM to reclaim disk space from dropped tables / freelist bloat.
+    // SQLite never shrinks the file on DROP; for a multi-GB database that
+    // has been cleared many times, this can save gigabytes of disk and
+    // prevent subsequent OOM from page-map overhead under ASAN builds.
+    sqlite3_exec(db_, "VACUUM", nullptr, nullptr, nullptr);
+
     emit cacheUpdated();
 }
 

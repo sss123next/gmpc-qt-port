@@ -45,13 +45,19 @@
 // ── Helper: open a sqlite3 connection for background-thread writes ──────────
 // Each background task opens its own connection to the same database file;
 // WAL mode allows concurrent readers + one writer without conflicts.
+// Returns null if the database file does not exist or cannot be opened.
 static sqlite3 *openWorkerDb(const QString &path)
 {
-    sqlite3 *db = nullptr;
-    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK)
+    if (path.isEmpty())
         return nullptr;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return nullptr;
+    }
     sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_busy_timeout(db, 5000);  // Wait up to 5 s for concurrent writer
     return db;
 }
 
@@ -352,6 +358,18 @@ void RadioBrowser::onRefreshClicked()
 {
     if (refreshing_) return;
     if (!cache_) return;
+
+    // Confirm refresh when the cache already holds data.
+    if (cache_->hasData()) {
+        const auto btn = QMessageBox::question(
+            this, tr("Refresh Radio Database"),
+            tr("Refresh will re-fetch all stations and facets from\n"
+               "radio-browser.info and re-scan local M3U files.\n\n"
+               "Existing data will be replaced. Continue?"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (btn != QMessageBox::Yes)
+            return;
+    }
 
     // Clear stale API queue
     if (api_)
@@ -686,7 +704,19 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
 
 void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
 {
-    if (!m3u_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
+    if (!m3u_ || !cache_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
+        deepScanPending_ = false;
+        return;
+    }
+
+    // ── Fast path ────────────────────────────────────────────────────
+    // When aggregate files exist they already contain every station
+    // in the repo.  The root-genre files (Phase 1) provide genre
+    // metadata.  Parsing 121K subdirectory files individually would
+    // consume enormous memory (freelist pages, ASAN overhead, seen
+    // set, allNew vector).  Skip the deep scan entirely in this case.
+    if (m3u_->hasAggregateFiles()) {
+        qInfo() << "M3U: aggregate files exist — skipping subdirectory deep scan";
         deepScanPending_ = false;
         return;
     }
@@ -696,6 +726,10 @@ void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
 
     const QString rootDir = m3u_->rootDir();
     const QString dbPath = cache_->dbPath();
+
+    // Batch size for SQLite writes — keeps peak memory bounded
+    // to roughly this many CachedStations (~192 bytes each).
+    constexpr int kBatchSize = 5000;
 
     QtConcurrent::run([rootDir, dbPath, seenUrls = std::move(seenUrls)]() {
         // Collect subdirectory .m3u files (skip root level, skip aggregate)
@@ -716,10 +750,22 @@ void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
             }
         }
 
-        // Read, parse, dedup
+        // Read, parse, dedup — batch-write to keep memory bounded
         QSet<QByteArray> seen = std::move(seenUrls);
-        QVector<CachedStation> allNew;
-        allNew.reserve(static_cast<int>(files.size()) * 8);
+        QVector<CachedStation> batch;
+        batch.reserve(kBatchSize);
+
+        // Helper: flush current batch to SQLite
+        auto flush = [&]() {
+            if (batch.isEmpty()) return;
+            sqlite3 *db = openWorkerDb(dbPath);
+            if (db) {
+                RadioCache::upsertStations(db, batch);
+                sqlite3_close(db);
+            }
+            batch.clear();
+            batch.reserve(kBatchSize);
+        };
 
         for (const QString &fp : files) {
             QFile f(fp);
@@ -754,18 +800,19 @@ void RadioBrowser::startM3uDeepScan(QSet<QByteArray> seenUrls)
                 s.codec       = QString::fromUtf8(rs.codec);
                 s.bitrate     = rs.bitrate;
                 s.source      = QString::fromUtf8(rs.source);
-                allNew.append(s);
+                batch.append(s);
+
+                // Flush when batch is full
+                if (batch.size() >= kBatchSize)
+                    flush();
             }
         }
 
-        // Write to SQLite
-        sqlite3 *db = openWorkerDb(dbPath);
-        if (db) {
-            if (!allNew.isEmpty())
-                RadioCache::upsertStations(db, allNew);
-            sqlite3_close(db);
-        }
+        // Final flush of remaining stations
+        flush();
     }).then(this, [this]() {
+        if (!cache_) return;
+
         deepScanPending_ = false;
         cache_->walCheckpoint();
         cache_->recountFacets();
