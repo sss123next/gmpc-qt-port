@@ -111,13 +111,27 @@ public:
      *  If tag is empty, returns non-dead stations.
      *  @param kind   "genre" matches tags field, "country" matches countrycode, etc.
      *  @param limit  Max rows (0 = no limit).
-     *  @param offset Skip N rows. */
+     *  @param offset Skip N rows.
+     *  @param randomOrder  If true, order by stationuuid (≈ random) instead of
+     *                      clickcount.  Useful for large facets (>5000 stations)
+     *                      to show a representative sample. */
     QVector<CachedStation> stations(const QString &kind, const QString &value,
-                                    int limit = 0, int offset = 0) const;
+                                    int limit = 0, int offset = 0,
+                                    bool randomOrder = false) const;
 
     /// Search stations by name substring (LIKE %query%).
     QVector<CachedStation> searchStations(const QString &query,
                                           int limit = 50, int offset = 0) const;
+
+    /** @brief Search stations within a facet by name substring.
+     *  Combines facet filter (country/language/genre) with name LIKE query.
+     *  Returns at most @p limit results, across ALL stations in the facet,
+     *  not just the pre-loaded subset. */
+    QVector<CachedStation> searchStations(const QString &kind,
+                                          const QString &value,
+                                          const QString &query,
+                                          int limit = 50,
+                                          int offset = 0) const;
 
     /// Single station by UUID.
     std::optional<CachedStation> station(const QString &uuid) const;

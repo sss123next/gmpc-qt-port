@@ -366,10 +366,6 @@ void PreferencesDialog::setupUi()
     hlRow->addStretch();
     playlistForm->addRow(tr("Highlight colour:"), hlRow);
 
-    searchAsType_ = new QCheckBox(
-        tr("Search as you type (live filter)"), this);
-    playlistForm->addRow(QString(), searchAsType_);
-
     innerLay->addWidget(playlistGroup);
 
     // ── Performance group ──────────────────────────────────────────
@@ -378,6 +374,9 @@ void PreferencesDialog::setupUi()
     lowMemoryMode_ = new QCheckBox(
         tr("Low Memory Mode: unload hidden tabs, defer queue/database loading"), this);
     perfForm->addRow(lowMemoryMode_);
+    searchAsType_ = new QCheckBox(
+        tr("Search as you type (live filter)"), this);
+    perfForm->addRow(QString(), searchAsType_);
     innerLay->addWidget(perfGroup);
 
     // ── Radio group ────────────────────────────────────────────────────

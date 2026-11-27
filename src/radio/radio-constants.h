@@ -10,7 +10,7 @@
 
 /// User-Agent for all HTTP requests from the radio module.
 inline constexpr auto kRadioUserAgent =
-    "gmpc-qt/0.4.1 (https://github.com/LLLrrrrrrrr/gmpc-qt)";
+    "gmpc-qt/0.5.0 (https://github.com/LLLrrrrrrrr/gmpc-qt)";
 
 /// Default base URL for Radio-Browser API.
 inline constexpr auto kRadioBrowserDefaultBase = "https://de1.api.radio-browser.info";
@@ -22,7 +22,7 @@ inline constexpr int kRadioApiMinDelayMs = 200;
 inline constexpr int kRadioApiMaxRetries = 2;
 
 /// Default limit per stations search query.
-inline constexpr int kRadioStationQueryLimit = 200;
+inline constexpr int kRadioStationQueryLimit = 5000;
 
 /// How old a cached station must be (seconds) before the validator re-checks it.
 inline constexpr int kRadioValidatorMinAgeSec = 6 * 3600;  // 6 hours

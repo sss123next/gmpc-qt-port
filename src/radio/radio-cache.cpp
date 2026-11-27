@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS stations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_stations_tags ON stations(tags);
+CREATE INDEX IF NOT EXISTS idx_stations_name ON stations(name);
 CREATE INDEX IF NOT EXISTS idx_stations_dead ON stations(dead);
 CREATE INDEX IF NOT EXISTS idx_stations_lastcheck ON stations(last_check_time);
 CREATE INDEX IF NOT EXISTS idx_stations_source ON stations(source);
@@ -381,7 +382,8 @@ QVector<CachedFacet> RadioCache::facets(const QString &kind) const
 }
 
 QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &value,
-                                            int limit, int offset) const
+                                            int limit, int offset,
+                                            bool randomOrder) const
 {
     QVector<CachedStation> out;
     if (!db_) return out;
@@ -401,10 +403,10 @@ QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &
                 binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
             }
         } else if (kind == QStringLiteral("country")) {
-            sql += QStringLiteral(" AND countrycode = ?");
+            sql += QStringLiteral(" AND LOWER(countrycode) = LOWER(?)");
             binds.append(value);
         } else if (kind == QStringLiteral("language")) {
-            sql += QStringLiteral(" AND language = ?");
+            sql += QStringLiteral(" AND LOWER(language) = LOWER(?)");
             binds.append(value);
         } else if (kind == QStringLiteral("source")) {
             sql += QStringLiteral(" AND source = ?");
@@ -412,7 +414,11 @@ QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &
         }
     }
 
-    sql += QStringLiteral(" ORDER BY clickcount DESC");
+    // Random order uses stationuuid (≈ random, MD5-based), backed by PK index.
+    if (randomOrder)
+        sql += QStringLiteral(" ORDER BY stationuuid");
+    else
+        sql += QStringLiteral(" ORDER BY clickcount DESC");
 
     if (limit > 0)
         sql += QStringLiteral(" LIMIT ?");
@@ -454,6 +460,58 @@ QVector<CachedStation> RadioCache::searchStations(const QString &query,
     sqlite3_bind_text(stmt, 1, toUtf8(like).constData(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(stmt, 2, limit);
     sqlite3_bind_int(stmt, 3, offset);
+
+    out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+QVector<CachedStation> RadioCache::searchStations(const QString &kind,
+                                                   const QString &value,
+                                                   const QString &query,
+                                                   int limit, int offset) const
+{
+    QVector<CachedStation> out;
+    if (!db_ || query.isEmpty()) return out;
+
+    // Build query: facet filter + name LIKE
+    QString sql = QStringLiteral("SELECT * FROM stations WHERE dead = 0 AND name LIKE ?");
+    QVector<QString> binds;
+    const QString like = QStringLiteral("%") + query + QStringLiteral("%");
+    binds.append(like);
+
+    if (!kind.isEmpty() && !value.isEmpty()) {
+        if (kind == QStringLiteral("country")) {
+            sql += QStringLiteral(" AND LOWER(countrycode) = LOWER(?)");
+            binds.append(value);
+        } else if (kind == QStringLiteral("language")) {
+            sql += QStringLiteral(" AND LOWER(language) = LOWER(?)");
+            binds.append(value);
+        } else if (kind == QStringLiteral("genre")) {
+            if (value == QStringLiteral("Unsorted")) {
+                sql += QStringLiteral(" AND tags = ''");
+            } else {
+                sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
+                binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
+            }
+        } else if (kind == QStringLiteral("source")) {
+            sql += QStringLiteral(" AND source = ?");
+            binds.append(value);
+        }
+    }
+
+    sql += QStringLiteral(" ORDER BY clickcount DESC LIMIT ? OFFSET ?");
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+
+    int idx = 1;
+    sqlite3_bind_text(stmt, idx++, toUtf8(binds[0]).constData(), -1, SQLITE_TRANSIENT);
+    if (binds.size() > 1)
+        sqlite3_bind_text(stmt, idx++, toUtf8(binds[1]).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, idx++, limit);
+    sqlite3_bind_int(stmt, idx++, offset);
 
     out = readStationsRaw(stmt);
     sqlite3_finalize(stmt);

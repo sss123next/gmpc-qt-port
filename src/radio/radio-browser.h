@@ -80,6 +80,9 @@ public:
     /// Called on the main thread when the M3U deep scan pipeline finishes.
     void onM3uDeepScanDone(qint64 stationsWritten);
 
+    /// Toggle search-as-you-type behaviour (called from MainWindow on config load).
+    void setSearchAsType(bool on);
+
 signals:
     /// Emitted when a station wants to show its info panel.
     void infoRequested(const QString &uri, const QString &name);
@@ -97,10 +100,14 @@ private slots:
 
 private:
     void setupUi();
-    void loadStationsForFacet(const QString &kind, const QString &value);
+    void loadStationsForFacet(const QString &kind, const QString &value,
+                              int totalCount = 0);
     void refreshCacheFromAllSources();
     void updateStatusText();
     void onRefreshComplete();
+
+    /// Re-query cache with facet + name filter for cross-5000-search.
+    void reloadStationsWithFilter(const QString &query);
 
     // ── M3U scanning phases ─────────────────────────────────────────
     void startM3uScan(std::function<void()> onTaskDone);
@@ -109,7 +116,7 @@ private:
     /// Schedule background deep scan (Phase 2).
     void startM3uDeepScan();
 
-    /// Continue with Phase 2 after parallel pre-count completes.
+    /// Launch the producer-consumer deep scan with N parser threads + 1 writer.
     void startM3uDeepScanPhase2(const QVector<QStringList> &groups,
                                 int nGroups,
                                 const QString &dbPath,
@@ -136,7 +143,8 @@ private:
     QSplitter *splitter_;
 
     // Toolbar
-    QLineEdit *searchEdit_;
+    QLineEdit *treeSearch_;     ///< Filter facet names (left panel)
+    QLineEdit *stationSearch_;  ///< Search stations (right panel)
     QComboBox *sourceCombo_;
     QPushButton *refreshBtn_;
     QPushButton *clearBtn_;   ///< Clear all radio cache data
@@ -155,6 +163,14 @@ private:
 
     // Source filter values
     QStringList sourceFilterValues_;
+
+    // Current facet selection (for DB-level search)
+    QString currentFacetKind_;
+    QString currentFacetValue_;
+    int currentFacetTotal_ = 0;
+
+    // Search-as-you-type connection tracking
+    QMetaObject::Connection searchTextChangedConn_;
 };
 
 #endif // RADIO_BROWSER_H

@@ -133,11 +133,11 @@ public:
 CachedStation RadioBrowser::rawToCached(const RawStation &rs)
 {
     CachedStation s;
-    // Deterministic UUID from URL hash
+    // Deterministic UUID from URL hash (MD5 is ~2× faster than SHA1)
     const QByteArray urlHash = QCryptographicHash::hash(
-        rs.url, QCryptographicHash::Sha1);
+        rs.url, QCryptographicHash::Md5);
     s.stationuuid = QStringLiteral("m3u-")
-        + QString::fromLatin1(urlHash.toHex().left(32));
+        + QString::fromLatin1(urlHash.toHex());
     s.name        = QString::fromUtf8(rs.name);
     s.url         = QString::fromUtf8(rs.url);
     s.urlResolved = s.url;
@@ -179,12 +179,27 @@ void RadioBrowser::setupUi()
     // ── Toolbar ────────────────────────────────────────────────────────
     auto *toolbar = new QHBoxLayout;
 
-    searchEdit_ = new QLineEdit(this);
-    searchEdit_->setPlaceholderText(tr("Search stations…"));
-    searchEdit_->setClearButtonEnabled(true);
-    connect(searchEdit_, &QLineEdit::textChanged,
-            this, &RadioBrowser::onSearchTextChanged);
-    toolbar->addWidget(searchEdit_, 1);
+    treeSearch_ = new QLineEdit(this);
+    treeSearch_->setPlaceholderText(tr("Filter categories…"));
+    treeSearch_->setClearButtonEnabled(true);
+    treeSearch_->setMaximumWidth(200);
+    connect(treeSearch_, &QLineEdit::textChanged, this,
+            [this](const QString &text) {
+                treeProxy_->setFilterFixedString(text);
+            });
+    toolbar->addWidget(treeSearch_);
+
+    stationSearch_ = new QLineEdit(this);
+    stationSearch_->setPlaceholderText(tr("Search stations…"));
+    stationSearch_->setClearButtonEnabled(true);
+    // textChanged toggled by setSearchAsType(); returnPressed always works.
+    connect(stationSearch_, &QLineEdit::returnPressed, this, [this]() {
+        onSearchTextChanged(stationSearch_->text());
+    });
+    connect(stationSearch_, &QLineEdit::textChanged, this, [this](const QString &text) {
+        onSearchTextChanged(text);
+    });
+    toolbar->addWidget(stationSearch_, 1);
 
     sourceCombo_ = new QComboBox(this);
     sourceCombo_->addItem(tr("All Sources"));
@@ -371,7 +386,18 @@ void RadioBrowser::onFacetSelected(const QModelIndex &proxyIndex)
     default: return;
     }
 
-    loadStationsForFacet(facetKind, kind);
+    // Track current facet for search
+    currentFacetKind_ = facetKind;
+    currentFacetValue_ = kind;
+    currentFacetTotal_ = treeModel_->facetStationCount(srcIdx);
+
+    // If there's an active search query, reload with filter
+    const QString query = stationSearch_->text().trimmed();
+    if (!query.isEmpty()) {
+        reloadStationsWithFilter(query);
+    } else {
+        loadStationsForFacet(facetKind, kind, currentFacetTotal_);
+    }
 }
 
 void RadioBrowser::onStationDoubleClicked(const QModelIndex &index)
@@ -388,8 +414,58 @@ void RadioBrowser::onStationDoubleClicked(const QModelIndex &index)
 
 void RadioBrowser::onSearchTextChanged(const QString &text)
 {
-    treeProxy_->setFilterFixedString(text);
+    // Station search only — tree has its own search box (treeSearch_).
+    // Do NOT touch treeProxy_ here.
+
+    const QString query = text.trimmed();
+
+    // If a facet is selected, reload from DB with the search filter.
+    // This searches across ALL stations in the facet, not just the 5k pre-loaded.
+    if (!currentFacetKind_.isEmpty() && !currentFacetValue_.isEmpty()) {
+        if (!query.isEmpty()) {
+            reloadStationsWithFilter(query);
+        } else {
+            loadStationsForFacet(currentFacetKind_, currentFacetValue_,
+                                currentFacetTotal_);
+        }
+        return;
+    }
+
+    // No facet — fall back to client-side proxy filter on whatever is loaded.
     stationProxy_->setFilterFixedString(text);
+}
+
+/** @brief Re-query the cache with facet filter + name LIKE, replace station model.
+ *  Called on search-text change and facet selection when a query is active. */
+void RadioBrowser::reloadStationsWithFilter(const QString &query)
+{
+    if (!cache_ || !cache_->isOpen() || query.isEmpty()) return;
+    if (currentFacetKind_.isEmpty() || currentFacetValue_.isEmpty()) return;
+
+    const auto stations = cache_->searchStations(
+        currentFacetKind_, currentFacetValue_, query,
+        kRadioStationQueryLimit, 0);
+    stationModel_->setStations(stations);
+
+    statusLabel_->setText(
+        tr("Search in %1: %2 — %3 matching stations")
+        .arg(currentFacetKind_).arg(currentFacetValue_)
+        .arg(stations.size()));
+
+    // Clear the proxy filter — stationModel already has only matching items.
+    stationProxy_->setFilterFixedString({});
+}
+
+void RadioBrowser::setSearchAsType(bool on)
+{
+    // searchTextChangedConn_ was set in setupUi(); disconnect/reconnect
+    // to toggle live filtering.  returnPressed always works regardless.
+    disconnect(stationSearch_, &QLineEdit::textChanged, this, nullptr);
+    if (on) {
+        connect(stationSearch_, &QLineEdit::textChanged, this, [this](const QString &text) {
+            onSearchTextChanged(text);
+        });
+    }
 }
 
 void RadioBrowser::onRefreshClicked()
@@ -505,17 +581,28 @@ void RadioBrowser::onSourceFilterChanged(int /*index*/)
 
 // ── Private helpers ─────────────────────────────────────────────────────────
 
-void RadioBrowser::loadStationsForFacet(const QString &kind, const QString &value)
+void RadioBrowser::loadStationsForFacet(const QString &kind, const QString &value,
+                                        int totalCount)
 {
     if (!cache_ || !cache_->isOpen()) return;
 
+    // For large facets, use random ordering (≈ uniform sample) instead of
+    // top-N by clickcount (which is always 0 for M3U stations, biasing the
+    // sample toward the few API stations that have any clickcount at all).
+    const bool randomOrder = (totalCount > kRadioStationQueryLimit);
     QVector<CachedStation> stations = cache_->stations(kind, value,
-        kRadioStationQueryLimit, 0);
+        kRadioStationQueryLimit, 0, randomOrder);
     stationModel_->setStations(stations);
 
-    statusLabel_->setText(
-        tr("%1: %2 — %3 stations")
-        .arg(kind).arg(value).arg(stations.size()));
+    if (totalCount > kRadioStationQueryLimit) {
+        statusLabel_->setText(
+            tr("%1: %2 — showing %3 of %4 stations (random sample)")
+            .arg(kind).arg(value).arg(stations.size()).arg(totalCount));
+    } else {
+        statusLabel_->setText(
+            tr("%1: %2 — %3 stations")
+            .arg(kind).arg(value).arg(stations.size()));
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -748,7 +835,6 @@ struct M3uWork {
     QWaitCondition parserCond; // parsers wait here when queue is full (back-pressure)
     QQueue<StationBatch> queue;
     std::atomic<int> parsersRemaining{0};
-    int totalStations{0};
     QObject *owner = nullptr;
 
     /// Maximum batches in flight before parsers block (back-pressure).
@@ -756,20 +842,46 @@ struct M3uWork {
     static constexpr int kMaxQueueDepth = 4;
 };
 
-/** @brief Fast pre-count of M3U stations (no SHA1, no QString, no SQLite). */
-static int countM3uStations(const QStringList &filePaths)
+/// Lightweight M3U line counter — reads file streamingly, counts URL lines.
+/// Uses ~4 KB per file regardless of file size.  Much lighter than the old
+/// countM3uStations() which loaded the full content via readAll().
+static int countM3uLines(const QStringList &filePaths)
 {
     int total = 0;
     for (const QString &fp : filePaths) {
         QFile f(fp);
-        if (!f.open(QIODevice::ReadOnly))
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
             continue;
-        const QByteArray content = f.readAll();
-        f.close();
-        LocalM3uCatalog::parseContent(content,
-            [&total](RawStation &) { ++total; });
+        while (!f.atEnd()) {
+            const QByteArray line = f.readLine().trimmed();
+            if (!line.isEmpty() && line[0] != '#')
+                ++total;
+        }
     }
     return total;
+}
+
+/// Fast codec guess from URL suffix (same logic as local-m3u-catalog).
+static QByteArray guessCodecFromUrl(const QByteArray &url)
+{
+    if (url.contains(".mp3"))             return QByteArrayLiteral("MP3");
+    if (url.contains(".aac") || url.contains(".m4a"))
+                                           return QByteArrayLiteral("AAC");
+    if (url.contains(".ogg") || url.contains(".vorbis"))
+                                           return QByteArrayLiteral("OGG");
+    if (url.contains(".flac"))            return QByteArrayLiteral("FLAC");
+    if (url.contains(".opus"))            return QByteArrayLiteral("OPUS");
+    if (url.contains(".wma"))             return QByteArrayLiteral("WMA");
+    return QByteArrayLiteral("?");
+}
+
+/// Last segment of a URL (same logic as local-m3u-catalog).
+static QByteArray extractUrlFileName(const QByteArray &url)
+{
+    int lastSlash = url.lastIndexOf('/');
+    if (lastSlash >= 0 && lastSlash + 1 < url.size())
+        return url.mid(lastSlash + 1);
+    return url;
 }
 
 /** @brief Parse one group of M3U files and push batched stations to a shared
@@ -800,18 +912,100 @@ static void processM3uFileGroup(const QStringList &filePaths,
     };
 
     for (const QString &fp : filePaths) {
+        const QByteArray baseName =
+            QFileInfo(fp).completeBaseName().toUtf8().toLower();
+        const bool skipBase = baseName.startsWith("---")
+                           || baseName.startsWith("+");
+
+        // ── Streaming path for aggregate files (---*.m3u) ──────────────
+        // These are the memory hogs (200+ MB each).  Read line-by-line
+        // instead of readAll() to stay within 1 GB RSS.  Also skip the
+        // per-file seenInFile QSet — aggregate files are centrally
+        // maintained and have negligible internal duplicates.
+        if (skipBase) {
+            QFile f(fp);
+            if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+                continue;
+
+            QByteArray currentName;
+            int currentBitrate = 0;
+            bool hasExtinf = false;
+
+            while (!f.atEnd()) {
+                const QByteArray line = f.readLine().trimmed();
+                if (line.isEmpty()) continue;
+
+                if (line[0] == '#') {
+                    // ── #EXTINF line ──────────────────────────────
+                    if (line.startsWith("#EXTINF:")) {
+                        int comma = line.indexOf(',', 8);
+                        if (comma >= 0) {
+                            currentName = line.mid(comma + 1).trimmed();
+                            hasExtinf = true;
+                        }
+                        // tvg-bitrate
+                        int tvgPos = line.indexOf("tvg-bitrate", 8);
+                        if (tvgPos >= 0) {
+                            currentBitrate = 0;
+                            const QByteArray after = line.mid(tvgPos + 11);
+                            for (char c : after) {
+                                if (c >= '0' && c <= '9')
+                                    currentBitrate = currentBitrate * 10 + (c - '0');
+                                else if (c != '=' && c != '"' && c != ' ')
+                                    break;
+                            }
+                        }
+                    }
+                    continue;  // other # lines — ignore
+                }
+
+                // ── URL line ──────────────────────────────────────
+                const QByteArray url = line;
+                if (url.isEmpty()) continue;
+
+                // source detection
+                const bool isRp = url.contains("radioparadise.com");
+                const QByteArray source = isRp ? QByteArrayLiteral("radioparadise")
+                                               : QByteArrayLiteral("junguler");
+
+                const QByteArray urlHash = QCryptographicHash::hash(
+                    url, QCryptographicHash::Md5);
+                CachedStation s;
+                s.stationuuid = QStringLiteral("m3u-")
+                    + QString::fromLatin1(urlHash.toHex());
+                s.name        = QString::fromUtf8(
+                    hasExtinf && !currentName.isEmpty()
+                        ? currentName
+                        : extractUrlFileName(url));
+                s.url         = QString::fromUtf8(url);
+                s.urlResolved = s.url;
+                // genre intentionally left empty for aggregate files
+                s.codec       = guessCodecFromUrl(url);
+                s.bitrate     = currentBitrate;
+                s.source      = QString::fromUtf8(source);
+                batch.append(s);
+
+                hasExtinf = false;
+                currentName.clear();
+                currentBitrate = 0;
+
+                if (batch.size() >= kBatchSize)
+                    flush();
+            }
+            f.close();
+            continue;
+        }
+
+        // ── Non-aggregate files: readAll() + seenInFile ─────────────
+        // These are small genre files (few MB each).  The seenInFile
+        // dedup uses very little memory here.
         QFile f(fp);
         if (!f.open(QIODevice::ReadOnly))
             continue;
         const QByteArray content = f.readAll();
         f.close();
 
-        // Per-file dedup (tiny for genre files, useful for hand-curated dirs)
         QSet<QByteArray> seenInFile;
-        const QByteArray baseName =
-            QFileInfo(fp).completeBaseName().toUtf8().toLower();
-        const bool skipBase = baseName.startsWith("---")
-                           || baseName.startsWith("+");
 
         LocalM3uCatalog::parseContent(content,
             [&](RawStation &rs) {
@@ -823,10 +1017,10 @@ static void processM3uFileGroup(const QStringList &filePaths,
                     rs.genre = baseName;
 
                 const QByteArray urlHash = QCryptographicHash::hash(
-                    rs.url, QCryptographicHash::Sha1);
+                    rs.url, QCryptographicHash::Md5);
                 CachedStation s;
                 s.stationuuid = QStringLiteral("m3u-")
-                    + QString::fromLatin1(urlHash.toHex().left(32));
+                    + QString::fromLatin1(urlHash.toHex());
                 s.name        = QString::fromUtf8(rs.name);
                 s.url         = QString::fromUtf8(rs.url);
                 s.urlResolved = s.url;
@@ -853,12 +1047,28 @@ static void processM3uFileGroup(const QStringList &filePaths,
  *  when all parsers are done. */
 static void m3uWriterThread(const QString &dbPath,
                              M3uWork *work,
-                             QObject *owner,
-                             std::function<void(qint64,int)> reportProgress,
-                             int totalStations)
+                             std::function<void(qint64)> reportProgress)
 {
     sqlite3 *db = openWorkerDb(dbPath);
     if (!db) return;
+
+    // ── Bulk-load pragmas ─────────────────────────────────────────
+    // Disable synchronous I/O and journalling for maximum write speed
+    // during the initial load.  On crash, the DB survives in whatever
+    // state it reached; the next refresh will clearAll() anyway.
+    sqlite3_exec(db, "PRAGMA synchronous=OFF", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA journal_mode=OFF", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA cache_size=-200000", nullptr, nullptr, nullptr);  // 200 MB
+
+    // Drop indexes before bulk load — index maintenance per INSERT is
+    // expensive and we rebuild them in one go at the end.
+    sqlite3_exec(db,
+        "DROP INDEX IF EXISTS idx_stations_tags;"
+        "DROP INDEX IF EXISTS idx_stations_name;"
+        "DROP INDEX IF EXISTS idx_stations_dead;"
+        "DROP INDEX IF EXISTS idx_stations_lastcheck;"
+        "DROP INDEX IF EXISTS idx_stations_source;",
+        nullptr, nullptr, nullptr);
 
     qint64 written = 0;
     qint64 nextReportAt = 5000;
@@ -884,17 +1094,29 @@ static void m3uWriterThread(const QString &dbPath,
 
         // Periodic progress report
         if (reportProgress && written >= nextReportAt) {
-            reportProgress(written, totalStations);
+            reportProgress(written);
             nextReportAt += 5000;
         }
     }
 
     // Final report
     if (reportProgress)
-        reportProgress(written, totalStations);
+        reportProgress(written);
 
-    // ── Housekeeping ──────────────────────────────────────────────
-    RadioCache::walCheckpoint(db);
+    // ── Rebuild indexes ──────────────────────────────────────────
+    sqlite3_exec(db,
+        "CREATE INDEX IF NOT EXISTS idx_stations_tags ON stations(tags);"
+        "CREATE INDEX IF NOT EXISTS idx_stations_name ON stations(name);"
+        "CREATE INDEX IF NOT EXISTS idx_stations_dead ON stations(dead);"
+        "CREATE INDEX IF NOT EXISTS idx_stations_lastcheck ON stations(last_check_time);"
+        "CREATE INDEX IF NOT EXISTS idx_stations_source ON stations(source);",
+        nullptr, nullptr, nullptr);
+
+    // ── Restore normal DB pragmas ────────────────────────────────
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
+
     qint64 finalDbCount = 0;
     {
         sqlite3_stmt *stmt = nullptr;
@@ -911,8 +1133,7 @@ static void m3uWriterThread(const QString &dbPath,
     sqlite3_close(db);
 
     // Signal completion on the main thread.
-    // Capture owner by raw pointer (RadioBrowser lives for app lifetime)
-    // and written by value — don't capture work (may be destroyed by then).
+    QObject *owner = work->owner;
     QMetaObject::invokeMethod(owner, [owner, written]() {
         auto *browser = qobject_cast<RadioBrowser*>(owner);
         if (!browser) return;
@@ -979,17 +1200,17 @@ void RadioBrowser::startM3uDeepScan()
     qInfo() << "M3U deep scan:" << files.size() << "files in" << nGroups << "groups ("
             << nCores << "cores)";
 
-    // ── Phase 1: parallel pre-count ──────────────────────────────
-    // Each group counts its own files on QThreadPool.  The last task
-    // to finish launches Phase 2 via invokeMethod on the main thread.
+    // ── Parallel pre-count (lightweight line counter, no readAll) ──
+    // Each group counts URL lines in its files on QThreadPool.  The last
+    // task to finish launches the producer-consumer pipeline.
     auto countRemaining = std::make_shared<std::atomic<int>>(nGroups);
     auto countTotal = std::make_shared<std::atomic<int>>(0);
 
     for (int i = 0; i < nGroups; ++i) {
         const QStringList group = groups[i];
-        const auto countFut = QtConcurrent::run([group, countRemaining, countTotal,
-                                                  this, dbPath, groups, nGroups]() {
-            const int n = countM3uStations(group);
+        QtConcurrent::run([group, countRemaining, countTotal,
+                           this, dbPath, groups, nGroups]() {
+            const int n = countM3uLines(group);
             countTotal->fetch_add(n, std::memory_order_relaxed);
 
             if (--(*countRemaining) == 0) {
@@ -1000,7 +1221,6 @@ void RadioBrowser::startM3uDeepScan()
                 }, Qt::QueuedConnection);
             }
         });
-        Q_UNUSED(countFut);
     }
 }
 
@@ -1012,13 +1232,9 @@ void RadioBrowser::startM3uDeepScanPhase2(
 {
     if (!cache_) return;
 
-    if (totalStations == 0) {
-        qInfo() << "M3U deep scan: no stations found";
-        deepScanPending_ = false;
-        return;
-    }
+    Q_UNUSED(nGroups);
 
-    qInfo() << "M3U pre-count:" << totalStations << "stations";
+    qInfo() << "M3U deep scan: starting producer-consumer with" << nGroups << "parser threads";
 
     // ── Phase 2: producer-consumer pipeline ──────────────────────
     //
@@ -1034,23 +1250,21 @@ void RadioBrowser::startM3uDeepScanPhase2(
 
     auto work = std::make_shared<M3uWork>();
     work->parsersRemaining = nGroups;
-    work->totalStations = totalStations;
     work->owner = this;
 
     // Progress callback: marshal to main thread for UI updates.
-    auto reportProgress = [this](qint64 current, int total) {
-        QMetaObject::invokeMethod(this, [this, current, total]() {
+    auto reportProgress = [this, totalStations](qint64 current) {
+        QMetaObject::invokeMethod(this, [this, current, totalStations]() {
             statusLabel_->setText(
-                tr("Scanning M3U files\u2026 %1 / %2")
+                tr("Scanning M3U files\u2026 %1 / %2 stations")
                 .arg(QLocale().toString(current))
-                .arg(QLocale().toString(static_cast<qint64>(total))));
+                .arg(QLocale().toString(static_cast<qint64>(totalStations))));
         }, Qt::QueuedConnection);
     };
 
     // ── Start writer thread ──────────────────────────────────────
-    const auto writerFut = QtConcurrent::run([dbPath, work, reportProgress,
-                                               totalStations, this]() {
-        m3uWriterThread(dbPath, work.get(), this, reportProgress, totalStations);
+    const auto writerFut = QtConcurrent::run([dbPath, work, reportProgress]() {
+        m3uWriterThread(dbPath, work.get(), reportProgress);
     });
     Q_UNUSED(writerFut);
 
