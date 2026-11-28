@@ -932,11 +932,20 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     // Auto-show mini-player on track change — единое поведение для всех платформ.
     // На Windows это тоже работает: окно не зависает в углу благодаря Qt::Tool
     // вместо Qt::ToolTip (см. MiniPlayer::MiniPlayer).
+    //
+    // Показываем только на ходу. Остановка потока тоже сдвигает TrackKey: живой
+    // `currentsong` выше уже не читается, значит `splitStreamTitle` не применяется
+    // и StreamTitle возвращается в неделимый вид — revision меняется без всякой
+    // смены трэка, и окно выскакивало над молчащим плеером. Содержимое при этом
+    // обновляем: окно мог держать открытым пользователь, и показывать ему надо
+    // теги, актуальные на момент остановки, а не прежние.
     if (miniPlayer_ && Config::instance().miniPlayerEnabled()) {
-        if (song)
+        if (!song)
+            miniPlayer_->clear();
+        else if (playing)
             miniPlayer_->showSong(song);
         else
-            miniPlayer_->clear();
+            miniPlayer_->updateContent(song);
     }
 
     songInfo_->showSong(song);

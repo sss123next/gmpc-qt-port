@@ -597,3 +597,31 @@ target_link_libraries(test-control-bar PRIVATE testcore Qt6::Widgets
     doctest::doctest)
 target_include_directories(test-control-bar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-control-bar COMMAND test-control-bar)
+
+# ── Mini player: показ окна — привилегия воспроизведения, а не смены тегов ───
+# Остановка потока сдвигает revision (живой `currentsong` не читается, неделимый
+# StreamTitle возвращается), и окно выпрыгивало над замолчавшим плеером. Вне
+# воспроизведения MainWindow зовёт updateContent() — он обязан остаться без окна.
+
+add_executable(test-mini-player test-mini-player.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/mini-player.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/cover-widget.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/cover-viewer.cpp
+    ${CMAKE_SOURCE_DIR}/src/metadata/metadata-manager.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/track-album-resolver.cpp
+    ${CMAKE_SOURCE_DIR}/src/metadata/tag-reader.cpp
+    ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp
+    ${CMAKE_SOURCE_DIR}/src/metadata/cover-provider.cpp
+    ${CMAKE_SOURCE_DIR}/src/metadata/cache-sqlite.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/lyrdb.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/lyrics-ovh.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/discogs.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/apple-music.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/lrc-red.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/lrcmux.cpp
+    ${CMAKE_SOURCE_DIR}/src/providers/unison.cpp)
+target_link_libraries(test-mini-player PRIVATE testcore Qt6::Widgets Qt6::Network
+    PkgConfig::SQLITE3 PkgConfig::TAGLIB
+    doctest::doctest)
+target_include_directories(test-mini-player PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-mini-player COMMAND test-mini-player)
