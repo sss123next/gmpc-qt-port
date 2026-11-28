@@ -901,25 +901,14 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     nowPlaying_->setSong(song);
 
     // Cover загружаем, только если он где-то отображается.
-    // Для стримов bypass-им кеш: обложка могла не измениться (artist+album те же),
-    // но трэк другой — нужна свежая.
     const bool needCover = nowPlaying_->isVisible()
         || (Config::instance().miniPlayerEnabled()
             && Config::instance().trayPopupShowCover());
     if (needCover && song && !song->artist.isEmpty() && !song->album.isEmpty()) {
-        if (isStream)
-            coverWidget_->refreshCover(song->artist, song->album, song->uri);
-        else
-            coverWidget_->fetchCover(song->artist, song->album, song->uri);
+        coverWidget_->fetchCover(song->artist, song->album, song->uri);
     } else {
         coverWidget_->clear();
     }
-
-    // Для стримов — параллельно обновляем лирику (bypass кеша). Кеш-ключ включает
-    // title, но при одинаковом artist+title у разных трэков (редко, но бывает)
-    // refreshLyrics гарантирует свежий ответ.
-    if (isStream && song && !song->artist.isEmpty() && !song->title.isEmpty())
-        metadataMgr_->refreshLyrics(song->artist, song->title, song->uri);
 
     // Update status bar audio-format label from URI extension.
     statusBar_->setFormat(song
