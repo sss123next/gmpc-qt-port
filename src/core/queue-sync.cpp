@@ -15,8 +15,11 @@
 
 namespace {
 
-/// Что делать с соединением после исполнения задачи.
-enum class Outcome { Ok, KeepConnection, Fatal };
+/** @brief Чем закончилась попытка исполнить заявку.
+ *  NoRetry — ошибка есть, но повтор её не исправит: сервер отверг команду либо очередь
+ *  крутится быстрее, чем мы её читаем. Fatal — виновато соединение, пробовать заново.
+ */
+enum class Outcome { Ok, NoRetry, Fatal };
 
 /// Биты заявок в QueueSync::pending_.
 constexpr int kSyncBit = 1;
@@ -29,6 +32,31 @@ constexpr int kFullBit = 2;
  *  какой дифф мы попросим.
  */
 constexpr int kFullAttempts = 3;
+
+/** @brief Попыток исполнить одну заявку: первая плюс одна на свежем соединении.
+ *
+ *  Соединение живёт ровно одну задачу (см. run()). Замер на MPD 0.25.0 (unix-сокет,
+ *  `mpd --verbose`) показал, кто его убивал:
+ *   - сервер сам закрывает клиента, не приславшего ни одной команды `connection_timeout`
+ *     секунд (по умолчанию 60). В его логе — `client: [...] timeout`, следом
+ *     `disconnected`; клиент получает FIN, а первая же следующая команда отдаётся
+ *     EPIPE(32), который libmpdclient несёт как MPD_ERROR_SYSTEM со строкой
+ *     «Обрыв канала»;
+ *   - от таймаута освобождает `idle`: стоящего в idle клиента сервер не трогает (замер —
+ *     90 с). Но и слать команду поверх idle нельзя: `command "status" during idle` — и
+ *     сервер вешает трубку. Потому событий и слушают отдельным соединением (IdleWatcher);
+ *   - отвергнутая команда (ACK) соединение не убивает — проверены `Integer expected`,
+ *     `unknown command`, `Unrecognized idle event`. Убивает только молчание.
+ *  Из постоянных соединений молчал только QueueSync: Connection опрашивает статус не
+ *  реже раза в 10 с (kIdleWatchedPollMs), IdleWatcher стоит в idle. У SearchEngine
+ *  соединение тоже переживает паузы между запросами и ловит тот же EPIPE — наружу это
+ *  выходит неудачным первым поиском после паузы (повтора там не делается). Теперь handle
+ *  открывается под задачу и закрывается по её окончании — молчать между задачами нечему,
+ *  и закрывать серверу нечего.
+ *  Повтор остаётся на случай обрыва уже внутри задачи: ответ, читаемый дольше таймаута,
+ *  или сервер, сдохший между accept() и ответом.
+ */
+constexpr int kJobAttempts = 2;
 
 } // namespace
 
@@ -55,7 +83,7 @@ public:
         }
         if (job.action == Action::Reset) {
             forget();
-            close();   // соединение потеряно — держать его смысла нет, откроем заново
+            close();   // handle переживает только задачу; вызов — страховка от утекшего
             return;
         }
 
@@ -66,18 +94,32 @@ public:
         pending_->fetch_and(~bit, std::memory_order_acq_rel);
 
         QString error;
-        if (!open(error)) {
-            emit failed(error);
-            return;
-        }
+        for (int attempt = 0; attempt < kJobAttempts; ++attempt) {
+            error.clear();
+            if (!open(error)) {
+                // Сервер не принял даже новое соединение: вторая попытка в ту же
+                // секунду добавила бы только вторую порцию ожидания коннекта.
+                emit failed(error);
+                return;
+            }
 
-        const Outcome outcome = job.action == Action::Full ? loadFull(error)
-                                                          : syncOnce(error);
-        if (outcome == Outcome::Fatal) {
-            // Ответ не дочитан: соединением нельзя пользоваться, а локальная копия
-            // могла быть изменена наполовину — доверяем только полному перечтению.
-            close();
-            forget();
+            const Outcome outcome = job.action == Action::Full ? loadFull(error)
+                                                              : syncOnce(error);
+            close();   // handle жил ровно эту задачу — см. kJobAttempts
+
+            if (outcome != Outcome::Fatal) {
+                // INFO, а не DEBUG: `LOG_DEBUG` выпадает из release-сборки (`NDEBUG`), а
+                // свежеоткрытое соединение, отвалившееся на первой команде, — случай
+                // нештатный, и в логе он должен появляться по умолчанию.
+                if (attempt > 0)
+                    LOG_INFO("queue-sync: задача доделана со второй попытки");
+                break;
+            }
+
+            // Пробуем на свежем handle. Локальную копию не трогаем: `queue_`
+            // присваивается только из дочитанного и сверенного по версии снимка, а
+            // applyQueueChanges пишет её целиком в последней строке — полуизменённого
+            // состояния не бывает (см. queue-diff.h).
         }
 
         if (!error.isEmpty()) {
@@ -98,6 +140,9 @@ private:
         int length = -1;
     };
 
+    /// Закрывает handle задачи. Держать его между заявками не зачем: будит worker не
+    /// он, а события idle (IdleWatcher), а молчаливый handle — единственное, что здесь
+    /// вообще могло оборваться (см. kJobAttempts).
     void close()
     {
         if (conn_) {
@@ -115,7 +160,7 @@ private:
             return;
         endpoint_ = endpoint;
         forget();
-        close();   // handle открыт под прежний адрес
+        close();   // handle под прежний адрес пережить задачу всё равно не должен
     }
 
     /// Локальная копия больше не описывает сервер: следующее обновление — полное.
@@ -126,10 +171,11 @@ private:
         hasState_ = false;
     }
 
+    /// handle под текущую задачу; вызывается только когда прежний уже закрыт.
     bool open(QString &error)
     {
         if (conn_)
-            return true;
+            return true;   // сюда не приходят с живым handle — пусть хотя бы не течёт
         conn_ = openMpdConnection(endpoint_, &connectError_);
         if (!conn_) {
             error = connectError_.isEmpty() ? tr("не удалось подключиться к MPD")
@@ -140,8 +186,11 @@ private:
         return true;
     }
 
-    /// Читает ошибку, снимает error-state и говорит, переживёт ли соединение её.
-    Outcome takeError(QString &out)
+    /** @brief Читает ошибку, снимает error-state и говорит, переживёт ли соединение её.
+     *  @param command Команда, на которой ошиблись. «Обрыв канала» сам по себе немой: по
+     *  нему не понять, умерло ли соединение ещё до первого ответа или посреди
+     *  `plchanges`, где половину ответа мы уже успели наложить на локальную копию. */
+    Outcome takeError(QString &out, const char *command)
     {
         const enum mpd_error code = mpd_connection_get_error(conn_);
         if (code == MPD_ERROR_SUCCESS)
@@ -154,11 +203,14 @@ private:
                       .arg(static_cast<int>(mpd_connection_get_server_error(conn_)))
                       .arg(out);
         }
+        out = tr("%1: %2").arg(QString::fromLatin1(command), out);
 
         const MpdErrorAction action = classifyMpdError(static_cast<int>(code));
         mpd_connection_clear_error(conn_);
-        return action == MpdErrorAction::KeepConnection ? Outcome::KeepConnection
-                                                       : Outcome::Fatal;
+        // Ошибка, при которой соединение в принципе живо (сервер отверг команду),
+        // повтором на свежем handle не лечится — только отчитаться.
+        return action == MpdErrorAction::KeepConnection ? Outcome::NoRetry
+                                                        : Outcome::Fatal;
     }
 
     /** @brief `status`: версия очереди и её длина.
@@ -171,7 +223,7 @@ private:
     {
         mpd_status *status = mpd_run_status(conn_);
         if (!status)
-            return takeError(error);
+            return takeError(error, "status");
 
         out.version = static_cast<quint32>(mpd_status_get_queue_version(status));
         // `playlistlength` в протоколе, accessor в libmpdclient 2.24 — queue_length;
@@ -186,7 +238,7 @@ private:
     {
         out.clear();
         if (!mpd_send_list_queue_meta(conn_))
-            return takeError(error);
+            return takeError(error, "listqueue");
 
         while (mpd_entity *entity = mpd_recv_entity(conn_)) {
             if (mpd_entity_get_type(entity) == MPD_ENTITY_TYPE_SONG)
@@ -195,7 +247,7 @@ private:
         }
 
         if (!mpd_response_finish(conn_))
-            return takeError(error);
+            return takeError(error, "listqueue");
         return Outcome::Ok;
     }
 
@@ -204,7 +256,7 @@ private:
     {
         out.clear();
         if (!mpd_send_queue_changes_meta(conn_, from))
-            return takeError(error);
+            return takeError(error, "plchanges");
 
         while (mpd_song *song = mpd_recv_song(conn_)) {
             out.append(songEntryFromMpd(song));
@@ -212,7 +264,7 @@ private:
         }
 
         if (!mpd_response_finish(conn_))
-            return takeError(error);
+            return takeError(error, "plchanges");
         return Outcome::Ok;
     }
 
@@ -259,7 +311,7 @@ private:
         // следующая заявка попробует снова, чем UI будет жить снимком неизвестной версии.
         error = tr("очередь меняется быстрее, чем успевает перечитаться");
         forget();
-        return Outcome::KeepConnection;
+        return Outcome::NoRetry;
     }
 
     /// `status`, и если версия очереди выросла — дифф `plchanges <version>`.
@@ -330,7 +382,10 @@ private:
     mpd_connection *conn_ = nullptr;
     MpdEndpoint endpoint_;
     QString connectError_;
-    QList<SongEntry> queue_;   ///< локальная копия очереди (pos == номер строки)
+    /// Локальная копия очереди (pos == номер строки). Присваивается только целиком и
+    /// только из дочитанного ответа, сверенного по версии, — потому и переживает
+    /// обрыв соединения без полного перечтения (см. попытку №2 в run()).
+    QList<SongEntry> queue_;
     quint32 version_ = 0;      ///< `playlist:` из status, на котором копия согласована
     bool hasState_ = false;
 };
