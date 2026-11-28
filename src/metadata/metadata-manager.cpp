@@ -297,23 +297,6 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
         return;
     }
 
-    // Try embedded lyrics from the audio file's own tags before hitting
-    // the network — many files carry USLT or LYRICS tag.
-    // Skip for remote streams (no local file to read tags from).
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !uri.startsWith(QLatin1String("http://"))
-        && !uri.startsWith(QLatin1String("https://"))
-        && !uri.startsWith(QLatin1String("rtmp://"))
-        && !uri.startsWith(QLatin1String("rtsp://"))) {
-        const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        const QString embedded = readEmbeddedLyrics(absPath);
-        if (!embedded.isEmpty()) {
-            cachePut(key, embedded.toUtf8());
-            emit lyricsReady(artist, title, embedded);
-            return;
-        }
-    }
-
     if (!cfg.metadataOnline()) {
         emit lyricsNotFound(artist, title);
         return;
@@ -360,21 +343,6 @@ void MetadataManager::refreshLyrics(const QString &artist, const QString &title,
     // first provider directly.  The fallback chain still works on notFound.
     pendingArtistLyrics_ = artist;
     pendingTitleLyrics_ = title;
-
-    // Try embedded first (fast, local).
-    bool triedEmbedded = false;
-    if (!uri.isEmpty() && !musicDir_.isEmpty()) {
-        const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        const QString embedded = readEmbeddedLyrics(absPath);
-        if (!embedded.isEmpty()) {
-            // New data: overwrite cache and emit.
-            cachePut(QString("lyrics:%1:%2").arg(artist, title),
-                     embedded.toUtf8());
-            emit lyricsReady(artist, title, embedded);
-            return;
-        }
-        triedEmbedded = true;
-    }
 
     if (!Config::instance().metadataOnline()) {
         // Nothing online and embedded failed — keep old cache/display.

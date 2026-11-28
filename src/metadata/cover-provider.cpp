@@ -124,30 +124,7 @@ void CoverProvider::fetchCover(const QString &artist, const QString &album,
         }
     }
 
-    // Step 2 — local file alongside the song (cover.jpg, folder.jpg, etc.)
-    // Skip entirely for remote streams — no filesystem to check.
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !isStreamUri(uri)) {
-        if (tryLocalFile(uri)) {
-            return;
-        }
-    }
-
-    // Step 3 — embedded cover art in the file's own tags
-    // Also skip for remote streams (no local file to read tags from).
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !isStreamUri(uri)) {
-        const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        EmbeddedCover emb = readEmbeddedCover(absPath);
-        if (!emb.data.isEmpty()) {
-            qDebug() << "  → embedded cover found in tags";
-            cache_.put(cacheKey(), emb.data);
-            emit coverReady(emb.data);
-            return;
-        }
-    }
-
-    qDebug() << "  → cache + local miss, trying online";
+    qDebug() << "  → cache miss, trying online";
 
     // Step 4 — online providers
     if (cfg.metadataOnline()) {
