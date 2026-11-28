@@ -6,20 +6,34 @@
  * @brief Юнит-тесты сборки поискового запроса (B3) и отмены ответов движком.
  *
  * Вся семантика «один any-tag вместо семи тегов», «ровно одна сортировка» и
- * «окно всегда» живёт в чистой makeSearchSteps(), поэтому проверяется без MPD;
- * сетевая часть (worker-поток) здесь не поднимается.
+ * «окно всегда» живёт в чистой makeSearchSteps(), поэтому проверяется без MPD.
+ * Живой worker-поток поднимается на FakeMpd: только там момент, когда сервер бросил
+ * молчаливое соединение, назначается тестом, а не ждёт `connection_timeout`.
  */
 
 #include "core/search-engine.h"
 
+#include "fake-mpd.h"
+
 #include <QApplication>
 #include <QSignalSpy>
+
+#include <csignal>
 
 // QSignalSpy::wait крутит событийный цикл — без приложения он бы не дождался.
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
 static char *argv = arg0;
 static QApplication app(argc, &argv);
+
+/// Как в main(): libmpdclient 2.24 шлёт send()’ом с одним лишь MSG_DONTWAIT, без
+/// MSG_NOSIGNAL (src/async.c в v2.24), — и запись в сокет, который сервер уже
+/// закрыл, иначе убивает процесс сигналом SIGPIPE (замер — rc=141). Тесты main()
+/// не проходят, поэтому игнорируем здесь же.
+static const bool sigpipeIgnored = [] {
+    std::signal(SIGPIPE, SIG_IGN);
+    return true;
+}();
 
 namespace {
 
@@ -32,6 +46,55 @@ SearchEngine::Endpoint testEndpoint()
     e.port = 0;
     e.timeoutMs = 1000;
     return e;
+}
+
+/// Настройки на игрушечный сервер (FakeMpd на unix-сокете).
+SearchEngine::Endpoint endpointFor(const QString &socket)
+{
+    SearchEngine::Endpoint e;
+    e.host = socket;
+    e.port = 0;
+    e.timeoutMs = 2000;
+    return e;
+}
+
+/** @brief Ответ на протокол `search`: молчать на строках-буферах, отвечать на
+ *  завершающей команде.
+ *
+ *  Замер (что реально доходит до FakeMpd): при приветствии `OK MPD 0.26.0`
+ *  libmpdclient 2.24 отправляет поиск одной строкой нового протокола —
+ *    search any "а" sort ArtistSort window 0:200
+ *  — а не блоком `searchaddtagconstraint` / `searchaddsort` / `window` / `search`,
+ *  который был бы при приветствии старше 0.23. Отвечаем на завершающую строку в любом
+ *  из написаний и молчим на строках-буферах старого: ответить `OK` на каждую означало
+ *  бы оборвать ответ на первом же ограничении — поиск «отработал без ошибок» и вернул
+ *  ноль трэков.
+ */
+std::string searchRespond(const std::string &command)
+{
+    const auto startsWith = [&command](const char *prefix) {
+        return command.rfind(prefix, 0) == 0;
+    };
+    const bool search = command == "search" || startsWith("search ");
+    const bool count = command == "searchcount" || startsWith("searchcount ");
+
+    if (search)
+        return "file: 1/one.flac\nArtist: AA\nTitle: One\nAlbum: AL\nGenre: GR\nTime: 61\n"
+               "file: 1/two.flac\nArtist: BB\nTitle: Two\nAlbum: AL\nGenre: GR\nTime: 62\n"
+               "OK\n";
+    if (count)
+        return "songs: 9\nOK\n";
+    return std::string();
+}
+
+/// Что сервер прочитал, построчно. В отчёт неудачи: по этому списку видно, поехал ли
+/// ответ FakeMpd вместе с тем, как libmpdclient раскладывает запрос на строки.
+std::string describeCommands(const std::vector<std::string> &commands)
+{
+    QString out;
+    for (const std::string &c : commands)
+        out += QStringLiteral("\n  %1").arg(QString::fromStdString(c));
+    return out.toStdString();
 }
 
 int countOf(const QVector<SearchStep> &steps, SearchStep::Kind kind)
@@ -303,6 +366,81 @@ TEST_CASE("live MPD: windowed any-tag search returns hits and a total") {
     REQUIRE(engine.search(q) != 0);
     REQUIRE(second.wait(15000));
     CHECK(second.at(0).at(3).toString().isEmpty());
+}
+
+/** @brief Поиск после того, как сервер закрыл молчаливое соединение.
+ *
+ *  Так это выглядит в бою: пользователь набрал запрос, через минуту набрал снова, а за
+ *  эту минуту MPD закрыл клиента по `connection_timeout` (60 с по умолчанию; замер на
+ *  живом сервере — в комментарии над kJobAttempts в src/core/queue-sync.cpp). Handle
+ *  выглядит живым, первая команда отдаётся EPIPE — движок обязан молча повторить на свежем
+ *  соединении, а не показать неудачный первый поиск после паузы.
+ */
+TEST_CASE("a connection the server dropped is retried on a fresh one") {
+    const QString socket = scratchSocketPath("search-retry");
+    FakeMpd server(socket);
+    REQUIRE_MESSAGE(server.start(), "не удалось поднять игрушечный MPD");
+    server.setResponder(searchRespond);
+
+    SearchEngine engine;
+    engine.setEndpoint(endpointFor(socket));
+
+    SearchQuery q;
+    q.term = QStringLiteral("а");
+
+    QSignalSpy first(&engine, &SearchEngine::resultsReady);
+    REQUIRE(engine.search(q) != 0);
+    REQUIRE_MESSAGE(first.wait(5000), "первый поиск не дошёл");
+    CHECK_MESSAGE(first.last().at(3).toString().isEmpty(),
+                  "первый поиск не дошёл: " << first.last().at(3).toString().toStdString()
+                                            << "; сервер прочитал:"
+                                            << describeCommands(server.commands()));
+    CHECK(first.last().at(1).value<QVector<SearchHit>>().size() == 2);
+    CHECK(first.last().at(2).toInt() == 2);   // окно не заполнено — это все совпадения
+
+    // Живое соединение пул держит: лишний коннект на каждый запрос здесь не нужен —
+    // ради экономии на нём SearchEngine и не открывает handle под задачу, как QueueSync.
+    QSignalSpy second(&engine, &SearchEngine::resultsReady);
+    REQUIRE(engine.search(q) != 0);
+    REQUIRE_MESSAGE(second.wait(5000), "второй поиск не дошёл");
+    CHECK(server.connections() == 1);
+
+    // Сервер вешает трубку на покое — ровно то, что делает таймаут молчания.
+    server.dropLive();
+
+    QSignalSpy third(&engine, &SearchEngine::resultsReady);
+    REQUIRE(engine.search(q) != 0);
+    REQUIRE_MESSAGE(third.wait(5000), "поиск после обрыва соединения не завершился");
+
+    const QList<QVariant> args = third.takeFirst();
+    CHECK_MESSAGE(args.at(3).toString().isEmpty(),
+                  "обрыв ушёл наружу: " << args.at(3).toString().toStdString());
+    CHECK(args.at(1).value<QVector<SearchHit>>().size() == 2);
+    CHECK(server.connections() == 2);   // попытка на мёртвом handle + та же на новом
+}
+
+/// Повтор — только на обрыве, а не на отказе соединения: второй connect() в ту же
+/// секунду удвоил бы ожидание поиска, который всё равно перезапустят следующим
+/// нажатием (см. kJobAttempts в src/core/search-engine.cpp).
+TEST_CASE("a refused connection is reported at once, not retried") {
+    const QString socket = scratchSocketPath("search-refused");
+    FakeMpd server(socket);
+    REQUIRE_MESSAGE(server.start(), "не удалось поднять игрушечный MPD");
+    server.setResponder(searchRespond);
+    server.dropNext();   // приветствие отправлено, до первой команды дело не дошло
+
+    SearchEngine engine;
+    engine.setEndpoint(endpointFor(socket));
+
+    SearchQuery q;
+    q.term = QStringLiteral("а");
+    QSignalSpy done(&engine, &SearchEngine::resultsReady);
+    REQUIRE(engine.search(q) != 0);
+    REQUIRE_MESSAGE(done.wait(5000), "отказ соединения не был отрепортован");
+
+    CHECK_FALSE(done.last().at(3).toString().isEmpty());
+    CHECK(done.last().at(1).value<QVector<SearchHit>>().isEmpty());
+    CHECK(server.connections() == 1);   // и не стали стучаться второй раз
 }
 
 } // TEST_SUITE

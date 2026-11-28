@@ -17,8 +17,23 @@
 #include "core/mpd-env.h"
 #include "tools/ipc.h"
 
+#include <csignal>
+
 int main(int argc, char *argv[])
 {
+    // libmpdclient 2.24 sends with send(fd, buf, size, MSG_DONTWAIT) and does
+    // not add MSG_NOSIGNAL to those flags (src/async.c in v2.24; the linked .so
+    // imports send@GLIBC_2.2.5 and has no write), so the kernel is free to
+    // raise SIGPIPE when we write to a socket the peer already closed. MPD
+    // hangs up on any client silent for connection_timeout seconds (60 by
+    // default), so the first command after a pause is exactly that write, and
+    // SIGPIPE's default action would take the whole player down with it.
+    // Measured — one `status` over a connection the server had closed died with
+    // SIGPIPE (rc=141). Ignoring the signal leaves send() failing with EPIPE,
+    // which classifyMpdError() already reports as a connection error worth
+    // reopening the connection over.
+    std::signal(SIGPIPE, SIG_IGN);
+
     // Must be created early so that QCommandLineParser can use it.
     QApplication app(argc, argv);
     app.setApplicationName("gmpc-qt");

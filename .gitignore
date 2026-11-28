@@ -59,5 +59,8 @@ translations/*.qm
 .opencode/
 .playwright-mcp/
 
+# ── Local read-only clones of upstream sources (see .analysis/README.md) ──────
+.analysis/
+
 # ── macOS ──────────────────────────────────────────────────────────────────────
 .DS_Store

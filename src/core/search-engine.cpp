@@ -89,6 +89,28 @@ struct SearchJob {
 /// Что делать с соединением после завершения запроса.
 enum class JobOutcome { Ok, KeepConnection, Fatal };
 
+namespace {
+
+/** @brief Попыток исполнить один поиск: первая плюс одна на свежем соединении.
+ *
+ *  MPD закрывает клиента, не приславшего ни одной команды `connection_timeout` секунд
+ *  (по умолчанию 60; замер на живом сервере — в комментарии над `kJobAttempts` в
+ *  src/core/queue-sync.cpp). Handle переживает паузу «живым на вид», а первая команда
+ *  после неё отдаётся EPIPE, который libmpdclient несёт как MPD_ERROR_SYSTEM. Повтор
+ *  стоит доли миллисекунды, а без него наружу выходит неудачный первый поиск после
+ *  любой паузы длиннее таймаута.
+ *
+ *  Соединение здесь, в отличие от QueueSync, держат пулом: поиски приходят пачкой,
+ *  пока пользователь печатает, и платить коннектом с приветствием за каждый запрос
+ *  дороже, чем изредка проиграть одну попытку обрыва. Повторяем поэтому только обрыв
+ *  прежнего handle (`reused` в run()): свежеоткрытое так не отваливается, а если оно
+ *  пало сразу — сервер лежит или тормозит, и второй коннект лишь удвоил бы ожидание
+ *  поиска, который всё равно перезапустят следующим нажатием.
+ */
+constexpr int kJobAttempts = 2;
+
+} // namespace
+
 class SearchEngine::Worker : public QObject {
     Q_OBJECT
 public:
@@ -107,13 +129,29 @@ public:
         int total = -1;
         QString error;
 
-        JobOutcome outcome = JobOutcome::Ok;
-        if (!open(job.endpoint)) {
-            error = connectError_;
-        } else {
-            outcome = execute(job, hits, total, error);
+        for (int attempt = 0; attempt < kJobAttempts; ++attempt) {
+            hits.clear();
+            total = -1;
+            error.clear();
+
+            bool reused = false;
+            if (!open(job.endpoint, &reused)) {
+                // Сервер не принял даже новое соединение: вторая попытка в ту же
+                // секунду добавила бы только вторую порцию ожидания коннекта.
+                error = connectError_;
+                break;
+            }
+
+            const JobOutcome outcome = execute(job, hits, total, error);
             if (outcome == JobOutcome::Fatal)
                 close();   // соединением больше нельзя пользоваться — откроем заново
+
+            // Повторяем только обрыв прежнего handle — см. kJobAttempts. Отмена тоже
+            // выглядит как Fatal, но отменённый запрос повторять нельзя.
+            if (outcome != JobOutcome::Fatal || !reused || isStale(job.id))
+                break;
+
+            LOG_INFO("search #{}: соединение оборвано, повторяем на новом", job.id);
         }
 
         LOG_DEBUG("search #{}: {} трэков, всего {}{}",
@@ -144,10 +182,17 @@ private:
         endpoint_ = SearchEngine::Endpoint{};
     }
 
-    bool open(const SearchEngine::Endpoint &endpoint)
+    /** @brief handle под нужные настройки сервера; открывает, если своего нет.
+     *  @param reused [out] true, если переиспользовали прежнее соединение — только оно
+     *  и успевает умереть от молчания, fresh handle так не отваливается (kJobAttempts).
+     */
+    bool open(const SearchEngine::Endpoint &endpoint, bool *reused)
     {
-        if (conn_ && endpoint_ == endpoint)
+        if (conn_ && endpoint_ == endpoint) {
+            *reused = true;
             return true;
+        }
+        *reused = false;
 
         close();
         // Открытие общее у поиску и слушателю событий: password, проверка ошибки
