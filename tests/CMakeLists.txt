@@ -214,6 +214,8 @@ add_test(NAME test-cover-widget COMMAND test-cover-widget)
 
 add_executable(test-deezer-provider test-deezer-provider.cpp
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    # cover-provider.cpp спрашивает схему у StreamMeta, а testcore сюда не линкуется.
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/cover-provider.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/tag-reader.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp
@@ -255,6 +257,7 @@ add_test(NAME test-discogs-provider COMMAND test-discogs-provider)
 
 add_executable(test-provider-parsers test-provider-parsers.cpp
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/discogs.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lyrdb.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lyrics-ovh.cpp

@@ -4,6 +4,7 @@
 #include "tools/async-download.h"
 #include "tag-reader.h"
 #include "core/config.h"
+#include "core/stream-meta.h"
 
 #include <QUrl>
 #include <QUrlQuery>
@@ -15,20 +16,6 @@
 #include <QDir>
 #include <QFile>
 #include <QDebug>
-
-// ── Stream detection ────────────────────────────────────────────────────────
-
-/// True if @p uri is a remote stream URL (http, rtmp, rtsp, icy, etc.).
-static bool isStreamUri(const QString &uri)
-{
-    return uri.startsWith(QLatin1String("http://"))
-        || uri.startsWith(QLatin1String("https://"))
-        || uri.startsWith(QLatin1String("rtmp://"))
-        || uri.startsWith(QLatin1String("rtsp://"))
-        || uri.startsWith(QLatin1String("rtp://"))
-        || uri.startsWith(QLatin1String("icy://"))
-        || uri.startsWith(QLatin1String("mms://"));
-}
 
 // ══════════════════════════════════════════════════════════════════════════════
 // CoverProvider — cascading MusicBrainz → Last.FM → Deezer → Discogs
@@ -127,7 +114,7 @@ void CoverProvider::fetchCover(const QString &artist, const QString &album,
     // Step 2 — local file alongside the song (cover.jpg, folder.jpg, etc.)
     // Skip entirely for remote streams — no filesystem to check.
     if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !isStreamUri(uri)) {
+        && !StreamMeta::isStreamUri(uri)) {
         if (tryLocalFile(uri)) {
             return;
         }
@@ -136,7 +123,7 @@ void CoverProvider::fetchCover(const QString &artist, const QString &album,
     // Step 3 — embedded cover art in the file's own tags
     // Also skip for remote streams (no local file to read tags from).
     if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !isStreamUri(uri)) {
+        && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         EmbeddedCover emb = readEmbeddedCover(absPath);
         if (!emb.data.isEmpty()) {
