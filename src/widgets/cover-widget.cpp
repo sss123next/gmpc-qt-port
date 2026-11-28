@@ -58,6 +58,18 @@ void CoverWidget::fetchCover(const QString &artist, const QString &album,
         mgr_->requestCover(artist, album, uri);
 }
 
+void CoverWidget::refreshCover(const QString &artist, const QString &album,
+                               const QString &uri)
+{
+    clear();
+
+    pendingArtist_ = artist;
+    pendingAlbum_  = album;
+
+    if (mgr_)
+        mgr_->refreshCover(artist, album, uri);
+}
+
 void CoverWidget::setCover(const QPixmap &pixmap)
 {
     currentPixmap_ = pixmap.scaled(coverPx_, coverPx_,

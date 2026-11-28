@@ -246,10 +246,15 @@ void NowPlaying::setSong(const SongEntry *song)
     }
 
     // Fetch cover only when the page is visible.
-    if (curArtist_.isEmpty() || curAlbum_.isEmpty())
+    // Для стримов bypass-им кеш: artist+album не меняются между трэками,
+    // и fetchCover вернул бы старую обложку из кеша.
+    if (curArtist_.isEmpty() || curAlbum_.isEmpty()) {
         cover_->clear();
-    else
+    } else if (isStream) {
+        cover_->refreshCover(curArtist_, curAlbum_, curUri_);
+    } else {
         cover_->fetchCover(curArtist_, curAlbum_, curUri_);
+    }
     needCover_ = false;
 
     refreshMetadata();
@@ -271,12 +276,22 @@ void NowPlaying::onActivate()
     // пришёл setSong), — синхронизируем всё принудительно.
     if (needCover_) {
         needCover_ = false;
-        if (!curArtist_.isEmpty() && !curAlbum_.isEmpty())
-            cover_->fetchCover(curArtist_, curAlbum_, curUri_);
-        else
+        const bool isStream = curUri_.startsWith(QLatin1String("http://"))
+                           || curUri_.startsWith(QLatin1String("https://"))
+                           || curUri_.startsWith(QLatin1String("rtmp://"));
+        if (!curArtist_.isEmpty() && !curAlbum_.isEmpty()) {
+            if (isStream)
+                mgr_->refreshCover(curArtist_, curAlbum_, curUri_);
+            else
+                cover_->fetchCover(curArtist_, curAlbum_, curUri_);
+        } else {
             cover_->clear();
+        }
         refreshMetadata();
-        requestLyricsForCurrent();
+        if (isStream && mgr_ && !curArtist_.isEmpty())
+            mgr_->refreshLyrics(curArtist_, curTitle_, curUri_);
+        else
+            requestLyricsForCurrent();
         return;
     }
 
@@ -299,6 +314,33 @@ void NowPlaying::onActivate()
                 cover_->fetchCover(curArtist_, curAlbum_, curUri_);
             refreshMetadata();
             requestLyricsForCurrent();
+        } else if (curId == lastTrackKey_.songId && lastTrackKey_.songId >= 0) {
+            // Тот же songId — проверяем ревизию (стрим сменил заголовок).
+            // Достаём живой SongEntry из MPD и сравниваем revision.
+            Connection::ResponseScope scope2(*conn_, "currentsong");
+            mpd_song *mpdCur = mpd_run_current_song(conn_->raw());
+            if (mpdCur) {
+                const SongEntry live = songEntryFromMpd(mpdCur);
+                mpd_song_free(mpdCur);
+                const quint32 liveRev = computeTrackRevision(live);
+                if (liveRev != lastTrackKey_.revision) {
+                    // Revision изменилась — обновляем всё (bypass кеша для стримов).
+                    const bool isStream = curUri_.startsWith(QLatin1String("http://"))
+                                       || curUri_.startsWith(QLatin1String("https://"))
+                                       || curUri_.startsWith(QLatin1String("rtmp://"));
+                    if (!curArtist_.isEmpty() && !curAlbum_.isEmpty()) {
+                        if (isStream)
+                            mgr_->refreshCover(curArtist_, curAlbum_, curUri_);
+                        else
+                            cover_->fetchCover(curArtist_, curAlbum_, curUri_);
+                    }
+                    refreshMetadata();
+                    if (isStream && mgr_ && !curArtist_.isEmpty())
+                        mgr_->refreshLyrics(curArtist_, curTitle_, curUri_);
+                    else
+                        requestLyricsForCurrent();
+                }
+            }
         }
         return;
     }

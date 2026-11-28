@@ -265,7 +265,12 @@ void MetadataManager::requestCover(const QString &artist, const QString &album,
     // Иначе два потребителя (coverWidget_ и nowPlaying_->cover_),
     // вызывающие requestCover для одного трэка, будут каскадно отменять
     // друг друга через AsyncDownload::cancel(), удваивая время загрузки.
-    if (pendingArtist_ == artist && pendingAlbum_ == album)
+    // Для стримов пропускаем дедупликацию: artist+album одинаковы для всех
+    // трэков, но обложка должна обновляться при смене songId.
+    const bool isStream = uri.startsWith(QLatin1String("http://"))
+                       || uri.startsWith(QLatin1String("https://"))
+                       || uri.startsWith(QLatin1String("rtmp://"));
+    if (!isStream && pendingArtist_ == artist && pendingAlbum_ == album)
         return;
 
     // Stash for signal forwarding

@@ -37,6 +37,13 @@ public:
     /// @param uri  MPD song URI for local file lookup.
     void fetchCover(const QString &artist, const QString &album,
                     const QString &uri = QString());
+
+    /** @brief Force re-fetch cover bypassing caches.
+     *  Like fetchCover() but calls MetadataManager::refreshCover() which
+     *  skips both the SQLite cache and CoverProvider's own cache.
+     *  Use for streams where artist+album stay the same across tracks. */
+    void refreshCover(const QString &artist, const QString &album,
+                      const QString &uri = QString());
     /// Immediately display a pre-loaded pixmap.
     void setCover(const QPixmap &pixmap);
     /// Clear the displayed cover.
