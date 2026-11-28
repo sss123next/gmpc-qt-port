@@ -37,10 +37,10 @@
 #include "browsers/music-database-model.h"
 #include "browsers/file-system-model.h"
 
-#include "radio/radio-cache.h"
-#include "radio/radio-browser-api.h"
-#include "radio/local-m3u-catalog.h"
-#include "radio/radio-browser.h"
+#include "streams/stream-cache.h"
+#include "streams/radio-browser-api.h"
+#include "streams/local-m3u-catalog.h"
+#include "streams/stream-browser.h"
 
 #ifndef Q_OS_WIN
 #include "mpris/mpris-player.h"
@@ -334,6 +334,10 @@ void MainWindow::setupUi()
     // Соединяем сигналы, которым нужен уже созданный statusBar_
     connect(playlistEditor_, &PlaylistEditor::statusMessage,
             statusBar_, &StatusBar::showMessage);
+    // Refresh runs for minutes; mirror its milestones here, since the streams
+    // tab's own label is hidden whenever another tab is active.
+    connect(streamBrowser_, &StreamBrowser::statusMessage,
+            statusBar_, &StatusBar::showMessage);
 
     setCentralWidget(central);
 
@@ -575,18 +579,21 @@ void MainWindow::setupCentralArea()
     nowPlaying_->setConnection(conn_);
     nowPlaying_->setMetadataManager(metadataMgr_);
 
-    // ── Radio browser ──────────────────────────────────────────────────
-    radioCache_ = new RadioCache(this);
-    const QString radioCachePath = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation) + QStringLiteral("/radio/radio.db");
-    radioCache_->open(radioCachePath);
+    // ── Streams browser ────────────────────────────────────────────────
+    streamCache_ = new StreamCache(this);
+    const QString streamCachePath = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation) + QStringLiteral("/streams/streams.db");
+    streamCache_->open(streamCachePath);
 
     radioBrowserApi_ = new RadioBrowserApi(this);
 
     localM3uCatalog_ = new LocalM3uCatalog(this);
-    localM3uCatalog_->setRootDir(LocalM3uCatalog::defaultRootDir());
+    const QString m3uRoot = Config::instance().streamM3uPath();
+    localM3uCatalog_->setRootDir(m3uRoot.isEmpty()
+                                     ? LocalM3uCatalog::defaultRootDir()
+                                     : m3uRoot);
 
-    radioBrowser_ = new RadioBrowser(conn_, cmds_, radioCache_,
+    streamBrowser_ = new StreamBrowser(conn_, cmds_, streamCache_,
                                      radioBrowserApi_, localM3uCatalog_, this);
 
     // Apply search-as-you-type config.
@@ -595,7 +602,7 @@ void MainWindow::setupCentralArea()
     searchBrowser_->setSearchAsType(searchLive);
     databaseBrowser_->setSearchAsType(searchLive);
     fileBrowser_->setSearchAsType(searchLive);
-    radioBrowser_->setSearchAsType(searchLive);
+    streamBrowser_->setSearchAsType(searchLive);
 
     // Order here defines the stack index and must match setupBrowserTabs(),
     browserStack_->addBrowser(nowPlaying_);
@@ -604,7 +611,7 @@ void MainWindow::setupCentralArea()
     browserStack_->addBrowser(fileBrowser_);
     browserStack_->addBrowser(searchBrowser_);
     browserStack_->addBrowser(playlistEditor_);
-    browserStack_->addBrowser(radioBrowser_);
+    browserStack_->addBrowser(streamBrowser_);
 
     // Browsers start disabled; onConnected() hands them the connection.
     browserStack_->setConnected(conn_->isConnected());
@@ -622,8 +629,8 @@ void MainWindow::setupCentralArea()
     setupBrowserContextMenu(searchBrowser_->treeView(),
                             [this] { return searchBrowser_->selectedIntents(); });
 
-    setupBrowserContextMenu(radioBrowser_->stationView(),
-                            [this] { return radioBrowser_->stationIntents(); });
+    setupBrowserContextMenu(streamBrowser_->stationView(),
+                            [this] { return streamBrowser_->stationIntents(); });
 
     // CurrentPlaylist needs no add-to-queue menu: its rows are already in the
     // queue.  It builds its own context menu (play/remove/move/clear/save).
@@ -681,7 +688,7 @@ void MainWindow::setupBrowserTabs()
     tabBar_->addTab(tr("Files"));
     tabBar_->addTab(tr("Search"));
     tabBar_->addTab(tr("Playlist Editor"));
-    tabBar_->addTab(tr("Radio"));
+    tabBar_->addTab(tr("Streams"));
     tabBar_->setExpanding(false);
 
     connect(tabBar_, &QTabBar::currentChanged, this, [this](int idx) {

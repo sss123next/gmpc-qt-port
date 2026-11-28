@@ -22,7 +22,7 @@
 
 // ── Forward declarations ────────────────────────────────────────────────────
 
-struct CachedStation;  // from radio-cache.h
+struct CachedStation;  // from stream-cache.h
 
 // ── Data structures ─────────────────────────────────────────────────────────
 
@@ -66,11 +66,25 @@ public:
     static QString defaultRootDir();
 
     /// Ensure the local git clone exists (clone if missing).
+    /// Blocks the calling thread for the whole clone — prefer cloneAsync().
     /// @returns true if directory is ready for scanning.
     bool ensureClone();
 
     /// Update the clone via git pull (or re-clone).
+    /// Blocks the calling thread — prefer pullAsync().
     void update();
+
+    /// True if the clone directory looks like the checked-out repo.
+    bool isCloned() const;
+
+    /** @brief `git clone --depth=1 <repo> <rootDir>` without blocking the GUI.
+     *  @param done Called on this object's thread with ok and a message. */
+    void cloneAsync(std::function<void(bool ok, QString message)> done);
+
+    /** @brief `git -C <rootDir> pull --ff-only` without blocking the GUI.
+     *  @param done Called with ok and a message; a missing clone is reported
+     *              as not ok so the caller can fall back to cloning. */
+    void pullAsync(std::function<void(bool ok, QString message)> done);
 
     // ── Fast parsing API (Phases 1-2) ────────────────────────────────
 

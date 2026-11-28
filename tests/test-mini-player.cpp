@@ -46,7 +46,7 @@ QStringList shownTexts(const MiniPlayer &mp)
 }
 
 /// Станция: StreamTitle уже поделен (его делит MainWindow), альбома нет.
-SongEntry radioStation()
+SongEntry streamSong()
 {
     SongEntry s;
     s.id     = 7;
@@ -63,7 +63,7 @@ TEST_CASE("MiniPlayer: updateContent меняет теги, не показыв�
 {
     MiniPlayer mp;
     mp.setShowCover(false);          // сеть и диск сьюту не нужны
-    const SongEntry song = radioStation();
+    const SongEntry song = streamSong();
     REQUIRE_FALSE(mp.isVisible());
 
     mp.updateContent(&song);
@@ -90,7 +90,7 @@ TEST_CASE("MiniPlayer: showSong окно показывает")
 {
     MiniPlayer mp;
     mp.setShowCover(false);
-    const SongEntry song = radioStation();
+    const SongEntry song = streamSong();
 
     mp.showSong(&song);
 
@@ -103,11 +103,11 @@ TEST_CASE("MiniPlayer: открытое пользователем окно пе
 {
     MiniPlayer mp;
     mp.setShowCover(false);
-    const SongEntry song = radioStation();
+    const SongEntry song = streamSong();
     mp.showSong(&song);
     REQUIRE(mp.isVisible());
 
-    SongEntry next = radioStation();
+    SongEntry next = streamSong();
     next.title = QStringLiteral("Running Up That Hill");
     mp.updateContent(&next);
 

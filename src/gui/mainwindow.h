@@ -55,11 +55,11 @@ struct MpdResolvedSettings;
 class IdleWatcher;
 class QueueSync;
 
-// Radio
-class RadioCache;
+// Streams
+class StreamCache;
 class RadioBrowserApi;
 class LocalM3uCatalog;
-class RadioBrowser;
+class StreamBrowser;
 
 /// Top-level window composing all UI panels.
 class MainWindow : public QMainWindow {
@@ -80,7 +80,7 @@ class MainWindow : public QMainWindow {
          *  @return true if the action was handled (consumed). */
         bool dispatchAction(MediaKeyAction action);
 
-        MpdCommands *cmds_;
+        MpdCommands *cmds_ = nullptr;
 #if !defined(Q_OS_WIN)
         xcb_key_symbols_t *keysyms_ = nullptr;
 #endif
@@ -155,48 +155,49 @@ private:
     /// Opens the connection described by already-resolved settings.
     void connectWith(const MpdResolvedSettings &r);
 
-    Connection *conn_;
-    MpdCommands *cmds_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
     /// Слушатель событий MPD на отдельном соединении (см. core/idle-watcher.h).
-    IdleWatcher *idle_;
-    PlaylistModel *playlistModel_;
+    IdleWatcher *idle_ = nullptr;
+    PlaylistModel *playlistModel_ = nullptr;
     /// Зеркало очереди вне GUI-потока: listqueue целиком и дифф plchanges (7.2).
-    QueueSync *queueSync_;
-    MetadataManager *metadataMgr_;
+    QueueSync *queueSync_ = nullptr;
+    MetadataManager *metadataMgr_ = nullptr;
 
     // Browser navigation
-    QTabBar *tabBar_;                 ///< Breadcrumb tabs above central stack.
-    QStackedWidget *centralStack_;    ///< Right panel stacked browsers.
-    BrowserStack *browserStack_;      ///< Enable/activate lifecycle of the browsers.
+    QTabBar *tabBar_ = nullptr;                 ///< Breadcrumb tabs above central stack.
+    QStackedWidget *centralStack_ = nullptr;    ///< Right panel stacked browsers.
+    BrowserStack *browserStack_ = nullptr;      ///< Enable/activate lifecycle of the browsers.
 
     // Browsers
-    CurrentPlaylist *currentPlaylist_;
-    DatabaseBrowser *databaseBrowser_;
-    FileBrowser *fileBrowser_;
-    SearchBrowser *searchBrowser_;
-    PlaylistEditor *playlistEditor_;
-    NowPlaying *nowPlaying_;   ///< Страница «Now Playing»: крупная обложка и лирика.
-    RadioBrowser *radioBrowser_;  ///< Radio station browser tab.
+    CurrentPlaylist *currentPlaylist_ = nullptr;
+    DatabaseBrowser *databaseBrowser_ = nullptr;
+    FileBrowser *fileBrowser_ = nullptr;
+    SearchBrowser *searchBrowser_ = nullptr;
+    PlaylistEditor *playlistEditor_ = nullptr;
+    NowPlaying *nowPlaying_ = nullptr;   ///< Страница «Now Playing»: крупная обложка и лирика.
+    StreamBrowser *streamBrowser_ = nullptr;  ///< Streams tab.
     QPointer<ServerInfoDialog> serverInfo_;  ///< Окно статистики; живёт само (WA_DeleteOnClose).
 
     // Bars
-    ControlBar *controlBar_;  ///< Transport buttons + cover + info + volume.
-    StatusBar *statusBar_;    ///< Connection indicator + messages.
+    ControlBar *controlBar_ = nullptr;  ///< Transport buttons + cover + info + volume.
+    StatusBar *statusBar_ = nullptr;  ///< Connection indicator + messages.
+                                      ///< Set after setupCentralArea() runs.
 
     // Widgets embedded in ControlBar (owned by MainWindow)
-    CoverWidget *coverWidget_;
-    SongInfo *songInfo_;
-    VolumeWidget *volumeWidget_;
+    CoverWidget *coverWidget_ = nullptr;
+    SongInfo *songInfo_ = nullptr;
+    VolumeWidget *volumeWidget_ = nullptr;
 
     // Tray
-    TrayIcon *trayIcon_;      ///< System-tray icon with popup menu.
+    TrayIcon *trayIcon_ = nullptr;      ///< System-tray icon with popup menu.
     MiniPlayer *miniPlayer_ = nullptr;  ///< Borderless mini-player window.
 
     // MPRIS
     MprisPlayer *mpris_ = nullptr;
 
-    // Radio
-    RadioCache *radioCache_ = nullptr;
+    // Streams
+    StreamCache *streamCache_ = nullptr;
     RadioBrowserApi *radioBrowserApi_ = nullptr;
     LocalM3uCatalog *localM3uCatalog_ = nullptr;
 

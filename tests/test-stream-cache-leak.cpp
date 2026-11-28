@@ -2,24 +2,24 @@
 #include <doctest/doctest.h>
 
 /**
- * @file test-radio-cache-leak.cpp
- * @brief Stress-test the RadioCache SQLite layer for memory leaks.
+ * @file test-stream-cache-leak.cpp
+ * @brief Stress-test the StreamCache SQLite layer for memory leaks.
  *
- * Opens a RadioCache, cycles many write/read/delete operations through
+ * Opens a StreamCache, cycles many write/read/delete operations through
  * all public methods.  Verified under ASan detect_leaks=1, the cache
  * layer should show zero growth (the only allowed residual is SQLite
  * once-per-process bookkeeping — ~4 KB, not per-cycle).
  *
  * Build: cmake -B build && cmake --build build && \
- *   ASAN_OPTIONS=detect_leaks=1 build/tests/test-radio-cache-leak
+ *   ASAN_OPTIONS=detect_leaks=1 build/tests/test-stream-cache-leak
  */
 
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QDir>
 
-#include "radio/radio-cache.h"
-#include "radio/radio-constants.h"
+#include "streams/stream-cache.h"
+#include "streams/stream-constants.h"
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -46,17 +46,17 @@ static CachedStation makeStation(int i)
     return s;
 }
 
-TEST_CASE("100 write/read cycles RadioCache")
+TEST_CASE("100 write/read cycles StreamCache")
 {
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    const QString dbPath = tmpDir.filePath("radio.db");
+    const QString dbPath = tmpDir.filePath("streams.db");
 
     for (int cycle = 0; cycle < 100; ++cycle) {
         // Создаём новый экземпляр на каждый цикл: если есть утечка,
         // она накопится за 100 итераций.
-        RadioCache *cache = new RadioCache(nullptr);
+        StreamCache *cache = new StreamCache(nullptr);
         CHECK(cache->open(dbPath));
 
         // ── write path ────────────────────────────────────────────────
@@ -95,7 +95,7 @@ TEST_CASE("100 write/read cycles RadioCache")
         // Suppress unused-variable warnings in release builds
         (void)st; (void)s; (void)nc; (void)st2;
 
-        delete cache;  // ~RadioCache → close() → sqlite3_close()
+        delete cache;  // ~StreamCache → close() → sqlite3_close()
     }
     // Если после 100 циклов ASan не сообщил об утечках — тест пройден.
     CHECK(true);
@@ -106,11 +106,11 @@ TEST_CASE("schema creation and reopen")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    const QString dbPath = tmpDir.filePath("radio.db");
+    const QString dbPath = tmpDir.filePath("streams.db");
 
     // Первое открытие — создание схемы
     {
-        RadioCache cache;
+        StreamCache cache;
         CHECK(cache.open(dbPath));
         CHECK(cache.hasData() == false);
         // cache.close() в деструкторе
@@ -118,7 +118,7 @@ TEST_CASE("schema creation and reopen")
 
     // Второе открытие — schema_version уже есть
     {
-        RadioCache cache;
+        StreamCache cache;
         CHECK(cache.open(dbPath));
         CHECK(cache.hasData() == false);
     }
@@ -129,7 +129,7 @@ TEST_CASE("empty operations are safe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
+    StreamCache cache;
     // Не открываем БД — все методы должны безопасно завершаться
     CHECK(cache.hasData() == false);
     CHECK(cache.stats().totalStations == 0);
@@ -152,8 +152,8 @@ TEST_CASE("bounds: bitrate extremes")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    CHECK(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    CHECK(cache.open(tmpDir.filePath("streams.db")));
 
     // Станция с битрейтом = 0 и пустыми строками
     CachedStation s;
@@ -175,8 +175,8 @@ TEST_CASE("many stations pagination")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    CHECK(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    CHECK(cache.open(tmpDir.filePath("streams.db")));
 
     // Вставляем 50 станций
     QVector<CachedStation> batch;

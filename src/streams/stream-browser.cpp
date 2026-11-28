@@ -1,6 +1,6 @@
 /**
- * @file radio-browser.cpp
- * @brief Radio Browser tab — browse, search, and queue internet radio stations.
+ * @file stream-browser.cpp
+ * @brief Streams tab — browse, search, and queue internet radio stations.
  *
  * Three-phase M3U scanning:
  *   1. Aggregate files (fast, sync) — 1M+ stations in ~600 ms
@@ -9,14 +9,14 @@
  * Git HEAD hash is stored in SQLite; re-parse skipped when unchanged.
  */
 
-#include "radio-browser.h"
-#include "radio-browser-model.h"
-#include "radio-browser-station-model.h"
-#include "radio-cache.h"
-#include "radio-cache-validator.h"
+#include "stream-browser.h"
+#include "stream-browser-model.h"
+#include "stream-browser-station-model.h"
+#include "stream-cache.h"
+#include "stream-cache-validator.h"
 #include "radio-browser-api.h"
 #include "local-m3u-catalog.h"
-#include "radio-constants.h"
+#include "stream-constants.h"
 #include "core/mpd-commands.h"
 
 #include <QVBoxLayout>
@@ -45,6 +45,7 @@
 #include <QMutex>
 #include <QWaitCondition>
 #include <QQueue>
+#include <QLocale>
 #include <atomic>
 
 // ── Helper: open a sqlite3 connection for background writes ─────────────────
@@ -70,14 +71,14 @@ static sqlite3 *openWorkerDb(const QString &path)
 // ── Proxy for left-panel tree search ─────────────────────────────────────────
 
 /// Filters tree nodes by facet name.
-class RadioTreeFilterProxy : public QSortFilterProxyModel {
+class StreamTreeFilterProxy : public QSortFilterProxyModel {
     Q_OBJECT
 public:
-    explicit RadioTreeFilterProxy(QObject *parent = nullptr)
+    explicit StreamTreeFilterProxy(QObject *parent = nullptr)
         : QSortFilterProxyModel(parent) {
         setFilterCaseSensitivity(Qt::CaseInsensitive);
         setFilterRole(Qt::DisplayRole);
-        setFilterKeyColumn(RadioBrowserModel::kName);
+        setFilterKeyColumn(StreamBrowserModel::kName);
     }
 protected:
     bool filterAcceptsRow(int sourceRow,
@@ -85,7 +86,7 @@ protected:
         if (!sourceParent.isValid())
             return true;
         const auto srcModel = sourceModel();
-        const auto idx = srcModel->index(sourceRow, RadioBrowserModel::kName, sourceParent);
+        const auto idx = srcModel->index(sourceRow, StreamBrowserModel::kName, sourceParent);
         if (!idx.isValid()) return false;
         return srcModel->data(idx, Qt::DisplayRole).toString()
                .contains(filterRegularExpression());
@@ -106,7 +107,7 @@ protected:
         }
 
         // Facet children: sort by name (col 0) or station count (col 1).
-        if (left.column() == RadioBrowserModel::kStationCount) {
+        if (left.column() == StreamBrowserModel::kStationCount) {
             const int lv = sourceModel()->data(left, Qt::DisplayRole).toInt();
             const int rv = sourceModel()->data(right, Qt::DisplayRole).toInt();
             return lv < rv;
@@ -118,19 +119,19 @@ protected:
 
 // ── Proxy for right-panel station table search ───────────────────────────────
 
-class RadioStationFilterProxy : public QSortFilterProxyModel {
+class StreamStationFilterProxy : public QSortFilterProxyModel {
     Q_OBJECT
 public:
-    explicit RadioStationFilterProxy(QObject *parent = nullptr)
+    explicit StreamStationFilterProxy(QObject *parent = nullptr)
         : QSortFilterProxyModel(parent) {
         setFilterCaseSensitivity(Qt::CaseInsensitive);
-        setFilterKeyColumn(RadioBrowserStationModel::kName);
+        setFilterKeyColumn(StreamBrowserStationModel::kName);
     }
 };
 
 // ── Helper: RawStation → CachedStation ──────────────────────────────────────
 
-CachedStation RadioBrowser::rawToCached(const RawStation &rs)
+CachedStation StreamBrowser::rawToCached(const RawStation &rs)
 {
     CachedStation s;
     // Deterministic UUID from URL hash (MD5 is ~2× faster than SHA1)
@@ -150,8 +151,8 @@ CachedStation RadioBrowser::rawToCached(const RawStation &rs)
 
 // ── Construction ─────────────────────────────────────────────────────────────
 
-RadioBrowser::RadioBrowser(Connection *conn, MpdCommands *cmds,
-                           RadioCache *cache, RadioBrowserApi *api,
+StreamBrowser::StreamBrowser(Connection *conn, MpdCommands *cmds,
+                           StreamCache *cache, RadioBrowserApi *api,
                            LocalM3uCatalog *m3u,
                            QWidget *parent)
     : BrowserWidget(parent)
@@ -164,13 +165,13 @@ RadioBrowser::RadioBrowser(Connection *conn, MpdCommands *cmds,
     setupUi();
 }
 
-RadioBrowser::~RadioBrowser()
+StreamBrowser::~StreamBrowser()
 {
 }
 
 // ── UI setup ────────────────────────────────────────────────────────────────
 
-void RadioBrowser::setupUi()
+void StreamBrowser::setupUi()
 {
     auto *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
@@ -209,22 +210,22 @@ void RadioBrowser::setupUi()
     sourceFilterValues_ << QString{} << QStringLiteral("radio-browser")
                         << QStringLiteral("junguler");
     connect(sourceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &RadioBrowser::onSourceFilterChanged);
+            this, &StreamBrowser::onSourceFilterChanged);
     toolbar->addWidget(sourceCombo_);
 
     refreshBtn_ = new QPushButton(tr("↻ Refresh"), this);
     connect(refreshBtn_, &QPushButton::clicked,
-            this, &RadioBrowser::onRefreshClicked);
+            this, &StreamBrowser::onRefreshClicked);
     toolbar->addWidget(refreshBtn_);
 
     clearBtn_ = new QPushButton(tr("✕ Clear"), this);
     connect(clearBtn_, &QPushButton::clicked,
-            this, &RadioBrowser::onClearClicked);
+            this, &StreamBrowser::onClearClicked);
     toolbar->addWidget(clearBtn_);
 
     validateBtn_ = new QPushButton(tr("✓ Validate"), this);
     connect(validateBtn_, &QPushButton::clicked,
-            this, &RadioBrowser::onValidateClicked);
+            this, &StreamBrowser::onValidateClicked);
     toolbar->addWidget(validateBtn_);
 
     mainLayout->addLayout(toolbar);
@@ -232,12 +233,12 @@ void RadioBrowser::setupUi()
     // ── Splitter: tree (left) + station table (right) ─────────────────
     splitter_ = new QSplitter(Qt::Horizontal, this);
 
-    treeModel_ = new RadioBrowserModel(cache_, this);
-    treeProxy_ = new RadioTreeFilterProxy(this);
+    treeModel_ = new StreamBrowserModel(cache_, this);
+    treeProxy_ = new StreamTreeFilterProxy(this);
     treeProxy_->setSourceModel(treeModel_);
 
-    stationModel_ = new RadioBrowserStationModel(this);
-    stationProxy_ = new RadioStationFilterProxy(this);
+    stationModel_ = new StreamBrowserStationModel(this);
+    stationProxy_ = new StreamStationFilterProxy(this);
     stationProxy_->setSourceModel(stationModel_);
 
     treeView_ = new QTreeView(this);
@@ -248,13 +249,13 @@ void RadioBrowser::setupUi()
     treeView_->setSortingEnabled(true);
     treeView_->header()->setStretchLastSection(false);
     treeView_->header()->setSectionResizeMode(
-        RadioBrowserModel::kName, QHeaderView::Stretch);
+        StreamBrowserModel::kName, QHeaderView::Stretch);
     treeView_->header()->setSectionResizeMode(
-        RadioBrowserModel::kStationCount, QHeaderView::ResizeToContents);
+        StreamBrowserModel::kStationCount, QHeaderView::ResizeToContents);
     // Default sort: alphabetically by name
-    treeView_->sortByColumn(RadioBrowserModel::kName, Qt::AscendingOrder);
+    treeView_->sortByColumn(StreamBrowserModel::kName, Qt::AscendingOrder);
     connect(treeView_->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, &RadioBrowser::onFacetSelected);
+            this, &StreamBrowser::onFacetSelected);
     splitter_->addWidget(treeView_);
 
     stationView_ = new QTableView(this);
@@ -266,10 +267,10 @@ void RadioBrowser::setupUi()
     stationView_->verticalHeader()->hide();
     stationView_->horizontalHeader()->setStretchLastSection(true);
     stationView_->horizontalHeader()->setSectionResizeMode(
-        RadioBrowserStationModel::kName, QHeaderView::Stretch);
+        StreamBrowserStationModel::kName, QHeaderView::Stretch);
     stationView_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(stationView_, &QTableView::doubleClicked,
-            this, &RadioBrowser::onStationDoubleClicked);
+            this, &StreamBrowser::onStationDoubleClicked);
     splitter_->addWidget(stationView_);
 
     splitter_->setStretchFactor(0, 1);
@@ -283,20 +284,43 @@ void RadioBrowser::setupUi()
     mainLayout->addWidget(statusLabel_);
 
     // ── Validator ─────────────────────────────────────────────────────
-    validator_ = new RadioCacheValidator(cache_, this);
-    connect(validator_, &RadioCacheValidator::progress,
-            this, &RadioBrowser::onValidationProgress);
-    connect(validator_, &RadioCacheValidator::finished,
-            this, &RadioBrowser::onValidationFinished);
-    connect(validator_, &RadioCacheValidator::networkUnavailable,
+    validator_ = new StreamCacheValidator(cache_, this);
+    connect(validator_, &StreamCacheValidator::progress,
+            this, &StreamBrowser::onValidationProgress);
+    connect(validator_, &StreamCacheValidator::finished,
+            this, &StreamBrowser::onValidationFinished);
+    connect(validator_, &StreamCacheValidator::networkUnavailable,
             this, [this]() {
         statusLabel_->setText(tr("Network unavailable — validation paused"));
         validateBtn_->setText(tr("✓ Retry"));
     });
-    connect(validator_, &RadioCacheValidator::warning,
+    connect(validator_, &StreamCacheValidator::warning,
             this, [this](const QString &msg) {
         statusLabel_->setText(msg);
     });
+
+    // ── Feedback from the sources ───────────────────────────────────────
+    // Without these the API client and git talk to an empty room: a truncated
+    // walk used to finish as a cheerful "Loaded — 15 000 stations".
+    if (api_) {
+        connect(api_, &RadioBrowserApi::apiError, this, [this](const QString &msg) {
+            apiFetchFailed_ = true;
+            qWarning() << "Streams refresh:" << msg;
+            announce(tr("Radio-Browser error: %1").arg(msg), 8000);
+            if (!refreshing_)
+                QTimer::singleShot(8000, this, &StreamBrowser::updateStatusText);
+        });
+        connect(api_, &RadioBrowserApi::apiRetry, this, [this](const QString &msg) {
+            ++apiRetries_;
+            qInfo() << "Streams refresh:" << msg;
+        });
+    }
+    if (m3u_) {
+        // Git prints "Receiving objects: 42% (…)" — worth showing verbatim
+        // across a 2.4 GB clone.
+        connect(m3u_, &LocalM3uCatalog::progress, this,
+                [this](const QString &msg) { statusLabel_->setText(msg); });
+    }
 
     setEnabled(false);
     updateStatusText();
@@ -304,7 +328,7 @@ void RadioBrowser::setupUi()
 
 // ── Status text ─────────────────────────────────────────────────────────────
 
-void RadioBrowser::updateStatusText()
+void StreamBrowser::updateStatusText()
 {
     if (!cache_ || !cache_->isOpen()) {
         statusLabel_->setText(tr("No cache — connect and refresh"));
@@ -321,9 +345,26 @@ void RadioBrowser::updateStatusText()
         .arg(st.facetCount[0]).arg(st.facetCount[1]).arg(st.facetCount[2]));
 }
 
+// Milestone lines go to both places: the tab label carries the running
+// counters, the window status bar is what a user on another tab can see.
+void StreamBrowser::announce(const QString &text, int timeoutMs)
+{
+    statusLabel_->setText(text);
+    emit statusMessage(text, timeoutMs);
+}
+
+void StreamBrowser::setBusyUi(bool busy)
+{
+    refreshBtn_->setEnabled(!busy);
+    clearBtn_->setEnabled(!busy);
+    // A running validation must stay cancellable even mid-refresh; once it
+    // stops, onValidationFinished() puts the gate back up.
+    validateBtn_->setEnabled(!busy || !validator_ || validator_->isRunning());
+}
+
 // ── BrowserWidget interface ─────────────────────────────────────────────────-
 
-void RadioBrowser::onActivate()
+void StreamBrowser::onActivate()
 {
     if (!dataLoaded_ && cache_ && cache_->hasData()) {
         treeModel_->refresh();
@@ -332,11 +373,11 @@ void RadioBrowser::onActivate()
     updateStatusText();
 }
 
-void RadioBrowser::onDeactivate()
+void StreamBrowser::onDeactivate()
 {
 }
 
-void RadioBrowser::onConnectionChanged(bool connected)
+void StreamBrowser::onConnectionChanged(bool connected)
 {
     setEnabled(connected);
     if (connected && !dataLoaded_ && cache_ && cache_->hasData()) {
@@ -347,7 +388,7 @@ void RadioBrowser::onConnectionChanged(bool connected)
 
 // ── Station intents ─────────────────────────────────────────────────────────
 
-QVector<BrowserIntent> RadioBrowser::stationIntents() const
+QVector<BrowserIntent> StreamBrowser::stationIntents() const
 {
     QVector<BrowserIntent> intents;
     const auto selRows = uniqueSelectedRows(stationView_);
@@ -366,7 +407,7 @@ QVector<BrowserIntent> RadioBrowser::stationIntents() const
 // ── Slots ────────────────────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
-void RadioBrowser::onFacetSelected(const QModelIndex &proxyIndex)
+void StreamBrowser::onFacetSelected(const QModelIndex &proxyIndex)
 {
     if (!proxyIndex.isValid()) return;
 
@@ -400,7 +441,7 @@ void RadioBrowser::onFacetSelected(const QModelIndex &proxyIndex)
     }
 }
 
-void RadioBrowser::onStationDoubleClicked(const QModelIndex &index)
+void StreamBrowser::onStationDoubleClicked(const QModelIndex &index)
 {
     if (!index.isValid()) return;
     const auto srcIdx = stationProxy_->mapToSource(index);
@@ -412,7 +453,7 @@ void RadioBrowser::onStationDoubleClicked(const QModelIndex &index)
         cmds_->activateUri(targetUrl);
 }
 
-void RadioBrowser::onSearchTextChanged(const QString &text)
+void StreamBrowser::onSearchTextChanged(const QString &text)
 {
     // Station search only — tree has its own search box (treeSearch_).
     // Do NOT touch treeProxy_ here.
@@ -437,14 +478,14 @@ void RadioBrowser::onSearchTextChanged(const QString &text)
 
 /** @brief Re-query the cache with facet filter + name LIKE, replace station model.
  *  Called on search-text change and facet selection when a query is active. */
-void RadioBrowser::reloadStationsWithFilter(const QString &query)
+void StreamBrowser::reloadStationsWithFilter(const QString &query)
 {
     if (!cache_ || !cache_->isOpen() || query.isEmpty()) return;
     if (currentFacetKind_.isEmpty() || currentFacetValue_.isEmpty()) return;
 
     const auto stations = cache_->searchStations(
         currentFacetKind_, currentFacetValue_, query,
-        kRadioStationQueryLimit, 0);
+        kStreamStationQueryLimit, 0);
     stationModel_->setStations(stations);
 
     statusLabel_->setText(
@@ -456,7 +497,7 @@ void RadioBrowser::reloadStationsWithFilter(const QString &query)
     stationProxy_->setFilterFixedString({});
 }
 
-void RadioBrowser::setSearchAsType(bool on)
+void StreamBrowser::setSearchAsType(bool on)
 {
     // searchTextChangedConn_ was set in setupUi(); disconnect/reconnect
     // to toggle live filtering.  returnPressed always works regardless.
@@ -468,41 +509,56 @@ void RadioBrowser::setSearchAsType(bool on)
     }
 }
 
-void RadioBrowser::onRefreshClicked()
+void StreamBrowser::onRefreshClicked()
 {
     if (refreshing_) return;
     if (!cache_) return;
 
-    // Confirm refresh when the cache already holds data.
-    if (cache_->hasData()) {
+    const bool m3uMissing = m3u_ && !m3u_->isCloned();
+
+    // Confirm when the cache holds data, and always before a first clone:
+    // the M3U catalog is 2.4 GB of the user's disk, never download it quietly.
+    if (cache_->hasData() || m3uMissing) {
+        QString msg = tr("Refresh will re-fetch all stations and facets from\n"
+                         "radio-browser.info and re-scan local M3U files.\n\n"
+                         "Existing data will be replaced. Continue?");
+        if (m3uMissing)
+            msg += tr("\n\nThe M3U catalog is missing. Cloning it into\n%1\n"
+                      "downloads about 2.4 GB and takes several minutes.")
+                       .arg(m3u_->rootDir().isEmpty()
+                                ? LocalM3uCatalog::defaultRootDir()
+                                : m3u_->rootDir());
+
         const auto btn = QMessageBox::question(
-            this, tr("Refresh Radio Database"),
-            tr("Refresh will re-fetch all stations and facets from\n"
-               "radio-browser.info and re-scan local M3U files.\n\n"
-               "Existing data will be replaced. Continue?"),
+            this, tr("Refresh Stream Database"), msg,
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (btn != QMessageBox::Yes)
             return;
     }
+    m3uCloneApproved_ = m3uMissing;
+    apiTotalExpected_ = 0;
+    apiRetries_ = 0;
+    apiFetchFailed_ = false;
 
     // Clear stale API queue
     if (api_)
         api_->clearPending();
 
     refreshing_ = true;
-    refreshBtn_->setEnabled(false);
+    setBusyUi(true);
     refreshBtn_->setText(tr("⟳ Loading…"));
+    announce(tr("Refreshing stream database…"));
 
     refreshCacheFromAllSources();
 }
 
-void RadioBrowser::onClearClicked()
+void StreamBrowser::onClearClicked()
 {
     if (!cache_) return;
 
     const auto btn = QMessageBox::question(
-        this, tr("Clear Radio Database"),
-        tr("Delete all cached radio stations, facets, and metadata?\n"
+        this, tr("Clear Stream Database"),
+        tr("Delete all cached stations, facets, and metadata?\n"
            "Data will be re-fetched on the next refresh."),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
@@ -517,7 +573,7 @@ void RadioBrowser::onClearClicked()
 
     // On completion, rebuild the UI from the now-empty cache.
     const auto conn = std::make_shared<QMetaObject::Connection>();
-    *conn = connect(cache_, &RadioCache::cacheUpdated, this,
+    *conn = connect(cache_, &StreamCache::cacheUpdated, this,
         [this, conn]() {
             disconnect(*conn);
 
@@ -530,7 +586,7 @@ void RadioBrowser::onClearClicked()
 
             if (!cache_->hasData())
                 statusLabel_->setText(
-                    tr("Radio database cleared \u2014 click Refresh to load"));
+                    tr("Stream database cleared \u2014 click Refresh to load"));
         });
 
     // Fire-and-forget: clearAll returns immediately; background DDL +
@@ -538,7 +594,7 @@ void RadioBrowser::onClearClicked()
     cache_->clearAll();
 }
 
-void RadioBrowser::onValidateClicked()
+void StreamBrowser::onValidateClicked()
 {
     if (validator_->isPaused()) {
         validator_->resume();
@@ -555,14 +611,16 @@ void RadioBrowser::onValidateClicked()
     validator_->start();
 }
 
-void RadioBrowser::onValidationProgress(int checked, int total)
+void StreamBrowser::onValidationProgress(int checked, int total)
 {
     statusLabel_->setText(tr("Validating: %1 / %2").arg(checked).arg(total));
 }
 
-void RadioBrowser::onValidationFinished()
+void StreamBrowser::onValidationFinished()
 {
     validateBtn_->setText(tr("✓ Validate"));
+    if (refreshing_)
+        validateBtn_->setEnabled(false);   // it was only left up for Cancel
     if (cache_) {
         const auto st = cache_->stats();
         statusLabel_->setText(
@@ -574,14 +632,14 @@ void RadioBrowser::onValidationFinished()
     QTimer::singleShot(8000, this, [this]() { updateStatusText(); });
 }
 
-void RadioBrowser::onSourceFilterChanged(int /*index*/)
+void StreamBrowser::onSourceFilterChanged(int /*index*/)
 {
     updateStatusText();
 }
 
 // ── Private helpers ─────────────────────────────────────────────────────────
 
-void RadioBrowser::loadStationsForFacet(const QString &kind, const QString &value,
+void StreamBrowser::loadStationsForFacet(const QString &kind, const QString &value,
                                         int totalCount)
 {
     if (!cache_ || !cache_->isOpen()) return;
@@ -589,12 +647,12 @@ void RadioBrowser::loadStationsForFacet(const QString &kind, const QString &valu
     // For large facets, use random ordering (≈ uniform sample) instead of
     // top-N by clickcount (which is always 0 for M3U stations, biasing the
     // sample toward the few API stations that have any clickcount at all).
-    const bool randomOrder = (totalCount > kRadioStationQueryLimit);
+    const bool randomOrder = (totalCount > kStreamStationQueryLimit);
     QVector<CachedStation> stations = cache_->stations(kind, value,
-        kRadioStationQueryLimit, 0, randomOrder);
+        kStreamStationQueryLimit, 0, randomOrder);
     stationModel_->setStations(stations);
 
-    if (totalCount > kRadioStationQueryLimit) {
+    if (totalCount > kStreamStationQueryLimit) {
         statusLabel_->setText(
             tr("%1: %2 — showing %3 of %4 stations (random sample)")
             .arg(kind).arg(value).arg(stations.size()).arg(totalCount));
@@ -609,7 +667,7 @@ void RadioBrowser::loadStationsForFacet(const QString &kind, const QString &valu
 // ── Refresh orchestrator ─────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
-void RadioBrowser::refreshCacheFromAllSources()
+void StreamBrowser::refreshCacheFromAllSources()
 {
     if (!cache_) {
         onRefreshComplete();
@@ -639,28 +697,62 @@ void RadioBrowser::refreshCacheFromAllSources()
                 tr("Refreshing… %1 task(s) remaining").arg(st->remaining));
         }
         if (st->remaining <= 0) {
-            QTimer::singleShot(0, this, &RadioBrowser::onRefreshComplete);
+            QTimer::singleShot(0, this, &StreamBrowser::onRefreshComplete);
         }
     };
 
-    statusLabel_->setText(tr("Refreshing radio stations…"));
+    statusLabel_->setText(tr("Refreshing stations…"));
 
-    // ── Radio-Browser API — writes are offloaded to QThreadPool via
-    // QtConcurrent::run; the main thread is never blocked by SQLite I/O. ────
+    // ── Radio-Browser API — the whole index, paged.  Writes are offloaded to
+    // QThreadPool via QtConcurrent::run; the main thread is never blocked by
+    // SQLite I/O. ────────────────────────────────────────────────────────────
     if (api_) {
+        // One cheap request buys a denominator for the fetch counter.  It is
+        // enqueued ahead of the walk and the queue is FIFO with one in-flight
+        // request, so the answer lands before the first page.  A failure leaves
+        // apiTotalExpected_ at 0 and the counter stays a bare number.
+        api_->fetchStats([this](int total) {
+            apiTotalExpected_ = total > 0
+                ? qMin<qint64>(total, kStreamApiMaxStations) : 0;
+        });
+
         RadioBrowserApi::SearchParams params;
-        params.limit = 200;
         params.order = QStringLiteral("clickcount");
-        params.reverse = true;
+        params.reverse = true;  // clicked-first, so a truncated walk keeps the useful rows
+        // params.hidebroken stays true: a dead URL costs a slot and never plays.
         statusLabel_->setText(tr("Fetching stations…"));
-        api_->searchStations(params,
-            [this, onTaskDone](QVector<RadioBrowserApi::RawStation> rawStations) {
+
+        // Pages accumulate rather than stream into SQLite: the live index is
+        // ~53k stations (tens of MB), and having one writer at a time keeps
+        // the WAL lock out of the picture.
+        auto collected = std::make_shared<QVector<RadioBrowserApi::RawStation>>();
+        api_->fetchAllStations(params, kStreamApiPageSize,
+            [this, collected](QVector<RadioBrowserApi::RawStation> page) {
+                collected->append(page);
+                const qint64 got = collected->size();
+                if (apiTotalExpected_ > 0) {
+                    // The index grows between /stats and the last page, so the
+                    // ratio can tip just over 100 %.
+                    qint64 pct = got * 100 / apiTotalExpected_;
+                    if (pct > 100)
+                        pct = 100;
+                    statusLabel_->setText(
+                        tr("Fetching stations… %1 / %2 (%3%)")
+                            .arg(QLocale().toString(got))
+                            .arg(QLocale().toString(apiTotalExpected_))
+                            .arg(pct));
+                } else {
+                    statusLabel_->setText(tr("Fetching stations… %1")
+                        .arg(QLocale().toString(got)));
+                }
+            },
+            [this, collected, onTaskDone]() {
             if (!cache_) { onTaskDone(); return; }
 
             // Convert to CachedStation on main thread (fast, no I/O).
             QVector<CachedStation> batch;
-            batch.reserve(rawStations.size());
-            for (const auto &rs : rawStations) {
+            batch.reserve(collected->size());
+            for (const auto &rs : *collected) {
                 CachedStation s;
                 s.stationuuid  = rs.stationuuid;
                 s.changeuuid   = rs.changeuuid;
@@ -682,28 +774,68 @@ void RadioBrowser::refreshCacheFromAllSources()
                 s.source       = QStringLiteral("radio-browser");
                 batch.append(s);
             }
+            collected->clear();
+
+            // The bulk upsert is the one pause nobody can explain: tens of
+            // thousands of rows in a single transaction, with no counter
+            // moving.  Name it before it starts.
+            statusLabel_->setText(
+                tr("Writing %1 stations to database…").arg(QLocale().toString(batch.size())));
 
             // Write on background thread.
             const QString path = cache_->dbPath();
             QtConcurrent::run([path, batch = std::move(batch)]() {
                 sqlite3 *db = openWorkerDb(path);
                 if (!db) return;
-                RadioCache::upsertStations(db, batch);
+                StreamCache::upsertStations(db, batch);
                 sqlite3_close(db);
             }).then(this, [onTaskDone]() {
                 onTaskDone();
             });
-        });
+            });
     }
 
-    // ── M3U fast scan (Phases 1+2) ────────────────────────────────
+    // ── M3U: git first (nothing else in the app ever created the clone),
+    // then the file scan (Phases 1+2). ───────────────────────────────────────
+    if (m3u_) {
+        if (!m3u_->isCloned()) {
+            if (!m3uCloneApproved_) {
+                announce(tr("M3U catalog missing — skipped"));
+                onTaskDone();
+                return;
+            }
+            announce(tr("Cloning M3U catalog (2.4 GB)…"));
+            m3u_->cloneAsync([this, onTaskDone](bool ok, const QString &) {
+                if (!ok)
+                    announce(tr("M3U clone failed — check network"), 10000);
+                startM3uScan(onTaskDone);
+            });
+            return;
+        }
+
+        statusLabel_->setText(tr("Updating M3U catalog…"));
+        m3u_->pullAsync([this, onTaskDone](bool, const QString &) {
+            // A failed pull still scans what is already on disk.
+            startM3uScan(onTaskDone);
+        });
+        return;
+    }
+
     startM3uScan(onTaskDone);
 }
 
-void RadioBrowser::onRefreshComplete()
+void StreamBrowser::onRefreshComplete()
 {
     if (!refreshing_) return;
     refreshing_ = false;
+
+    // A walk that gave up mid-way caches fewer rows than the server has, and
+    // the number alone looks like a healthy result.  Say what happened.
+    QString caveat;
+    if (apiFetchFailed_)
+        caveat += tr(" \u00b7 radio-browser fetch incomplete");
+    if (apiRetries_ > 0)
+        caveat += tr(" \u00b7 %1 request(s) retried").arg(apiRetries_);
 
     treeModel_->refresh();
 
@@ -714,9 +846,8 @@ void RadioBrowser::onRefreshComplete()
             // and call onM3uDeepScanDone when finished.  Keep the button
             // disabled so the user knows something is still happening.
             const auto st = cache_->stats();
-            statusLabel_->setText(
-                tr("Loaded \u2014 %1 stations (\u2750 deep scan in progress\u2026)")
-                .arg(st.totalStations));
+            announce(tr("Loaded \u2014 %1 stations (\u2750 deep scan in progress\u2026)%2")
+                .arg(st.totalStations).arg(caveat));
             // refreshBtn_ stays disabled; onM3uDeepScanDone will re-enable it.
         } else {
             // No deep scan: do housekeeping in background, then update UI.
@@ -724,25 +855,24 @@ void RadioBrowser::onRefreshComplete()
             QtConcurrent::run([path]() {
                 sqlite3 *db = openWorkerDb(path);
                 if (!db) return;
-                RadioCache::walCheckpoint(db);
-                RadioCache::recountFacets(db);
+                StreamCache::walCheckpoint(db);
+                StreamCache::recountFacets(db);
                 sqlite3_close(db);
-            }).then(this, [this]() {
+            }).then(this, [this, caveat]() {
                 if (!cache_) return;
                 treeModel_->refresh();
                 const auto st = cache_->stats();
-                statusLabel_->setText(
-                    tr("Loaded \u2014 %1 stations, %2 genres")
-                    .arg(st.totalStations).arg(st.facetCount[0]));
+                announce(tr("Loaded \u2014 %1 stations, %2 genres%3")
+                    .arg(st.totalStations).arg(st.facetCount[0]).arg(caveat));
                 emit cache_->cacheUpdated();
                 updateStatusText();
-                refreshBtn_->setEnabled(true);
+                setBusyUi(false);
                 refreshBtn_->setText(tr("\u21BB Refresh"));
             });
         }
     } else {
-        statusLabel_->setText(tr("Refresh complete"));
-        refreshBtn_->setEnabled(true);
+        announce(tr("Refresh complete"));
+        setBusyUi(false);
         refreshBtn_->setText(tr("\u21BB Refresh"));
     }
 
@@ -755,7 +885,7 @@ void RadioBrowser::onRefreshComplete()
 // ── M3U: Phase 1 — Root genre files ─────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
-void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
+void StreamBrowser::startM3uScan(std::function<void()> onTaskDone)
 {
     if (!m3u_ || !cache_) {
         if (onTaskDone) onTaskDone();
@@ -793,9 +923,9 @@ void RadioBrowser::startM3uScan(std::function<void()> onTaskDone)
         sqlite3 *db = openWorkerDb(dbPath);
         if (!db) return;
         if (!batch.isEmpty())
-            RadioCache::upsertStations(db, batch);
+            StreamCache::upsertStations(db, batch);
         if (!headCopy.isEmpty())
-            RadioCache::setMeta(db, QStringLiteral("m3u_head_hash"), headCopy);
+            StreamCache::setMeta(db, QStringLiteral("m3u_head_hash"), headCopy);
         sqlite3_close(db);
     }).then(this, [this, onTaskDone, seenUrls = std::move(seenUrls)]() {
         statusLabel_->setText(
@@ -1089,7 +1219,7 @@ static void m3uWriterThread(const QString &dbPath,
         }
 
         // Write outside the mutex — sqlite3 is not re-entrant w.r.t. our mutex
-        RadioCache::upsertStations(db, batch.stations);
+        StreamCache::upsertStations(db, batch.stations);
         written += batch.stations.size();
 
         // Periodic progress report
@@ -1129,19 +1259,19 @@ static void m3uWriterThread(const QString &dbPath,
     }
     qInfo() << "M3U writer: wrote" << written << "upserts, DB has"
             << finalDbCount << "stations after dedup";
-    RadioCache::recountFacets(db);
+    StreamCache::recountFacets(db);
     sqlite3_close(db);
 
     // Signal completion on the main thread.
     QObject *owner = work->owner;
     QMetaObject::invokeMethod(owner, [owner, written]() {
-        auto *browser = qobject_cast<RadioBrowser*>(owner);
+        auto *browser = qobject_cast<StreamBrowser*>(owner);
         if (!browser) return;
         browser->onM3uDeepScanDone(written);
     }, Qt::QueuedConnection);
 }
 
-void RadioBrowser::startM3uDeepScan()
+void StreamBrowser::startM3uDeepScan()
 {
     if (!m3u_ || !cache_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
         deepScanPending_ = false;
@@ -1224,7 +1354,7 @@ void RadioBrowser::startM3uDeepScan()
     }
 }
 
-void RadioBrowser::startM3uDeepScanPhase2(
+void StreamBrowser::startM3uDeepScanPhase2(
     const QVector<QStringList> &groups,
     int nGroups,
     const QString &dbPath,
@@ -1286,7 +1416,7 @@ void RadioBrowser::startM3uDeepScanPhase2(
 
 /** @brief Called on the main thread when the M3U deep scan pipeline completes.
  *  Updates the UI and signals the cache. */
-void RadioBrowser::onM3uDeepScanDone(qint64 stationsWritten)
+void StreamBrowser::onM3uDeepScanDone(qint64 stationsWritten)
 {
     if (!cache_) return;
     qInfo() << "M3U deep scan: done," << stationsWritten << "stations written";
@@ -1304,18 +1434,16 @@ void RadioBrowser::onM3uDeepScanDone(qint64 stationsWritten)
     // just update the tree.
     treeModel_->refresh();
     const auto st = cache_->stats();
-    statusLabel_->setText(
-        tr("M3U scan done \u2014 %1 stations total")
-        .arg(st.totalStations));
+    announce(tr("M3U scan done \u2014 %1 stations total").arg(st.totalStations));
     emit cache_->cacheUpdated();
     updateStatusText();
 
     // If the orchestrator already finished (refreshing_ == false), the
     // button is already enabled; otherwise onRefreshComplete will do it.
     if (!refreshing_) {
-        refreshBtn_->setEnabled(true);
+        setBusyUi(false);
         refreshBtn_->setText(tr("↻ Refresh"));
     }
 }
 
-#include "radio-browser.moc"
+#include "stream-browser.moc"

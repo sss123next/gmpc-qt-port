@@ -379,7 +379,7 @@ add_test(NAME test-browser-menu COMMAND test-browser-menu)
 # garbage, empty inputs, unicode, and systematic noise.
 
 add_executable(test-m3u-parser test-m3u-parser.cpp
-    ${CMAKE_SOURCE_DIR}/src/radio/local-m3u-catalog.cpp)
+    ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp)
 target_link_libraries(test-m3u-parser PRIVATE testcore
     doctest::doctest)
 target_include_directories(test-m3u-parser PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -545,38 +545,38 @@ target_link_libraries(test-metadata-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Network
 target_include_directories(test-metadata-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-metadata-leak COMMAND test-metadata-leak)
 
-# ── RadioCache stress / leak test ──────────────────────────────────────────
-# 100 cycles of write/read/maintenance through all public methods of RadioCache.
+# ── StreamCache stress / leak test ──────────────────────────────────────────
+# 100 cycles of write/read/maintenance through all public methods of StreamCache.
 # Run under ASan detect_leaks=1 to verify zero per-cycle growth.
 
-add_executable(test-radio-cache-leak test-radio-cache-leak.cpp
-    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
-target_link_libraries(test-radio-cache-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
+add_executable(test-stream-cache-leak test-stream-cache-leak.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp)
+target_link_libraries(test-stream-cache-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
     PkgConfig::SQLITE3
     doctest::doctest)
-target_include_directories(test-radio-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
-add_test(NAME test-radio-cache-leak COMMAND test-radio-cache-leak)
+target_include_directories(test-stream-cache-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-cache-leak COMMAND test-stream-cache-leak)
 
-# ── RadioCache concurrency / synchronisation stress tests ───────────────────
+# ── StreamCache concurrency / synchronisation stress tests ───────────────────
 
-add_executable(test-radio-cache-sync test-radio-cache-sync.cpp
-    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp)
-target_link_libraries(test-radio-cache-sync PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
+add_executable(test-stream-cache-sync test-stream-cache-sync.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp)
+target_link_libraries(test-stream-cache-sync PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent
     PkgConfig::SQLITE3
     doctest::doctest)
-target_include_directories(test-radio-cache-sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
-add_test(NAME test-radio-cache-sync COMMAND test-radio-cache-sync)
+target_include_directories(test-stream-cache-sync PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-cache-sync COMMAND test-stream-cache-sync)
 
-# ── RadioCacheValidator unit tests ──────────────────────────────────────────
+# ── StreamCacheValidator unit tests ──────────────────────────────────────────
 
-add_executable(test-radio-cache-validator test-radio-cache-validator.cpp
-    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache.cpp
-    ${CMAKE_SOURCE_DIR}/src/radio/radio-cache-validator.cpp)
-target_link_libraries(test-radio-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network Qt6::Test
+add_executable(test-stream-cache-validator test-stream-cache-validator.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache-validator.cpp)
+target_link_libraries(test-stream-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network Qt6::Test
     PkgConfig::SQLITE3
     doctest::doctest)
-target_include_directories(test-radio-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)
-add_test(NAME test-radio-cache-validator COMMAND test-radio-cache-validator)
+target_include_directories(test-stream-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-cache-validator COMMAND test-stream-cache-validator)
 
 # ── StatusBar / ControlBar: различие файла и потока в интерфейсе ─────────────
 # Оба теста про виджеты, но без сети и MPD: состояние подаётся готовым Status.

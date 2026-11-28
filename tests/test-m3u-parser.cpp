@@ -6,9 +6,11 @@
  * EXTINF tags, binary garbage, empty inputs, and various corner cases.
  */
 
-#include "radio/local-m3u-catalog.h"   // RawStation, parseContent
+#include "streams/local-m3u-catalog.h"   // RawStation, parseContent
 
 #include <QByteArray>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QVector>
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -483,4 +485,29 @@ TEST_CASE("parseContent: comment-only file with #EXTINF-looking lines") {
         "http://real.com/real.mp3\n");
     REQUIRE(v.size() == 1);
     CHECK(v[0].url == "http://real.com/real.mp3");
+}
+
+TEST_CASE("isCloned: only a checked-out working tree counts") {
+    // Refresh branches on this: false asks the user about a 2.4 GB clone,
+    // true goes straight to pull.  A stray or empty directory must not be
+    // mistaken for a clone.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    LocalM3uCatalog cat;
+
+    cat.setRootDir({});
+    CHECK_FALSE(cat.isCloned());
+
+    cat.setRootDir(dir.path() + QStringLiteral("/missing"));
+    CHECK_FALSE(cat.isCloned());
+
+    cat.setRootDir(dir.path());
+    CHECK_FALSE(cat.isCloned());                     // empty, but exists
+
+    QFile readme(dir.path() + QStringLiteral("/README.md"));
+    REQUIRE(readme.open(QIODevice::WriteOnly));
+    readme.write("# m3u-radio-music-playlists\n");
+    readme.close();
+    CHECK(cat.isCloned());
 }

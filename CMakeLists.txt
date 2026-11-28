@@ -156,21 +156,21 @@ set(WIDGET_SOURCES
     src/widgets/track-info-panel.h
 )
 
-set(RADIO_SOURCES
-    src/radio/radio-cache.cpp
-    src/radio/radio-cache.h
-    src/radio/radio-cache-validator.cpp
-    src/radio/radio-cache-validator.h
-    src/radio/radio-browser-api.cpp
-    src/radio/radio-browser-api.h
-    src/radio/radio-browser.cpp
-    src/radio/radio-browser.h
-    src/radio/radio-browser-model.cpp
-    src/radio/radio-browser-model.h
-    src/radio/radio-browser-station-model.cpp
-    src/radio/radio-browser-station-model.h
-    src/radio/local-m3u-catalog.cpp
-    src/radio/local-m3u-catalog.h
+set(STREAM_SOURCES
+    src/streams/stream-cache.cpp
+    src/streams/stream-cache.h
+    src/streams/stream-cache-validator.cpp
+    src/streams/stream-cache-validator.h
+    src/streams/radio-browser-api.cpp
+    src/streams/radio-browser-api.h
+    src/streams/stream-browser.cpp
+    src/streams/stream-browser.h
+    src/streams/stream-browser-model.cpp
+    src/streams/stream-browser-model.h
+    src/streams/stream-browser-station-model.cpp
+    src/streams/stream-browser-station-model.h
+    src/streams/local-m3u-catalog.cpp
+    src/streams/local-m3u-catalog.h
 )
 
 set(TOOL_SOURCES
@@ -207,7 +207,7 @@ qt_add_executable(gmpc-qt WIN32
     ${METADATA_SOURCES}
     ${PROVIDER_SOURCES}
     ${WIDGET_SOURCES}
-    ${RADIO_SOURCES}
+    ${STREAM_SOURCES}
     ${TOOL_SOURCES}
     ${MPRIS_SOURCES}
 )

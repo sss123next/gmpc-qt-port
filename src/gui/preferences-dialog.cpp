@@ -379,41 +379,41 @@ void PreferencesDialog::setupUi()
     perfForm->addRow(QString(), searchAsType_);
     innerLay->addWidget(perfGroup);
 
-    // ── Radio group ────────────────────────────────────────────────────
-    auto *radioGroup = new QGroupBox(tr("Radio"), this);
-    auto *radioForm = new QFormLayout(radioGroup);
+    // ── Streams group ──────────────────────────────────────────────────
+    auto *streamGroup = new QGroupBox(tr("Streams"), this);
+    auto *streamForm = new QFormLayout(streamGroup);
 
-    radioValidateInterval_ = new QSpinBox(this);
-    radioValidateInterval_->setRange(1, 720);
-    radioValidateInterval_->setSuffix(tr(" hours"));
-    radioValidateInterval_->setToolTip(tr("How old a cached station must be before the validator re-checks it"));
-    radioForm->addRow(tr("Validate interval:"), radioValidateInterval_);
+    streamValidateInterval_ = new QSpinBox(this);
+    streamValidateInterval_->setRange(1, 720);
+    streamValidateInterval_->setSuffix(tr(" hours"));
+    streamValidateInterval_->setToolTip(tr("How old a cached station must be before the validator re-checks it"));
+    streamForm->addRow(tr("Validate interval:"), streamValidateInterval_);
 
-    radioCachePurgeDays_ = new QSpinBox(this);
-    radioCachePurgeDays_->setRange(7, 365);
-    radioCachePurgeDays_->setSuffix(tr(" days"));
-    radioCachePurgeDays_->setToolTip(tr("Remove dead stations after this many days"));
-    radioForm->addRow(tr("Purge dead after:"), radioCachePurgeDays_);
+    streamCachePurgeDays_ = new QSpinBox(this);
+    streamCachePurgeDays_->setRange(7, 365);
+    streamCachePurgeDays_->setSuffix(tr(" days"));
+    streamCachePurgeDays_->setToolTip(tr("Remove dead stations after this many days"));
+    streamForm->addRow(tr("Purge dead after:"), streamCachePurgeDays_);
 
     auto *m3uRow = new QHBoxLayout();
-    radioM3uPath_ = new QLineEdit(this);
-    radioM3uPath_->setPlaceholderText(tr("Default: ~/.cache/gmpc-qt/radio/m3u"));
-    radioM3uBrowse_ = new QPushButton(tr("Browse…"), this);
-    m3uRow->addWidget(radioM3uPath_, 1);
-    m3uRow->addWidget(radioM3uBrowse_);
-    radioForm->addRow(tr("M3U path:"), m3uRow);
+    streamM3uPath_ = new QLineEdit(this);
+    streamM3uPath_->setPlaceholderText(tr("Default: ~/.cache/gmpc-qt/streams/m3u"));
+    streamM3uBrowse_ = new QPushButton(tr("Browse…"), this);
+    m3uRow->addWidget(streamM3uPath_, 1);
+    m3uRow->addWidget(streamM3uBrowse_);
+    streamForm->addRow(tr("M3U path:"), m3uRow);
 
-    connect(radioM3uBrowse_, &QPushButton::clicked, this, [this]() {
+    connect(streamM3uBrowse_, &QPushButton::clicked, this, [this]() {
         QString dir = QFileDialog::getExistingDirectory(this,
             tr("Choose M3U clone directory"),
-            radioM3uPath_->text().isEmpty()
+            streamM3uPath_->text().isEmpty()
                 ? QDir::homePath()
-                : radioM3uPath_->text());
+                : streamM3uPath_->text());
         if (!dir.isEmpty())
-            radioM3uPath_->setText(dir);
+            streamM3uPath_->setText(dir);
     });
 
-    innerLay->addWidget(radioGroup);
+    innerLay->addWidget(streamGroup);
 
     // ── Metadata group ──────────────────────────────────────────────
     auto *metaGroup = new QGroupBox(tr("Metadata"), this);
@@ -716,10 +716,10 @@ void PreferencesDialog::loadFromConfig()
     // Performance
     lowMemoryMode_->setChecked(cfg.lowMemoryMode());
 
-    // Radio
-    radioValidateInterval_->setValue(cfg.radioValidateIntervalHours());
-    radioCachePurgeDays_->setValue(cfg.radioCachePurgeDays());
-    radioM3uPath_->setText(cfg.radioM3uPath());
+    // Streams
+    streamValidateInterval_->setValue(cfg.streamValidateIntervalHours());
+    streamCachePurgeDays_->setValue(cfg.streamCachePurgeDays());
+    streamM3uPath_->setText(cfg.streamM3uPath());
 
     // Metadata
     const QString mFont = cfg.metadataFont();
@@ -829,10 +829,10 @@ void PreferencesDialog::accept()
     // Performance
     cfg.setLowMemoryMode(lowMemoryMode_->isChecked());
 
-    // Radio
-    cfg.setRadioValidateIntervalHours(radioValidateInterval_->value());
-    cfg.setRadioCachePurgeDays(radioCachePurgeDays_->value());
-    cfg.setRadioM3uPath(radioM3uPath_->text());
+    // Streams
+    cfg.setStreamValidateIntervalHours(streamValidateInterval_->value());
+    cfg.setStreamCachePurgeDays(streamCachePurgeDays_->value());
+    cfg.setStreamM3uPath(streamM3uPath_->text());
 
     // Metadata
     {

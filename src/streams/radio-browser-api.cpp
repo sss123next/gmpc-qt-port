@@ -4,13 +4,15 @@
  */
 
 #include "radio-browser-api.h"
-#include "radio-constants.h"
+#include "stream-constants.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QUrlQuery>
 #include <QDebug>
+
+#include <memory>
 
 // ── Construction ─────────────────────────────────────────────────────────────
 
@@ -29,7 +31,7 @@ RadioBrowserApi::RadioBrowserApi(QObject *parent)
 void RadioBrowserApi::fetchTags(FacetCallback callback)
 {
     QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/tags")));
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [this, callback](const QJsonDocument &doc) {
@@ -51,7 +53,7 @@ void RadioBrowserApi::fetchTags(FacetCallback callback)
 void RadioBrowserApi::fetchCountries(FacetCallback callback)
 {
     QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/countries")));
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [this, callback](const QJsonDocument &doc) {
@@ -73,7 +75,7 @@ void RadioBrowserApi::fetchCountries(FacetCallback callback)
 void RadioBrowserApi::fetchLanguages(FacetCallback callback)
 {
     QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/languages")));
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [this, callback](const QJsonDocument &doc) {
@@ -93,6 +95,18 @@ void RadioBrowserApi::fetchLanguages(FacetCallback callback)
 }
 
 // ── Stations ────────────────────────────────────────────────────────────────
+
+void RadioBrowserApi::fetchStats(std::function<void(int stationCount)> callback)
+{
+    QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/stats")));
+    req.setRawHeader("User-Agent", kStreamUserAgent);
+    req.setRawHeader("Accept", "application/json");
+
+    enqueue(req, [callback](const QJsonDocument &doc) {
+        if (!doc.isObject()) { callback(0); return; }
+        callback(doc.object().value(QStringLiteral("stations")).toInt());
+    });
+}
 
 void RadioBrowserApi::searchStations(const SearchParams &params,
                                      StationsCallback callback)
@@ -119,7 +133,7 @@ void RadioBrowserApi::searchStations(const SearchParams &params,
     url.setQuery(query);
 
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [this, callback](const QJsonDocument &doc) {
@@ -162,11 +176,44 @@ void RadioBrowserApi::fetchStationsByTag(const QString &tag,
     searchStations(p, std::move(callback));
 }
 
+void RadioBrowserApi::fetchAllStations(const SearchParams &base, int pageSize,
+                                       StationsCallback onPage,
+                                       std::function<void()> onDone)
+{
+    auto params = std::make_shared<SearchParams>(base);
+    params->limit = pageSize > 0 ? pageSize : kStreamApiPageSize;
+    params->offset = 0;
+
+    // A shared std::function rather than recursion: each page resumes inside
+    // the previous reply's finished() handler, so the stack unwinds between
+    // requests and the shared rate timer keeps the pacing.
+    auto nextPage = std::make_shared<std::function<void()>>();
+    *nextPage = [this, params, onPage, onDone, nextPage]() {
+        searchStations(*params,
+            [this, params, onPage, onDone, nextPage](QVector<RawStation> page) {
+                const int got = page.size();
+                // searchStations reports a failed request as an empty page,
+                // so this also ends the walk on a hard network error.
+                if (got == 0) {
+                    if (onDone) onDone();
+                    return;
+                }
+                params->offset += got;
+                if (onPage) onPage(std::move(page));
+                if (got >= params->limit && params->offset < kStreamApiMaxStations)
+                    (*nextPage)();
+                else if (onDone)
+                    onDone();
+            });
+    };
+    (*nextPage)();
+}
+
 void RadioBrowserApi::resolveUrl(const QString &uuid,
                                   std::function<void(QString)> callback)
 {
     QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/url/") + uuid));
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [callback](const QJsonDocument &doc) {
@@ -179,7 +226,7 @@ void RadioBrowserApi::recordClick(const QString &uuid,
                                    std::function<void(bool)> callback)
 {
     QNetworkRequest req(QUrl(baseUrl_ + QStringLiteral("/json/click/") + uuid));
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setRawHeader("Accept", "application/json");
 
     enqueue(req, [callback](const QJsonDocument &doc) {
@@ -248,7 +295,7 @@ void RadioBrowserApi::processQueue()
                     pr.retriesLeft = retries - 1;
                     queue_.prepend(pr);
                 }
-                emit apiError(QStringLiteral("RadioBrowserApi retry: ") + reply->errorString());
+                emit apiRetry(QStringLiteral("RadioBrowserApi retry: ") + reply->errorString());
             } else {
                 emit apiError(QStringLiteral("RadioBrowserApi error: ") + reply->errorString());
                 if (callback && !draining_)

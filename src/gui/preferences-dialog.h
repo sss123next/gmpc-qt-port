@@ -53,82 +53,82 @@ private:
     void loadFromConfig();
 
     // Connection group
-    QComboBox    *connectionMode_;   ///< "TCP" or "Unix socket"
-    QWidget      *tcpGroup_;         ///< holds host_ + port_ widgets
-    QLineEdit    *host_;
-    QSpinBox     *port_;
-    QLineEdit    *socketPath_;
-    QLineEdit    *password_;
-    QCheckBox    *autoConnect_;
+    QComboBox    *connectionMode_ = nullptr;   ///< "TCP" or "Unix socket"
+    QWidget      *tcpGroup_ = nullptr;         ///< holds host_ + port_ widgets
+    QLineEdit    *host_ = nullptr;
+    QSpinBox     *port_ = nullptr;
+    QLineEdit    *socketPath_ = nullptr;
+    QLineEdit    *password_ = nullptr;
+    QCheckBox    *autoConnect_ = nullptr;
 
     // Playback group
-    QCheckBox    *stopOnExit_;
+    QCheckBox    *stopOnExit_ = nullptr;
 
     // Window group
-    QCheckBox    *startHidden_;
-    QCheckBox    *startMinimized_;
-    QComboBox    *languageCombo_;
+    QCheckBox    *startHidden_ = nullptr;
+    QCheckBox    *startMinimized_ = nullptr;
+    QComboBox    *languageCombo_ = nullptr;
 
     // Proxy group
-    QCheckBox    *proxyEnabled_;
-    QWidget      *proxyGroup_;   ///< holds host_ + port_ widgets
-    QLineEdit    *proxyHost_;
-    QSpinBox     *proxyPort_;
+    QCheckBox    *proxyEnabled_ = nullptr;
+    QWidget      *proxyGroup_ = nullptr;   ///< holds host_ + port_ widgets
+    QLineEdit    *proxyHost_ = nullptr;
+    QSpinBox     *proxyPort_ = nullptr;
 
     // Server group
-    QLineEdit    *musicDirectory_;
-    QSpinBox     *reconnectDelay_;
-    QSpinBox     *connectionTimeout_;
+    QLineEdit    *musicDirectory_ = nullptr;
+    QSpinBox     *reconnectDelay_ = nullptr;
+    QSpinBox     *connectionTimeout_ = nullptr;
 
     // Серверные настройки (живут у MPD, не в Config)
     MpdCommands  *cmds_ = nullptr;   ///< транспорт; без него группа выключена
-    QGroupBox    *liveServerGroup_;  ///< «Fading & Outputs» — целиком гасится вне соединения
-    QLabel       *fadeHint_;         ///< «Not connected», когда сервер молчит
-    QCheckBox    *crossfadeEnable_;
-    QSpinBox     *crossfadeSec_;
-    QComboBox    *replayGainCombo_;
-    QListWidget  *outputList_;
+    QGroupBox    *liveServerGroup_ = nullptr;  ///< «Fading & Outputs» — целиком гасится вне соединения
+    QLabel       *fadeHint_ = nullptr;         ///< «Not connected», когда сервер молчит
+    QCheckBox    *crossfadeEnable_ = nullptr;
+    QSpinBox     *crossfadeSec_ = nullptr;
+    QComboBox    *replayGainCombo_ = nullptr;
+    QListWidget  *outputList_ = nullptr;
 
     // Tray group
-    QCheckBox    *trayEnabled_;
-    QCheckBox    *closeToTray_;
-    QCheckBox    *trayNotify_;
+    QCheckBox    *trayEnabled_ = nullptr;
+    QCheckBox    *closeToTray_ = nullptr;
+    QCheckBox    *trayNotify_ = nullptr;
 
     // Mini Player group
-    QCheckBox    *miniPlayerEnabled_;  ///< Master enable/disable.
-    QComboBox    *miniPlayerPos_;      ///< Position mode (Center, corners, Custom).
-    QComboBox    *miniPlayerScreen_;   ///< Target screen index.
-    QSpinBox     *miniPlayerMarginX_;  ///< Corner margin X.
-    QSpinBox     *miniPlayerMarginY_;  ///< Corner margin Y.
-    QSpinBox     *trayPopupTimeout_;   ///< Auto-hide timeout.
-    QComboBox    *trayPopupStyle_;     ///< Dark / Light.
-    QCheckBox    *trayPopupShowCover_;
-    QCheckBox    *trayPopupShowButtons_;
-    QCheckBox    *miniPlayerDraggable_;
-    QCheckBox    *miniPlayerHideOnClick_;
-    QSpinBox     *miniPlayerOpacity_;
+    QCheckBox    *miniPlayerEnabled_ = nullptr;  ///< Master enable/disable.
+    QComboBox    *miniPlayerPos_ = nullptr;      ///< Position mode (Center, corners, Custom).
+    QComboBox    *miniPlayerScreen_ = nullptr;   ///< Target screen index.
+    QSpinBox     *miniPlayerMarginX_ = nullptr;  ///< Corner margin X.
+    QSpinBox     *miniPlayerMarginY_ = nullptr;  ///< Corner margin Y.
+    QSpinBox     *trayPopupTimeout_ = nullptr;   ///< Auto-hide timeout.
+    QComboBox    *trayPopupStyle_ = nullptr;     ///< Dark / Light.
+    QCheckBox    *trayPopupShowCover_ = nullptr;
+    QCheckBox    *trayPopupShowButtons_ = nullptr;
+    QCheckBox    *miniPlayerDraggable_ = nullptr;
+    QCheckBox    *miniPlayerHideOnClick_ = nullptr;
+    QSpinBox     *miniPlayerOpacity_ = nullptr;
 
     // Profiles group
-    QListWidget  *profileList_;
-    QPushButton  *addProfileBtn_;
-    QPushButton  *removeProfileBtn_;
+    QListWidget  *profileList_ = nullptr;
+    QPushButton  *addProfileBtn_ = nullptr;
+    QPushButton  *removeProfileBtn_ = nullptr;
     QList<ConnectionProfile> profiles_;    ///< working copy until accept()
 
     // Playlist group
-    QLineEdit    *headerMarkup_;
-    QPushButton  *highlightColorBtn_;   ///< opens QColorDialog; shows chosen colour
-    QCheckBox    *searchAsType_;
+    QLineEdit    *headerMarkup_ = nullptr;
+    QPushButton  *highlightColorBtn_ = nullptr;   ///< opens QColorDialog; shows chosen colour
+    QCheckBox    *searchAsType_ = nullptr;
 
     // Metadata group
-    QFontComboBox *metadataFontCombo_;
-    QPushButton   *metadataColorBtn_;
-    QLineEdit     *discogsTokenEdit_;
-    QCheckBox     *metadataEnabled_;
-    QCheckBox     *metadataLocal_;
-    QCheckBox     *metadataOnline_;
+    QFontComboBox *metadataFontCombo_ = nullptr;
+    QPushButton   *metadataColorBtn_ = nullptr;
+    QLineEdit     *discogsTokenEdit_ = nullptr;
+    QCheckBox     *metadataEnabled_ = nullptr;
+    QCheckBox     *metadataLocal_ = nullptr;
+    QCheckBox     *metadataOnline_ = nullptr;
 
     // Multimedia-keys group
-    QCheckBox   *globalHotkeysEnabled_;
+    QCheckBox   *globalHotkeysEnabled_ = nullptr;
     struct KeyBindingRow {
         QLabel     *keysymLabel;   ///< Human-readable keysym name
         QComboBox  *actionCombo;   ///< Action selector
@@ -138,13 +138,13 @@ private:
     QList<MediaKeyBinding> keyBindings_;   ///< working copy until accept()
 
     // Performance
-    QCheckBox *lowMemoryMode_;
+    QCheckBox *lowMemoryMode_ = nullptr;
 
-    // Radio
-    QSpinBox  *radioValidateInterval_;
-    QSpinBox  *radioCachePurgeDays_;
-    QLineEdit *radioM3uPath_;
-    QPushButton *radioM3uBrowse_;
+    // Streams
+    QSpinBox  *streamValidateInterval_ = nullptr;
+    QSpinBox  *streamCachePurgeDays_ = nullptr;
+    QLineEdit *streamM3uPath_ = nullptr;
+    QPushButton *streamM3uBrowse_ = nullptr;
 
-    QDialogButtonBox *buttons_;
+    QDialogButtonBox *buttons_ = nullptr;
 };

@@ -9,7 +9,7 @@
  */
 
 #include "local-m3u-catalog.h"
-#include "radio-constants.h"
+#include "stream-constants.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -19,7 +19,10 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QDebug>
+
+#include <memory>
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Construction ─────────────────────────────────────────────────────────────
@@ -33,7 +36,7 @@ LocalM3uCatalog::LocalM3uCatalog(QObject *parent)
 QString LocalM3uCatalog::defaultRootDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-        + QStringLiteral("/radio/m3u");
+        + QStringLiteral("/streams/m3u");
 }
 
 void LocalM3uCatalog::setRootDir(const QString &path)
@@ -62,7 +65,7 @@ bool LocalM3uCatalog::ensureClone()
     git.start(QStringLiteral("git"), {
         QStringLiteral("clone"),
         QStringLiteral("--depth=1"),
-        QString::fromLatin1(kRadioM3uDefaultRepo),
+        QString::fromLatin1(kStreamM3uDefaultRepo),
         rootDir_
     });
 
@@ -105,6 +108,141 @@ void LocalM3uCatalog::update()
         qWarning() << "M3U pull failed:" << git.readAll();
     }
 }
+
+namespace {
+
+/** @brief Run one git command through the event loop.
+ *
+ *  QProcess::waitForFinished() would park the GUI thread for the whole run —
+ *  fatal here, because a depth-one clone of the catalog is ~2.4 GB.  @p done
+ *  fires once on the caller's thread; kill() on timeout also raises
+ *  errorOccurred, hence the once-guard.
+ *  @param onOutput Optional: newest output line, for progress reporting. */
+void runGitAsync(QObject *parent, const QStringList &args, int timeoutMs,
+                 std::function<void(bool ok, QString message)> done,
+                 std::function<void(QString line)> onOutput = {})
+{
+    auto *git = new QProcess(parent);
+    git->setProcessChannelMode(QProcess::MergedChannels);
+
+    auto settled = std::make_shared<bool>(false);
+    auto timedOut = std::make_shared<bool>(false);
+    // Reading the pipe for progress drains it, so keep the tail around: on
+    // failure the reason ("fatal: …") is what the caller has to log.
+    auto tail = std::make_shared<QString>();
+    auto finish = [git, done, settled, timedOut, tail](int exitCode,
+                                                      QProcess::ExitStatus status) {
+        if (*settled)
+            return;
+        *settled = true;
+        const bool ok = (exitCode == 0 && status == QProcess::NormalExit);
+        QString message = *timedOut ? QStringLiteral("timed out")
+                                    : QString::fromUtf8(git->readAll()).trimmed();
+        if (message.isEmpty())
+            message = tail->trimmed();
+        if (message.isEmpty() && !ok)
+            message = git->errorString();
+        if (done)
+            done(ok, std::move(message));
+        git->deleteLater();
+    };
+
+    if (onOutput) {
+        // Git redraws one progress line with '\r'; with MergedChannels its
+        // stderr arrives on the stdout pipe.  Show only the newest redraw.
+        QObject::connect(git, &QProcess::readyReadStandardOutput, git,
+            [git, onOutput, tail]() {
+                const QString out = QString::fromUtf8(git->readAllStandardOutput());
+                *tail += out;
+                if (tail->size() > 4096)
+                    *tail = tail->right(4096);
+                const int cut = qMax(out.lastIndexOf(QLatin1Char('\r')),
+                                     out.lastIndexOf(QLatin1Char('\n')));
+                const QString line = (cut >= 0 ? out.mid(cut + 1) : out).trimmed();
+                if (!line.isEmpty())
+                    onOutput(line);
+            });
+    }
+
+    QObject::connect(git, &QProcess::finished, git, finish);
+    QObject::connect(git, &QProcess::errorOccurred, git,
+        [git, finish](QProcess::ProcessError) {
+            finish(-1, QProcess::CrashExit);
+        });
+    QTimer::singleShot(timeoutMs, git, [git, timedOut]() {
+        if (git->state() != QProcess::NotRunning) {
+            *timedOut = true;
+            git->kill();
+        }
+    });
+
+    git->setProgram(QStringLiteral("git"));
+    git->setArguments(args);
+    git->start();
+}
+
+} // namespace
+
+bool LocalM3uCatalog::isCloned() const
+{
+    if (rootDir_.isEmpty())
+        return false;
+    QDir dir(rootDir_);
+    return dir.exists() && dir.exists(QStringLiteral("README.md"));
+}
+
+void LocalM3uCatalog::cloneAsync(std::function<void(bool ok, QString message)> done)
+{
+    if (rootDir_.isEmpty())
+        rootDir_ = defaultRootDir();
+    if (isCloned()) {
+        if (done) done(true, rootDir_);
+        return;
+    }
+
+    emit progress(QStringLiteral("Cloning junguler/m3u-radio-music-playlists..."));
+
+    // 30 min: the repo is 2.4 GB, so half an hour on a slow link is plausible.
+    // --progress forces the redraw even though stderr is a pipe here.
+    runGitAsync(this,
+        {QStringLiteral("clone"), QStringLiteral("--depth=1"),
+         QStringLiteral("--progress"),
+         QString::fromLatin1(kStreamM3uDefaultRepo), rootDir_},
+        1800000,
+        [this, done](bool ok, QString message) {
+            if (!ok)
+                qWarning() << "M3U clone failed:" << message;
+            emit progress(ok ? QStringLiteral("Clone complete")
+                             : QStringLiteral("Clone failed — check network"));
+            if (done)
+                done(ok, std::move(message));
+        },
+        [this](const QString &line) { emit progress(line); });
+}
+
+void LocalM3uCatalog::pullAsync(std::function<void(bool ok, QString message)> done)
+{
+    if (!isCloned()) {
+        if (done) done(false, QStringLiteral("no clone"));
+        return;
+    }
+
+    emit progress(QStringLiteral("Updating M3U catalog..."));
+
+    runGitAsync(this,
+        {QStringLiteral("-C"), rootDir_,
+         QStringLiteral("pull"), QStringLiteral("--ff-only"),
+         QStringLiteral("--progress")},
+        900000,
+        [this, done](bool ok, QString message) {
+            if (!ok)
+                qWarning() << "M3U pull failed:" << message;
+            if (done)
+                done(ok, std::move(message));
+        },
+        [this](const QString &line) { emit progress(line); });
+}
+
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Git hash tracking ────────────────────────────────────────────────────────

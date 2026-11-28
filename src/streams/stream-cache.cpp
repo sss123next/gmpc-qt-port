@@ -1,12 +1,12 @@
 /**
- * @file radio-cache.cpp
- * @brief Persistent SQLite cache for radio station metadata.
+ * @file stream-cache.cpp
+ * @brief Persistent SQLite cache for station metadata.
  *
  * Schema versioning: current version is 1. On open(), if schema_version
  * is absent or lower, migration runs.
  */
 
-#include "radio-cache.h"
+#include "stream-cache.h"
 
 #include <QDebug>
 #include <QDir>
@@ -17,7 +17,7 @@
 #include <sqlite3.h>
 
 // ── Helper: open a worker-thread sqlite3 connection ──────────────────────────
-// (Duplicated from radio-browser.cpp because the static clearAll path runs
+// (Duplicated from stream-browser.cpp because the static clearAll path runs
 //  on QThreadPool and must not touch the main-thread db_ handle.)
 
 static sqlite3 *openWorkerDb(const QString &path)
@@ -107,25 +107,25 @@ QByteArray toUtf8(const QString &s) { return s.toUtf8(); }
 
 // ── Construction / open / close ──────────────────────────────────────────────
 
-RadioCache::RadioCache(QObject *parent)
+StreamCache::StreamCache(QObject *parent)
     : QObject(parent)
 {
 }
 
-RadioCache::~RadioCache()
+StreamCache::~StreamCache()
 {
     close();
 }
 
-bool RadioCache::open(const QString &dbPath)
+bool StreamCache::open(const QString &dbPath)
 {
     if (open_) return true;
 
     if (dbPath.isEmpty()) {
         const QString cacheDir = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation) + QStringLiteral("/radio");
+            QStandardPaths::CacheLocation) + QStringLiteral("/streams");
         QDir().mkpath(cacheDir);
-        dbPath_ = cacheDir + QStringLiteral("/radio.db");
+        dbPath_ = cacheDir + QStringLiteral("/streams.db");
     } else {
         dbPath_ = dbPath;
     }
@@ -133,7 +133,7 @@ bool RadioCache::open(const QString &dbPath)
     QDir().mkpath(QFileInfo(dbPath_).absolutePath());
 
     if (sqlite3_open(dbPath_.toUtf8().constData(), &db_) != SQLITE_OK) {
-        qWarning() << "RadioCache: failed to open" << dbPath_;
+        qWarning() << "StreamCache: failed to open" << dbPath_;
         db_ = nullptr;
         return false;
     }
@@ -146,11 +146,11 @@ bool RadioCache::open(const QString &dbPath)
 
     migrateSchema();
     open_ = true;
-    qInfo() << "RadioCache: opened" << dbPath_;
+    qInfo() << "StreamCache: opened" << dbPath_;
     return true;
 }
 
-void RadioCache::close()
+void StreamCache::close()
 {
     if (db_) {
         sqlite3_close(db_);
@@ -161,7 +161,7 @@ void RadioCache::close()
 
 // ── Schema migration ────────────────────────────────────────────────────────
 
-void RadioCache::migrateSchema()
+void StreamCache::migrateSchema()
 {
     if (!db_) return;
 
@@ -183,14 +183,14 @@ void RadioCache::migrateSchema()
     // Run v1 schema
     char *err = nullptr;
     if (sqlite3_exec(db_, kSchemaV1, nullptr, nullptr, &err) != SQLITE_OK) {
-        qWarning() << "RadioCache: schema migration failed:" << err;
+        qWarning() << "StreamCache: schema migration failed:" << err;
         sqlite3_free(err);
     }
 }
 
 // ── Batch writes (static helpers — thread-safe, take explicit sqlite3 handle) ──
 
-void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stations)
+void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stations)
 {
     if (!db || stations.isEmpty()) return;
 
@@ -209,7 +209,7 @@ void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stati
 
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        qWarning() << "RadioCache: upsert prepare failed";
+        qWarning() << "StreamCache: upsert prepare failed";
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
         return;
     }
@@ -242,7 +242,7 @@ void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stati
         sqlite3_bind_int(stmt,  22, s.dead ? 1 : 0);
 
         if (sqlite3_step(stmt) != SQLITE_DONE) {
-            qWarning() << "RadioCache: upsert failed for" << s.stationuuid;
+            qWarning() << "StreamCache: upsert failed for" << s.stationuuid;
         }
         sqlite3_reset(stmt);
     }
@@ -250,14 +250,14 @@ void RadioCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stati
     sqlite3_finalize(stmt);
 
     if (sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr) != SQLITE_OK) {
-        qWarning() << "RadioCache: upsert COMMIT failed —"
+        qWarning() << "StreamCache: upsert COMMIT failed —"
                    << sqlite3_errmsg(db) << " — rolling back"
                    << stations.size() << "stations";
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
     }
 }
 
-void RadioCache::replaceFacets(sqlite3 *db, const QString &kind,
+void StreamCache::replaceFacets(sqlite3 *db, const QString &kind,
                                const QVector<CachedFacet> &facets)
 {
     if (!db) return;
@@ -289,7 +289,7 @@ void RadioCache::replaceFacets(sqlite3 *db, const QString &kind,
         sqlite3_bind_text(insertStmt, 2, toUtf8(f.value).constData(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(insertStmt,  3, f.stationCount);
         if (sqlite3_step(insertStmt) != SQLITE_DONE) {
-            qWarning() << "RadioCache: facet insert failed for" << f.value;
+            qWarning() << "StreamCache: facet insert failed for" << f.value;
             ok = false;
         }
         sqlite3_reset(insertStmt);
@@ -303,7 +303,7 @@ void RadioCache::replaceFacets(sqlite3 *db, const QString &kind,
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
 }
 
-void RadioCache::setMeta(sqlite3 *db, const QString &key, const QString &value)
+void StreamCache::setMeta(sqlite3 *db, const QString &key, const QString &value)
 {
     if (!db) return;
 
@@ -320,24 +320,24 @@ void RadioCache::setMeta(sqlite3 *db, const QString &key, const QString &value)
 
 // ── Instance methods (delegate to static, emit signals) ─────────────────────
 
-void RadioCache::upsertStations(const QVector<CachedStation> &stations)
+void StreamCache::upsertStations(const QVector<CachedStation> &stations)
 {
     upsertStations(db_, stations);
     emit cacheUpdated();
 }
 
-void RadioCache::replaceFacets(const QString &kind, const QVector<CachedFacet> &facets)
+void StreamCache::replaceFacets(const QString &kind, const QVector<CachedFacet> &facets)
 {
     replaceFacets(db_, kind, facets);
     emit cacheUpdated();
 }
 
-void RadioCache::setMeta(const QString &key, const QString &value)
+void StreamCache::setMeta(const QString &key, const QString &value)
 {
     setMeta(db_, key, value);
 }
 
-QString RadioCache::meta(const QString &key, const QString &defaultValue) const
+QString StreamCache::meta(const QString &key, const QString &defaultValue) const
 {
     if (!db_) return defaultValue;
 
@@ -358,7 +358,7 @@ QString RadioCache::meta(const QString &key, const QString &defaultValue) const
 
 // ── Reads ────────────────────────────────────────────────────────────────────
 
-QVector<CachedFacet> RadioCache::facets(const QString &kind) const
+QVector<CachedFacet> StreamCache::facets(const QString &kind) const
 {
     QVector<CachedFacet> out;
     if (!db_) return out;
@@ -381,7 +381,7 @@ QVector<CachedFacet> RadioCache::facets(const QString &kind) const
     return out;
 }
 
-QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &value,
+QVector<CachedStation> StreamCache::stations(const QString &kind, const QString &value,
                                             int limit, int offset,
                                             bool randomOrder) const
 {
@@ -443,7 +443,7 @@ QVector<CachedStation> RadioCache::stations(const QString &kind, const QString &
     return out;
 }
 
-QVector<CachedStation> RadioCache::searchStations(const QString &query,
+QVector<CachedStation> StreamCache::searchStations(const QString &query,
                                                    int limit, int offset) const
 {
     QVector<CachedStation> out;
@@ -466,7 +466,7 @@ QVector<CachedStation> RadioCache::searchStations(const QString &query,
     return out;
 }
 
-QVector<CachedStation> RadioCache::searchStations(const QString &kind,
+QVector<CachedStation> StreamCache::searchStations(const QString &kind,
                                                    const QString &value,
                                                    const QString &query,
                                                    int limit, int offset) const
@@ -518,7 +518,7 @@ QVector<CachedStation> RadioCache::searchStations(const QString &kind,
     return out;
 }
 
-std::optional<CachedStation> RadioCache::station(const QString &uuid) const
+std::optional<CachedStation> StreamCache::station(const QString &uuid) const
 {
     if (!db_) return std::nullopt;
 
@@ -533,7 +533,7 @@ std::optional<CachedStation> RadioCache::station(const QString &uuid) const
     return out.isEmpty() ? std::nullopt : std::make_optional(out.first());
 }
 
-QVector<CachedStation> RadioCache::stationsNeedingCheck(int minAgeSec,
+QVector<CachedStation> StreamCache::stationsNeedingCheck(int minAgeSec,
                                                          int maxCount) const
 {
     QVector<CachedStation> out;
@@ -565,7 +565,7 @@ QVector<CachedStation> RadioCache::stationsNeedingCheck(int minAgeSec,
 
 // ── Cache maintenance ───────────────────────────────────────────────────────
 
-void RadioCache::updateCheckResult(const QString &uuid, bool ok)
+void StreamCache::updateCheckResult(const QString &uuid, bool ok)
 {
     if (!db_) return;
 
@@ -593,7 +593,7 @@ void RadioCache::updateCheckResult(const QString &uuid, bool ok)
     sqlite3_finalize(stmt);
 }
 
-void RadioCache::markDead(const QString &uuid)
+void StreamCache::markDead(const QString &uuid)
 {
     if (!db_) return;
 
@@ -607,7 +607,7 @@ void RadioCache::markDead(const QString &uuid)
     sqlite3_finalize(stmt);
 }
 
-int RadioCache::purgeDead(int days)
+int StreamCache::purgeDead(int days)
 {
     if (!db_) return 0;
 
@@ -627,7 +627,7 @@ int RadioCache::purgeDead(int days)
     return removed;
 }
 
-CacheStats RadioCache::stats() const
+CacheStats StreamCache::stats() const
 {
     CacheStats st = {};
     if (!db_) return st;
@@ -679,7 +679,7 @@ CacheStats RadioCache::stats() const
     return st;
 }
 
-bool RadioCache::hasData() const
+bool StreamCache::hasData() const
 {
     if (!db_) return false;
     sqlite3_stmt *stmt = nullptr;
@@ -691,13 +691,13 @@ bool RadioCache::hasData() const
     return has;
 }
 
-void RadioCache::walCheckpoint()
+void StreamCache::walCheckpoint()
 {
     if (!db_) return;
     sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
 }
 
-void RadioCache::walCheckpoint(sqlite3 *db)
+void StreamCache::walCheckpoint(sqlite3 *db)
 {
     if (!db) return;
     sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
@@ -734,7 +734,7 @@ static QHash<QString, QString> readFacetValueMap(sqlite3 *db, const char *kind)
  *  Countries and languages use GROUP BY (one scan each).
  *  Genres use a single pass with CSV splitting in application code.
  *  Original facet case is preserved via a lookup map. */
-void RadioCache::recountFacets(sqlite3 *db)
+void StreamCache::recountFacets(sqlite3 *db)
 {
     if (!db) return;
 
@@ -848,7 +848,7 @@ void RadioCache::recountFacets(sqlite3 *db)
     }
 }
 
-void RadioCache::recountFacets()
+void StreamCache::recountFacets()
 {
     // Delegate to the static optimised version on the main-thread handle.
     // For large databases consider calling the static version on a
@@ -856,7 +856,7 @@ void RadioCache::recountFacets()
     recountFacets(db_);
 }
 
-void RadioCache::clearAll()
+void StreamCache::clearAll()
 {
     if (!db_) return;
 
@@ -865,14 +865,14 @@ void RadioCache::clearAll()
     QtConcurrent::run([path]() {
         sqlite3 *db = openWorkerDb(path);
         if (!db) return;
-        RadioCache::clearAll(db);
+        StreamCache::clearAll(db);
         sqlite3_close(db);
     }).then(this, [this]() {
         emit cacheUpdated();
     });
 }
 
-void RadioCache::clearAll(sqlite3 *db)
+void StreamCache::clearAll(sqlite3 *db)
 {
     if (!db) return;
 
@@ -897,7 +897,7 @@ void RadioCache::clearAll(sqlite3 *db)
 
 // ── Internal helper ─────────────────────────────────────────────────────────
 
-QVector<CachedStation> RadioCache::readStationsRaw(sqlite3_stmt *stmt) const
+QVector<CachedStation> StreamCache::readStationsRaw(sqlite3_stmt *stmt) const
 {
     QVector<CachedStation> out;
     while (sqlite3_step(stmt) == SQLITE_ROW) {

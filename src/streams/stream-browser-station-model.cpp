@@ -1,32 +1,32 @@
 /**
- * @file radio-browser-station-model.cpp
- * @brief Table model for the radio browser station list (right panel).
+ * @file stream-browser-station-model.cpp
+ * @brief Table model for the streams station list (right panel).
  */
 
-#include "radio-browser-station-model.h"
+#include "stream-browser-station-model.h"
 
 #include <QIcon>
 
 // ── Construction ─────────────────────────────────────────────────────────────
 
-RadioBrowserStationModel::RadioBrowserStationModel(QObject *parent)
+StreamBrowserStationModel::StreamBrowserStationModel(QObject *parent)
     : QAbstractTableModel(parent)
 {
 }
 
 // ── QAbstractTableModel interface ────────────────────────────────────────────
 
-int RadioBrowserStationModel::rowCount(const QModelIndex &parent) const
+int StreamBrowserStationModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : stations_.size();
 }
 
-int RadioBrowserStationModel::columnCount(const QModelIndex &) const
+int StreamBrowserStationModel::columnCount(const QModelIndex &) const
 {
     return kColumnCount;
 }
 
-QVariant RadioBrowserStationModel::data(const QModelIndex &index, int role) const
+QVariant StreamBrowserStationModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() < 0 || index.row() >= stations_.size())
         return {};
@@ -73,7 +73,7 @@ QVariant RadioBrowserStationModel::data(const QModelIndex &index, int role) cons
     }
 }
 
-QVariant RadioBrowserStationModel::headerData(int section,
+QVariant StreamBrowserStationModel::headerData(int section,
                                                Qt::Orientation orientation,
                                                int role) const
 {
@@ -94,14 +94,14 @@ QVariant RadioBrowserStationModel::headerData(int section,
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
-void RadioBrowserStationModel::setStations(const QVector<CachedStation> &stations)
+void StreamBrowserStationModel::setStations(const QVector<CachedStation> &stations)
 {
     beginResetModel();
     stations_ = stations;
     endResetModel();
 }
 
-CachedStation RadioBrowserStationModel::stationAt(int row) const
+CachedStation StreamBrowserStationModel::stationAt(int row) const
 {
     if (row < 0 || row >= stations_.size())
         return {};

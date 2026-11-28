@@ -2,8 +2,8 @@
 #include <doctest/doctest.h>
 
 /**
- * @file test-radio-cache-validator.cpp
- * @brief Unit tests for RadioCacheValidator (network-aware version).
+ * @file test-stream-cache-validator.cpp
+ * @brief Unit tests for StreamCacheValidator (network-aware version).
  *
  * Tests lifecycle, cancellation, and resilience without real network.
  * The network probe to 1.1.1.1 will fail in most test environments,
@@ -16,9 +16,9 @@
 #include <QTimer>
 #include <QDir>
 
-#include "radio/radio-cache.h"
-#include "radio/radio-cache-validator.h"
-#include "radio/radio-constants.h"
+#include "streams/stream-cache.h"
+#include "streams/stream-cache-validator.h"
+#include "streams/stream-constants.h"
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -53,12 +53,12 @@ TEST_CASE("validator: empty cache emits finished after probe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
 
-    RadioCacheValidator validator(&cache);
-    QSignalSpy finishedSpy(&validator, &RadioCacheValidator::finished);
-    QSignalSpy progressSpy(&validator, &RadioCacheValidator::progress);
+    StreamCacheValidator validator(&cache);
+    QSignalSpy finishedSpy(&validator, &StreamCacheValidator::finished);
+    QSignalSpy progressSpy(&validator, &StreamCacheValidator::progress);
 
     validator.start();
 
@@ -75,9 +75,9 @@ TEST_CASE("validator: cancel before start is safe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
-    RadioCacheValidator validator(&cache);
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
+    StreamCacheValidator validator(&cache);
 
     validator.cancel();  // should not crash
     CHECK_FALSE(validator.isRunning());
@@ -89,8 +89,8 @@ TEST_CASE("validator: double start is safe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
 
     // Insert stations with OLD lastCheckTime so stationsNeedingCheck picks them.
     {
@@ -99,8 +99,8 @@ TEST_CASE("validator: double start is safe")
         cache.upsertStations({s});
     }
 
-    RadioCacheValidator validator(&cache);
-    QSignalSpy finishedSpy(&validator, &RadioCacheValidator::finished);
+    StreamCacheValidator validator(&cache);
+    QSignalSpy finishedSpy(&validator, &StreamCacheValidator::finished);
 
     validator.start();
     validator.start();  // second call should be a no-op
@@ -116,9 +116,9 @@ TEST_CASE("validator: resume without pause is safe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
-    RadioCacheValidator validator(&cache);
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
+    StreamCacheValidator validator(&cache);
 
     validator.resume();  // not paused → no-op
     CHECK_FALSE(validator.isRunning());
@@ -129,8 +129,8 @@ TEST_CASE("validator: destroyed while running is safe")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
 
     QVector<CachedStation> batch;
     for (int i = 0; i < 10; ++i)
@@ -138,9 +138,9 @@ TEST_CASE("validator: destroyed while running is safe")
     cache.upsertStations(batch);
 
     // Create validator on heap, start it, delete it immediately.
-    auto *validator = new RadioCacheValidator(&cache, nullptr);
+    auto *validator = new StreamCacheValidator(&cache, nullptr);
     validator->start();
-    delete validator;  // ~RadioCacheValidator calls cancel()
+    delete validator;  // ~StreamCacheValidator calls cancel()
 }
 
 TEST_CASE("validator: network error does not mark station dead")
@@ -148,8 +148,8 @@ TEST_CASE("validator: network error does not mark station dead")
     QTemporaryDir tmpDir;
     REQUIRE(tmpDir.isValid());
 
-    RadioCache cache;
-    REQUIRE(cache.open(tmpDir.filePath("radio.db")));
+    StreamCache cache;
+    REQUIRE(cache.open(tmpDir.filePath("streams.db")));
 
     // Station with very old check time and one prior failure.
     CachedStation s = makeStation(1);
@@ -157,9 +157,9 @@ TEST_CASE("validator: network error does not mark station dead")
     s.consecutiveFailures = 1;  // not yet at the dead threshold (3)
     cache.upsertStations({s});
 
-    RadioCacheValidator validator(&cache);
-    QSignalSpy finishedSpy(&validator, &RadioCacheValidator::finished);
-    QSignalSpy warnSpy(&validator, &RadioCacheValidator::warning);
+    StreamCacheValidator validator(&cache);
+    QSignalSpy finishedSpy(&validator, &StreamCacheValidator::finished);
+    QSignalSpy warnSpy(&validator, &StreamCacheValidator::warning);
 
     validator.start();
     REQUIRE(waitForSignal(finishedSpy));

@@ -186,17 +186,17 @@ public:
     bool lowMemoryMode() const;
     void setLowMemoryMode(bool v);
 
-    // ── Radio ──────────────────────────────────────────────────────────
+    // ── Streams ────────────────────────────────────────────────────────
     /** @brief How old a cached station must be (hours) before validator re-checks it.
      *  Default: 6. Range: 1–720. */
-    int radioValidateIntervalHours() const;
-    void setRadioValidateIntervalHours(int hours);
+    int streamValidateIntervalHours() const;
+    void setStreamValidateIntervalHours(int hours);
     /** @brief Remove dead stations after this many days. Default: 30. Range: 7–365. */
-    int radioCachePurgeDays() const;
-    void setRadioCachePurgeDays(int days);
-    /** @brief Override the local M3U clone directory. Empty = default (CacheLocation/radio/m3u). */
-    QString radioM3uPath() const;
-    void setRadioM3uPath(const QString &path);
+    int streamCachePurgeDays() const;
+    void setStreamCachePurgeDays(int days);
+    /** @brief Override the local M3U clone directory. Empty = default (CacheLocation/streams/m3u). */
+    QString streamM3uPath() const;
+    void setStreamM3uPath(const QString &path);
 
     // ── Tray ─────────────────────────────────────────────────────────
     bool trayEnabled() const;

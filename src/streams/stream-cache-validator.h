@@ -1,8 +1,8 @@
 #pragma once
 
 /**
- * @file radio-cache-validator.h
- * @brief Background HEAD-validator for cached radio stations, network-aware.
+ * @file stream-cache-validator.h
+ * @brief Background HEAD-validator for cached stations, network-aware.
  *
  * Features:
  *   - Pre-flight network reachability check before starting.
@@ -19,16 +19,16 @@
 #include <QQueue>
 #include <QSet>
 #include <QTimer>
-#include "radio-cache.h"
+#include "stream-cache.h"
 
 class QNetworkReply;
 
 /// Network-aware stream URL validator.
-class RadioCacheValidator : public QObject {
+class StreamCacheValidator : public QObject {
     Q_OBJECT
 public:
-    explicit RadioCacheValidator(RadioCache *cache, QObject *parent = nullptr);
-    ~RadioCacheValidator() override;
+    explicit StreamCacheValidator(StreamCache *cache, QObject *parent = nullptr);
+    ~StreamCacheValidator() override;
 
     /// Begin validating a batch of cached stations.
     void start();
@@ -87,8 +87,8 @@ private:
     static constexpr int kNetworkRetryIntervalMs = 30000; // 30 s
     static constexpr int kMaxConsecutiveNetworkErrors = 2;
 
-    RadioCache *cache_;
-    QNetworkAccessManager *nam_;
+    StreamCache *cache_ = nullptr;
+    QNetworkAccessManager *nam_ = nullptr;
 
     bool running_   = false;
     bool cancelled_ = false;
@@ -111,7 +111,7 @@ private:
     QSet<QNetworkReply *> inflightReplies_;
 
     /// Timer to re-probe network after a pause.
-    QTimer *retryTimer_;
+    QTimer *retryTimer_ = nullptr;
 
     static constexpr int kMaxConcurrent = 5;
 };

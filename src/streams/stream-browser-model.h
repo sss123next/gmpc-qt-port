@@ -1,12 +1,12 @@
 #pragma once
 
 /**
- * @file radio-browser-model.h
- * @brief Tree model for the radio browser facet navigation.
+ * @file stream-browser-model.h
+ * @brief Tree model for the streams facet navigation.
  *
  * Root level (3 items): "Genres", "Countries", "Languages".
- * Children of each root are CachedFacet entries from RadioCache.
- * Station data is NOT in the tree — it is served by RadioBrowserStationModel
+ * Children of each root are CachedFacet entries from StreamCache.
+ * Station data is NOT in the tree — it is served by StreamBrowserStationModel
  * when the user clicks a facet node.
  */
 
@@ -14,10 +14,10 @@
 #include <QVector>
 #include <QString>
 
-class RadioCache;
+class StreamCache;
 
-/// Tree model for radio station facets (genre / country / language).
-class RadioBrowserModel : public QAbstractItemModel {
+/// Tree model for station facets (genre / country / language).
+class StreamBrowserModel : public QAbstractItemModel {
     Q_OBJECT
 public:
     /** @brief Node types in the tree. */
@@ -38,7 +38,7 @@ public:
         bool loaded = false;   ///< Have stations been fetched for this facet?
     };
 
-    explicit RadioBrowserModel(RadioCache *cache, QObject *parent = nullptr);
+    explicit StreamBrowserModel(StreamCache *cache, QObject *parent = nullptr);
 
     // QAbstractItemModel interface
     QModelIndex index(int row, int column,
@@ -70,7 +70,7 @@ private:
     /** @brief Build the flat node list from cache data. */
     void buildNodes();
 
-    RadioCache *cache_;
+    StreamCache *cache_ = nullptr;
     QVector<TreeNode> nodes_;
 
     static constexpr int kRootCount = 3;

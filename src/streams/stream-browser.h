@@ -1,11 +1,11 @@
-#ifndef RADIO_BROWSER_H
-#define RADIO_BROWSER_H
+#ifndef STREAM_BROWSER_H
+#define STREAM_BROWSER_H
 
 #pragma once
 
 /**
- * @file radio-browser.h
- * @brief Radio Browser tab — browse, search, and queue internet radio stations.
+ * @file stream-browser.h
+ * @brief Streams tab — browse, search, and queue internet radio stations.
  *
  * Facet tree (genres / countries / languages) on the left, station table on
  * the right, search bar and refresh/validate buttons in the toolbar.
@@ -28,12 +28,12 @@
 #include <atomic>
 
 class MpdCommands;
-class RadioCache;
+class StreamCache;
 class RadioBrowserApi;
 class LocalM3uCatalog;
-class RadioCacheValidator;
-class RadioBrowserModel;
-class RadioBrowserStationModel;
+class StreamCacheValidator;
+class StreamBrowserModel;
+class StreamBrowserStationModel;
 struct RawStation;
 struct CachedStation;
 
@@ -47,24 +47,24 @@ class QLabel;
 class QSortFilterProxyModel;
 class QTimer;
 
-/// Radio station browser tab.
-class RadioBrowser : public BrowserWidget {
+/// Streams tab.
+class StreamBrowser : public BrowserWidget {
     Q_OBJECT
 public:
-    /** @brief Construct the radio browser.
+    /** @brief Construct the streams browser.
      *  @param conn   MPD connection (for connection state).
      *  @param cmds   MPD commands (for queueing stations).
-     *  @param cache  Shared radio station cache.
+     *  @param cache  Shared station cache.
      *  @param api    Radio-browser.info API client.
      *  @param m3u    Local M3U catalog scanner.
      *  @param parent Qt parent widget. */
-    explicit RadioBrowser(Connection *conn, MpdCommands *cmds,
-                          RadioCache *cache, RadioBrowserApi *api,
+    explicit StreamBrowser(Connection *conn, MpdCommands *cmds,
+                          StreamCache *cache, RadioBrowserApi *api,
                           LocalM3uCatalog *m3u,
                           QWidget *parent = nullptr);
-    ~RadioBrowser() override;
+    ~StreamBrowser() override;
 
-    QString title() const override { return tr("Radio"); }
+    QString title() const override { return tr("Streams"); }
     QString iconName() const override { return QStringLiteral("radio"); }
 
     void onActivate() override;
@@ -86,6 +86,9 @@ public:
 signals:
     /// Emitted when a station wants to show its info panel.
     void infoRequested(const QString &uri, const QString &name);
+    /// Transient message for the window status bar, so refresh progress is
+    /// visible while another tab is showing.
+    void statusMessage(const QString &msg, int timeoutMs);
 
 private slots:
     void onFacetSelected(const QModelIndex &proxyIndex);
@@ -103,6 +106,10 @@ private:
     void loadStationsForFacet(const QString &kind, const QString &value,
                               int totalCount = 0);
     void refreshCacheFromAllSources();
+    /// Set the tab label and mirror the line into the window status bar.
+    void announce(const QString &text, int timeoutMs = 6000);
+    /// Lock/unlock the toolbar actions that must not overlap a refresh.
+    void setBusyUi(bool busy);
     void updateStatusText();
     void onRefreshComplete();
 
@@ -125,34 +132,34 @@ private:
     /// Convert RawStation → CachedStation.
     static CachedStation rawToCached(const RawStation &rs);
 
-    Connection *conn_;
-    MpdCommands *cmds_;
-    RadioCache *cache_;
-    RadioBrowserApi *api_;
-    LocalM3uCatalog *m3u_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
+    StreamCache *cache_ = nullptr;
+    RadioBrowserApi *api_ = nullptr;
+    LocalM3uCatalog *m3u_ = nullptr;
 
     // Models
-    RadioBrowserModel *treeModel_;
-    RadioBrowserStationModel *stationModel_;
-    QSortFilterProxyModel *treeProxy_;
-    QSortFilterProxyModel *stationProxy_;
+    StreamBrowserModel *treeModel_ = nullptr;
+    StreamBrowserStationModel *stationModel_ = nullptr;
+    QSortFilterProxyModel *treeProxy_ = nullptr;
+    QSortFilterProxyModel *stationProxy_ = nullptr;
 
     // Views
-    QTreeView *treeView_;
-    QTableView *stationView_;
-    QSplitter *splitter_;
+    QTreeView *treeView_ = nullptr;
+    QTableView *stationView_ = nullptr;
+    QSplitter *splitter_ = nullptr;
 
     // Toolbar
-    QLineEdit *treeSearch_;     ///< Filter facet names (left panel)
-    QLineEdit *stationSearch_;  ///< Search stations (right panel)
-    QComboBox *sourceCombo_;
-    QPushButton *refreshBtn_;
-    QPushButton *clearBtn_;   ///< Clear all radio cache data
-    QPushButton *validateBtn_;
-    QLabel *statusLabel_;
+    QLineEdit *treeSearch_ = nullptr;     ///< Filter facet names (left panel)
+    QLineEdit *stationSearch_ = nullptr;  ///< Search stations (right panel)
+    QComboBox *sourceCombo_ = nullptr;
+    QPushButton *refreshBtn_ = nullptr;
+    QPushButton *clearBtn_ = nullptr;   ///< Clear all stream cache data
+    QPushButton *validateBtn_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
 
     // Validator
-    RadioCacheValidator *validator_;
+    StreamCacheValidator *validator_ = nullptr;
 
     // Track whether we've loaded data this session
     bool dataLoaded_ = false;
@@ -160,6 +167,10 @@ private:
     // Refresh state
     bool refreshing_ = false;
     bool deepScanPending_ = false;   ///< Phase 2 deep scan is running in background
+    bool m3uCloneApproved_ = false;  ///< This refresh was confirmed with the clone in view
+    qint64 apiTotalExpected_ = 0;    ///< Server's station count, 0 when unknown
+    int apiRetries_ = 0;             ///< Requests retried by the API client
+    bool apiFetchFailed_ = false;    ///< A request gave up — cache is partial
 
     // Source filter values
     QStringList sourceFilterValues_;
@@ -173,4 +184,4 @@ private:
     QMetaObject::Connection searchTextChangedConn_;
 };
 
-#endif // RADIO_BROWSER_H
+#endif // STREAM_BROWSER_H

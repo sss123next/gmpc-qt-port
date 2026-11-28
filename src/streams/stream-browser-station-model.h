@@ -1,16 +1,16 @@
 #pragma once
 
 /**
- * @file radio-browser-station-model.h
- * @brief Table model for the radio browser station list (right panel).
+ * @file stream-browser-station-model.h
+ * @brief Table model for the streams station list (right panel).
  */
 
 #include <QAbstractTableModel>
 #include <QVector>
-#include "radio-cache.h"
+#include "stream-cache.h"
 
-/// Table model for cached radio stations.
-class RadioBrowserStationModel : public QAbstractTableModel {
+/// Table model for cached stations.
+class StreamBrowserStationModel : public QAbstractTableModel {
     Q_OBJECT
 public:
     /// Columns in the station table.
@@ -25,7 +25,7 @@ public:
         kColumnCount
     };
 
-    explicit RadioBrowserStationModel(QObject *parent = nullptr);
+    explicit StreamBrowserStationModel(QObject *parent = nullptr);
 
     // QAbstractTableModel interface
     int rowCount(const QModelIndex &parent = {}) const override;

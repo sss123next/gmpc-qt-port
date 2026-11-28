@@ -1,12 +1,12 @@
 /**
- * @file test-radio-cache-sync.cpp
- * @brief Synchronisation / concurrency stress-tests for RadioCache.
+ * @file test-stream-cache-sync.cpp
+ * @brief Synchronisation / concurrency stress-tests for StreamCache.
  *
  * Exercises the SQLite write pipeline from multiple threads simultaneously,
  * verifies that WAL-mode concurrent access is safe and that no data is
  * lost under contention.
  *
- * Also tests the task-counting primitives used by RadioBrowser's refresh
+ * Also tests the task-counting primitives used by StreamBrowser's refresh
  * orchestrator (shared_ptr-based onTaskDone counter).
  */
 
@@ -24,8 +24,8 @@
 #include <chrono>
 #include <sqlite3.h>
 
-#include "radio/radio-cache.h"
-#include "radio/radio-constants.h"
+#include "streams/stream-cache.h"
+#include "streams/stream-constants.h"
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -34,7 +34,7 @@ static QCoreApplication app(argc, &argv);
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/// Open a worker-thread sqlite3 connection (same pragmas as RadioBrowser uses).
+/// Open a worker-thread sqlite3 connection (same pragmas as StreamBrowser uses).
 static sqlite3 *openDb(const QString &path)
 {
     if (path.isEmpty())
@@ -119,7 +119,7 @@ TEST_CASE("concurrent writers — N threads each write K stations") {
 
     // Create & migrate schema on main thread first.
     {
-        RadioCache cache;
+        StreamCache cache;
         REQUIRE(cache.open(dbPath));
     }
 
@@ -140,7 +140,7 @@ TEST_CASE("concurrent writers — N threads each write K stations") {
                 batch.append(makeStation(t * kPerThread + i,
                                          QStringLiteral("writer-%1").arg(t)));
 
-            RadioCache::upsertStations(db, batch);
+            StreamCache::upsertStations(db, batch);
             sqlite3_close(db);
         });
     }
@@ -163,7 +163,7 @@ TEST_CASE("concurrent reader/writer — read while write in progress") {
     const QString dbPath = tmp.path() + QStringLiteral("/rw-test.db");
 
     {
-        RadioCache cache;
+        StreamCache cache;
         REQUIRE(cache.open(dbPath));
     }
 
@@ -180,7 +180,7 @@ TEST_CASE("concurrent reader/writer — read while write in progress") {
             batch.reserve(100);
             for (int j = 0; j < 100; ++j)
                 batch.append(makeStation(i + j, QStringLiteral("rw-test")));
-            RadioCache::upsertStations(db, batch);
+            StreamCache::upsertStations(db, batch);
         }
         sqlite3_close(db);
         done = true;
@@ -229,7 +229,7 @@ TEST_CASE("concurrent upsert — same UUID from multiple threads") {
     const QString dbPath = tmp.path() + QStringLiteral("/upsert-test.db");
 
     {
-        RadioCache cache;
+        StreamCache cache;
         REQUIRE(cache.open(dbPath));
     }
 
@@ -244,7 +244,7 @@ TEST_CASE("concurrent upsert — same UUID from multiple threads") {
             if (!db) return;
             QVector<CachedStation> batch;
             batch.append(base);
-            RadioCache::upsertStations(db, batch);
+            StreamCache::upsertStations(db, batch);
             sqlite3_close(db);
         });
     }
@@ -284,7 +284,7 @@ TEST_CASE("bulk upsert idempotency — same batch inserted N times") {
     REQUIRE(tmp.isValid());
     const QString dbPath = tmp.path() + QStringLiteral("/idem-test.db");
 
-    RadioCache cache;
+    StreamCache cache;
     REQUIRE(cache.open(dbPath));
 
     constexpr int kCount = 100;
@@ -311,7 +311,7 @@ TEST_CASE("facet consistency — replaceFacets while stations exist") {
     REQUIRE(tmp.isValid());
     const QString dbPath = tmp.path() + QStringLiteral("/facet-test.db");
 
-    RadioCache cache;
+    StreamCache cache;
     REQUIRE(cache.open(dbPath));
 
     // Write a few stations with genre tags.
@@ -331,7 +331,7 @@ TEST_CASE("facet consistency — replaceFacets while stations exist") {
         QVector<CachedFacet> facets;
         facets.append({"genre", "rock", 5});
         facets.append({"genre", "jazz", 5});
-        RadioCache::replaceFacets(db, QStringLiteral("genre"), facets);
+        StreamCache::replaceFacets(db, QStringLiteral("genre"), facets);
         sqlite3_close(db);
     }
 
@@ -347,7 +347,7 @@ TEST_CASE("facet consistency — replaceFacets while stations exist") {
         extra.tags = QStringLiteral("classical");
         QVector<CachedStation> batch;
         batch.append(extra);
-        RadioCache::upsertStations(db, batch);
+        StreamCache::upsertStations(db, batch);
         sqlite3_close(db);
     }
 
@@ -368,7 +368,7 @@ TEST_CASE("facet consistency — replaceFacets while stations exist") {
 // ══════════════════════════════════════════════════════════════════════════════
 
 TEST_CASE("task counter — shared_ptr-based onTaskDone") {
-    // Simulates RadioBrowser's refresh-task counting mechanism with a
+    // Simulates StreamBrowser's refresh-task counting mechanism with a
     // guarding flag analogous to refreshing_ to prevent double completion.
     struct Counter {
         int remaining;
@@ -443,7 +443,7 @@ TEST_CASE("setMeta static — write and read via separate connections") {
     const QString dbPath = tmp.path() + QStringLiteral("/meta-test.db");
 
     {
-        RadioCache cache;
+        StreamCache cache;
         REQUIRE(cache.open(dbPath));
     }
 
@@ -451,13 +451,13 @@ TEST_CASE("setMeta static — write and read via separate connections") {
     {
         sqlite3 *db = openDb(dbPath);
         REQUIRE(db);
-        RadioCache::setMeta(db, QStringLiteral("test_key"),
+        StreamCache::setMeta(db, QStringLiteral("test_key"),
                             QStringLiteral("test_value"));
         sqlite3_close(db);
     }
 
     // Read via instance.
-    RadioCache cache;
+    StreamCache cache;
     REQUIRE(cache.open(dbPath));
     CHECK(cache.meta(QStringLiteral("test_key")) == QStringLiteral("test_value"));
     cache.close();
@@ -473,7 +473,7 @@ TEST_CASE("large concurrent stress — 4 writers × 2000 stations each") {
     const QString dbPath = tmp.path() + QStringLiteral("/stress-test.db");
 
     {
-        RadioCache cache;
+        StreamCache cache;
         REQUIRE(cache.open(dbPath));
     }
 
@@ -493,7 +493,7 @@ TEST_CASE("large concurrent stress — 4 writers × 2000 stations each") {
                 batch.append(makeStation(t * kPerWriter + i,
                                          QStringLiteral("stress")));
             }
-            RadioCache::upsertStations(db, batch);
+            StreamCache::upsertStations(db, batch);
             sqlite3_close(db);
         });
     }

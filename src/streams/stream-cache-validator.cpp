@@ -1,10 +1,10 @@
 /**
- * @file radio-cache-validator.cpp
- * @brief Network-aware background HEAD-validator for cached radio stations.
+ * @file stream-cache-validator.cpp
+ * @brief Network-aware background HEAD-validator for cached stations.
  */
 
-#include "radio-cache-validator.h"
-#include "radio-constants.h"
+#include "stream-cache-validator.h"
+#include "stream-constants.h"
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -13,7 +13,7 @@
 
 // ── Construction / destruction ──────────────────────────────────────────────
 
-RadioCacheValidator::RadioCacheValidator(RadioCache *cache, QObject *parent)
+StreamCacheValidator::StreamCacheValidator(StreamCache *cache, QObject *parent)
     : QObject(parent)
     , cache_(cache)
     , nam_(new QNetworkAccessManager(this))
@@ -26,25 +26,25 @@ RadioCacheValidator::RadioCacheValidator(RadioCache *cache, QObject *parent)
     });
 }
 
-RadioCacheValidator::~RadioCacheValidator()
+StreamCacheValidator::~StreamCacheValidator()
 {
     cancel();
 }
 
 // ── Network probe ──────────────────────────────────────────────────────────
 
-QNetworkReply *RadioCacheValidator::probeNetwork()
+QNetworkReply *StreamCacheValidator::probeNetwork()
 {
     QNetworkRequest req;
     req.setUrl(QUrl(QString::fromLatin1(kNetworkProbeUrl)));
     req.setTransferTimeout(kNetworkProbeTimeoutMs);
-    req.setRawHeader("User-Agent", kRadioUserAgent);
+    req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::ManualRedirectPolicy);
     return nam_->head(req);
 }
 
-bool RadioCacheValidator::probeSucceeded(QNetworkReply *reply)
+bool StreamCacheValidator::probeSucceeded(QNetworkReply *reply)
 {
     if (!reply || reply->error() != QNetworkReply::NoError)
         return false;
@@ -53,7 +53,7 @@ bool RadioCacheValidator::probeSucceeded(QNetworkReply *reply)
     return (status >= 200 && status < 400);
 }
 
-bool RadioCacheValidator::isNetworkError(QNetworkReply::NetworkError error)
+bool StreamCacheValidator::isNetworkError(QNetworkReply::NetworkError error)
 {
     switch (error) {
     case QNetworkReply::ConnectionRefusedError:
@@ -72,7 +72,7 @@ bool RadioCacheValidator::isNetworkError(QNetworkReply::NetworkError error)
     }
 }
 
-void RadioCacheValidator::probeAndResume()
+void StreamCacheValidator::probeAndResume()
 {
     QNetworkReply *reply = probeNetwork();
     if (!reply) {
@@ -81,12 +81,12 @@ void RadioCacheValidator::probeAndResume()
     }
     networkProbeReply_ = reply;
     connect(reply, &QNetworkReply::finished,
-            this, &RadioCacheValidator::onNetworkProbeFinished);
+            this, &StreamCacheValidator::onNetworkProbeFinished);
 }
 
 // ── Start / cancel / resume ────────────────────────────────────────────────
 
-void RadioCacheValidator::start()
+void StreamCacheValidator::start()
 {
     if (running_) return;
     if (!cache_ || !cache_->isOpen()) {
@@ -128,7 +128,7 @@ void RadioCacheValidator::start()
 
         // Network OK — read batch and start.
         const auto stations = cache_->stationsNeedingCheck(
-            kRadioValidatorMinAgeSec, kRadioValidatorBatchSize);
+            kStreamValidatorMinAgeSec, kStreamValidatorBatchSize);
 
         if (stations.isEmpty()) {
             running_ = false;
@@ -148,7 +148,7 @@ void RadioCacheValidator::start()
     });
 }
 
-void RadioCacheValidator::cancel()
+void StreamCacheValidator::cancel()
 {
     cancelled_ = true;
     paused_    = false;
@@ -171,7 +171,7 @@ void RadioCacheValidator::cancel()
     inflightReplies_.clear();
 }
 
-void RadioCacheValidator::resume()
+void StreamCacheValidator::resume()
 {
     if (!paused_) return;
     paused_ = false;
@@ -183,7 +183,7 @@ void RadioCacheValidator::resume()
 
 // ── Probe callback ─────────────────────────────────────────────────────────
 
-void RadioCacheValidator::onNetworkProbeFinished()
+void StreamCacheValidator::onNetworkProbeFinished()
 {
     QNetworkReply *reply = networkProbeReply_;
     networkProbeReply_ = nullptr;
@@ -200,7 +200,7 @@ void RadioCacheValidator::onNetworkProbeFinished()
 
 // ── Core processing ────────────────────────────────────────────────────────
 
-void RadioCacheValidator::refillWindow()
+void StreamCacheValidator::refillWindow()
 {
     if (cancelled_ || paused_) return;
 
@@ -213,7 +213,7 @@ void RadioCacheValidator::refillWindow()
                                       : station.urlResolved;
 
         QNetworkRequest req{QUrl(targetUrl)};
-        req.setRawHeader("User-Agent", kRadioUserAgent);
+        req.setRawHeader("User-Agent", kStreamUserAgent);
         req.setTransferTimeout(10000);
 
         QNetworkReply *reply = nam_->head(req);
@@ -226,7 +226,7 @@ void RadioCacheValidator::refillWindow()
     }
 }
 
-void RadioCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
+void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
 {
     // Always remove from tracking sets first.
     inflightReplies_.remove(reply);
@@ -245,7 +245,7 @@ void RadioCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
 
         if (!ok && cache_->isOpen()) {
             const auto st = cache_->station(uuid);
-            if (st && st->consecutiveFailures >= kRadioMaxConsecutiveFailures)
+            if (st && st->consecutiveFailures >= kStreamMaxConsecutiveFailures)
                 cache_->markDead(uuid);
         }
 
@@ -275,7 +275,7 @@ void RadioCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
 
         if (cache_->isOpen()) {
             const auto st = cache_->station(uuid);
-            if (st && st->consecutiveFailures >= kRadioMaxConsecutiveFailures)
+            if (st && st->consecutiveFailures >= kStreamMaxConsecutiveFailures)
                 cache_->markDead(uuid);
         }
 
@@ -290,7 +290,7 @@ void RadioCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
     // ── Batch complete? ───────────────────────────────────────────────
     if (inflight_.isEmpty() && queue_.isEmpty()) {
         if (cache_->isOpen())
-            cache_->purgeDead(kRadioPurgeDeadDays);
+            cache_->purgeDead(kStreamPurgeDeadDays);
         running_ = false;
         if (!cancelled_)
             emit finished();
@@ -302,7 +302,7 @@ void RadioCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
         refillWindow();
 }
 
-void RadioCacheValidator::pauseForNetwork()
+void StreamCacheValidator::pauseForNetwork()
 {
     paused_ = true;
     emit networkUnavailable();

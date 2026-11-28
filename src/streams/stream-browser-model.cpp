@@ -1,18 +1,18 @@
 /**
- * @file radio-browser-model.cpp
- * @brief Tree model for the radio browser facet navigation.
+ * @file stream-browser-model.cpp
+ * @brief Tree model for the streams facet navigation.
  */
 
-#include "radio-browser-model.h"
-#include "radio-cache.h"
-#include "radio-constants.h"
+#include "stream-browser-model.h"
+#include "stream-cache.h"
+#include "stream-constants.h"
 
 #include <QIcon>
 #include <QTimer>
 
 // ── Construction ─────────────────────────────────────────────────────────────
 
-RadioBrowserModel::RadioBrowserModel(RadioCache *cache, QObject *parent)
+StreamBrowserModel::StreamBrowserModel(StreamCache *cache, QObject *parent)
     : QAbstractItemModel(parent)
     , cache_(cache)
 {
@@ -21,7 +21,7 @@ RadioBrowserModel::RadioBrowserModel(RadioCache *cache, QObject *parent)
 
 // ── QAbstractItemModel interface ─────────────────────────────────────────────
 
-QModelIndex RadioBrowserModel::index(int row, int column,
+QModelIndex StreamBrowserModel::index(int row, int column,
                                       const QModelIndex &parent) const
 {
     if (!hasIndex(row, column, parent))
@@ -66,7 +66,7 @@ QModelIndex RadioBrowserModel::index(int row, int column,
     return {};
 }
 
-QModelIndex RadioBrowserModel::parent(const QModelIndex &child) const
+QModelIndex StreamBrowserModel::parent(const QModelIndex &child) const
 {
     if (!child.isValid())
         return {};
@@ -90,7 +90,7 @@ QModelIndex RadioBrowserModel::parent(const QModelIndex &child) const
     return {};
 }
 
-int RadioBrowserModel::rowCount(const QModelIndex &parent) const
+int StreamBrowserModel::rowCount(const QModelIndex &parent) const
 {
     if (!parent.isValid())
         return kRootCount;  // 3 roots
@@ -114,12 +114,12 @@ int RadioBrowserModel::rowCount(const QModelIndex &parent) const
     return count;
 }
 
-int RadioBrowserModel::columnCount(const QModelIndex &) const
+int StreamBrowserModel::columnCount(const QModelIndex &) const
 {
     return kColumnCount;  // name + station count
 }
 
-QVariant RadioBrowserModel::data(const QModelIndex &index, int role) const
+QVariant StreamBrowserModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.column() >= kColumnCount)
         return {};
@@ -161,7 +161,7 @@ QVariant RadioBrowserModel::data(const QModelIndex &index, int role) const
     return {};
 }
 
-QVariant RadioBrowserModel::headerData(int section, Qt::Orientation orientation,
+QVariant StreamBrowserModel::headerData(int section, Qt::Orientation orientation,
                                         int role) const
 {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole)
@@ -173,7 +173,7 @@ QVariant RadioBrowserModel::headerData(int section, Qt::Orientation orientation,
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
-void RadioBrowserModel::refresh()
+void StreamBrowserModel::refresh()
 {
     // Clear model immediately — tree shows empty roots, tab switch is instant.
     beginResetModel();
@@ -193,7 +193,7 @@ void RadioBrowserModel::refresh()
     });
 }
 
-QString RadioBrowserModel::facetValue(const QModelIndex &index) const
+QString StreamBrowserModel::facetValue(const QModelIndex &index) const
 {
     if (!index.isValid()) return {};
     const int id = static_cast<int>(index.internalId());
@@ -202,7 +202,7 @@ QString RadioBrowserModel::facetValue(const QModelIndex &index) const
     return nodes_[id].value;
 }
 
-int RadioBrowserModel::facetStationCount(const QModelIndex &index) const
+int StreamBrowserModel::facetStationCount(const QModelIndex &index) const
 {
     if (!index.isValid()) return 0;
     const int id = static_cast<int>(index.internalId());
@@ -217,13 +217,13 @@ int RadioBrowserModel::facetStationCount(const QModelIndex &index) const
 static bool shouldSkipFacet(const CachedFacet &f, bool isGenre)
 {
     // Skip facets with very few stations
-    if (f.stationCount < kRadioFacetMinStations)
+    if (f.stationCount < kStreamFacetMinStations)
         return true;
 
     // For genres, apply music-only blacklist
     if (isGenre) {
         const QString lower = f.value.toLower();
-        for (const auto &b : kRadioMusicBlacklist) {
+        for (const auto &b : kStreamMusicBlacklist) {
             if (lower.contains(QString::fromLatin1(b)))
                 return true;
         }
@@ -232,7 +232,7 @@ static bool shouldSkipFacet(const CachedFacet &f, bool isGenre)
     return false;
 }
 
-void RadioBrowserModel::buildNodes()
+void StreamBrowserModel::buildNodes()
 {
     nodes_.clear();
 

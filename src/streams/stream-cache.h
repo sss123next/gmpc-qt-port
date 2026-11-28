@@ -1,8 +1,8 @@
 #pragma once
 
 /**
- * @file radio-cache.h
- * @brief Persistent SQLite cache for radio station metadata.
+ * @file stream-cache.h
+ * @brief Persistent SQLite cache for station metadata.
  *
  * Stores stations, facets (genres/countries/languages), and source-level
  * metadata (last sync time, git commit, etc.). Thread-safe via separate
@@ -18,7 +18,7 @@
 
 // ── Data structures ──────────────────────────────────────────────────────────
 
-/// One cached radio station entry.
+/// One cached station entry.
 struct CachedStation {
     QString stationuuid;      ///< radio-browser UUID (primary key)
     QString changeuuid;       ///< changes on edit — do NOT use as identifier
@@ -61,18 +61,18 @@ struct CacheStats {
     int facetCount[3] = {};        ///< genres, countries, languages
 };
 
-// ── RadioCache ───────────────────────────────────────────────────────────────
+// ── StreamCache ───────────────────────────────────────────────────────────────
 
-class RadioCache : public QObject {
+class StreamCache : public QObject {
     Q_OBJECT
 public:
     /** @brief Construct but do not open. Call open() before any other method. */
-    explicit RadioCache(QObject *parent = nullptr);
-    ~RadioCache() override;
+    explicit StreamCache(QObject *parent = nullptr);
+    ~StreamCache() override;
 
     /** @brief Open or create the database.
      *  @param dbPath  Absolute path to the SQLite file. If empty, uses default
-     *                 path under QStandardPaths::CacheLocation/radio/radio.db.
+     *                 path under QStandardPaths::CacheLocation/streams/streams.db.
      *  @returns true on success. */
     bool open(const QString &dbPath = {});
     /// Close and flush.

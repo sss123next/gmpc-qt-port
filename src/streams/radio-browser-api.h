@@ -19,7 +19,7 @@
 #include <QTimer>
 #include <functional>
 
-#include "radio-cache.h"  // CachedFacet
+#include "stream-cache.h"  // CachedFacet
 
 /// HTTP client for radio-browser.info (v1 API).
 class RadioBrowserApi : public QObject {
@@ -41,6 +41,10 @@ public:
     void fetchCountries(FacetCallback callback);
     /// Fetch all languages.
     void fetchLanguages(FacetCallback callback);
+
+    /// Total station count the server would serve, for progress reporting.
+    /// @param callback Called with 0 when the request failed.
+    void fetchStats(std::function<void(int stationCount)> callback);
 
     // -- Stations -----------------------------------------------------------
     struct SearchParams {
@@ -72,6 +76,17 @@ public:
     void fetchStationsByTag(const QString &tag, int limit, int offset,
                             StationsCallback callback);
 
+    /** @brief Page through the entire index, honouring @p base's filters.
+     *
+     *  @p onPage fires once per non-empty page (paced by the shared rate
+     *  limiter); @p onDone fires exactly once after the last page, including
+     *  when a request fails — a failed request yields an empty page, which
+     *  ends the walk rather than retrying it forever.
+     *  @param base     Filters and ordering; limit/offset in it are ignored.
+     *  @param pageSize Rows per request. */
+    void fetchAllStations(const SearchParams &base, int pageSize,
+                          StationsCallback onPage, std::function<void()> onDone);
+
     /// Resolve a single station URL by UUID.
     void resolveUrl(const QString &uuid,
                     std::function<void(QString resolvedUrl)> callback);
@@ -87,7 +102,11 @@ public:
 signals:
     /// Emitted when rate limiting is detected (HTTP 429 or similar).
     void rateLimitHit();
-    /// Emitted on any network/parsing error (for logging).
+    /// Emitted when a request is being retried — recoverable, not fatal.
+    void apiRetry(const QString &message);
+    /// Emitted when a request gave up (retries spent) or its JSON was junk.
+    /// A paged walk sees this as a short page and stops, so callers that
+    /// counted rows must report the result as partial.
     void apiError(const QString &message);
 
 private:
@@ -104,8 +123,8 @@ private:
     QJsonDocument parseReply(const QByteArray &data, bool &ok);
 
     QString baseUrl_ = QStringLiteral("https://de1.api.radio-browser.info");
-    QNetworkAccessManager *nam_;
-    QTimer *rateTimer_;
+    QNetworkAccessManager *nam_ = nullptr;
+    QTimer *rateTimer_ = nullptr;
     QQueue<PendingRequest> queue_;
     bool processing_ = false;
     bool draining_ = false;  ///< true when clearing — skip callback forwarding
