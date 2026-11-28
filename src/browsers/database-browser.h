@@ -119,30 +119,30 @@ private:
     void applyColumnConfig();
     void editColumns();
 
-    Connection *conn_;
-    MpdCommands *cmds_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
 
-    MusicDatabaseModel *model_;          ///< дерево групп и альбомов
-    DatabaseTreeProxy *treeProxy_;       ///< фильтр по именам
-    TreeView *tree_;
-    QComboBox *tagCombo_;
-    QLineEdit *filterEdit_;
-    QTimer *filterTimer_;
+    MusicDatabaseModel *model_ = nullptr;          ///< дерево групп и альбомов
+    DatabaseTreeProxy *treeProxy_ = nullptr;       ///< фильтр по именам
+    TreeView *tree_ = nullptr;
+    QComboBox *tagCombo_ = nullptr;
+    QLineEdit *filterEdit_ = nullptr;
+    QTimer *filterTimer_ = nullptr;
 
-    DatabaseTrackModel *trackModel_;
-    QSortFilterProxyModel *trackProxy_;  ///< текстовый фильтр правой панели
-    TableView *trackTable_;
-    QLineEdit *trackFilter_;
+    DatabaseTrackModel *trackModel_ = nullptr;
+    QSortFilterProxyModel *trackProxy_ = nullptr;  ///< текстовый фильтр правой панели
+    TableView *trackTable_ = nullptr;
+    QLineEdit *trackFilter_ = nullptr;
 
     QMetaObject::Connection filterTextChangedConn_;
     QMetaObject::Connection trackFilterTextChangedConn_;
 
-    CoverWidget *cover_;
+    CoverWidget *cover_ = nullptr;
     CoverViewer *coverViewer_ = nullptr;
-    QLabel *headerTitle_;
-    QLabel *headerSubtitle_;
-    QLabel *headerStats_;
-    QSplitter *splitter_;
+    QLabel *headerTitle_ = nullptr;
+    QLabel *headerSubtitle_ = nullptr;
+    QLabel *headerStats_ = nullptr;
+    QSplitter *splitter_ = nullptr;
 
     /// Кэш трэков выбранной группы: альбомы переключаются без повторного запроса.
     QString cachedGroupKey_;

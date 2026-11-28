@@ -116,13 +116,13 @@ private:
     /// Сдвиг выделенного блока на одну строку (контекстное меню).
     void moveSelectionBy(int delta);
 
-    Connection *conn_;
-    MpdCommands *cmds_;
-    PlaylistModel *model_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
+    PlaylistModel *model_ = nullptr;
     QueueSync *queueSync_ = nullptr;
-    QTableView *view_;
-    QLineEdit *filterEdit_;
-    QSortFilterProxyModel *proxy_;
+    QTableView *view_ = nullptr;
+    QLineEdit *filterEdit_ = nullptr;
+    QSortFilterProxyModel *proxy_ = nullptr;
     QMetaObject::Connection textChangedConn_;  ///< tracking for setSearchAsType
     bool applyingColumns_ = false;  ///< guard: suppress saveColumnOrder during applyColumnConfig
 };

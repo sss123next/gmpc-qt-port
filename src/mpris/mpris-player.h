@@ -107,8 +107,8 @@ private:
     /// @brief Освежить теги трэка, если играет другой (один `currentsong` на смену).
     void refreshSongTags(int songId);
 
-    Connection *conn_;
-    MpdCommands *cmds_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
     Connection::Status lastStatus_;
 
     // Теги живут в кэше по TrackKey: ревизия позволяет замечать смену тегов
@@ -139,6 +139,6 @@ public:
 
 private:
     bool registered_ = false;
-    MprisRoot *root_;
-    MprisPlayerAdaptor *player_;
+    MprisRoot *root_ = nullptr;
+    MprisPlayerAdaptor *player_ = nullptr;
 };

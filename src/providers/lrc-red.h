@@ -51,7 +51,7 @@ private:
     /// Strip TTML tags to get plain text.
     static QString ttmlToPlain(const QString &ttml);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     QString searchedArtist_;
     QString searchedTrack_;
     int searchedDuration_ = 0;

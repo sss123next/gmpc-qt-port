@@ -59,7 +59,7 @@ private:
     /** @brief Build a cache key for ETag storage (artist + track). */
     static QString etagKey(const QString &artist, const QString &track);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     QString searchedArtist_;
     QString searchedTrack_;
     QString searchedAlbum_;

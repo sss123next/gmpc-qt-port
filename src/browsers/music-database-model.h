@@ -125,8 +125,8 @@ public:
     void fetchMore(const QModelIndex &parent) override;
 
 private:
-    Connection *conn_;
-    MpdCommands *cmds_;
-    MusicDbItem *root_;                          ///< невидимый корень
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
+    MusicDbItem *root_ = nullptr;                          ///< невидимый корень
     enum mpd_tag_type rootTag_ = MPD_TAG_ARTIST;///< тег групп верхнего уровня
 };

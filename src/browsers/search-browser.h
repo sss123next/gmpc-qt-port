@@ -180,21 +180,21 @@ private:
     /// Заполняет поле текстом из истории (без нового дебаунса).
     void applyHistoryTerm(const QString &term);
 
-    Connection *conn_;
-    MpdCommands *cmds_;
-    SearchEngine *engine_;
-    QTimer *debounceTimer_;
-    SearchResultModel *model_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
+    SearchEngine *engine_ = nullptr;
+    QTimer *debounceTimer_ = nullptr;
+    SearchResultModel *model_ = nullptr;
     /** @brief Прокси между моделью и видом: клик по заголовку сортирует.
      *
      *  `setSortingEnabled(true)` при модели без `sort()` не делает ничего, поэтому
      *  сортировка живёт здесь — заодно она числовая для колонки «Length».
      */
-    SearchResultProxy *proxy_;
-    QTreeView *view_;
-    QLineEdit *searchEdit_;
-    QComboBox *fieldCombo_;
-    QLabel *countLabel_;
+    SearchResultProxy *proxy_ = nullptr;
+    QTreeView *view_ = nullptr;
+    QLineEdit *searchEdit_ = nullptr;
+    QComboBox *fieldCombo_ = nullptr;
+    QLabel *countLabel_ = nullptr;
 
     /// История терминов сессии (старые в начале); переживает только запуск виджета.
     QStringList history_;

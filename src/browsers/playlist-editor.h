@@ -126,14 +126,14 @@ private:
     /** @brief Заменить очередь содержимым списка: `playlist_clear`, `load`, `play`. */
     void replaceQueueWithPlaylist();
 
-    Connection *conn_;
-    MpdCommands *cmds_;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
 
-    QListWidget *playlistList_;
-    QListWidget *contentsList_;
+    QListWidget *playlistList_ = nullptr;
+    QListWidget *contentsList_ = nullptr;
 
-    QPushButton *newBtn_;
-    QPushButton *renameBtn_;
-    QPushButton *deleteBtn_;
-    QPushButton *loadBtn_;
+    QPushButton *newBtn_ = nullptr;
+    QPushButton *renameBtn_ = nullptr;
+    QPushButton *deleteBtn_ = nullptr;
+    QPushButton *loadBtn_ = nullptr;
 };

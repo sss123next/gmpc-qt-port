@@ -47,10 +47,10 @@ private:
     /// Toggle the mini-player (show/hide with current song).
     void toggleMiniPlayer();
 
-    QSystemTrayIcon *icon_;
-    Connection *conn_;
-    MpdCommands *cmds_;
-    QWidget *mainWindow_;
+    QSystemTrayIcon *icon_ = nullptr;
+    Connection *conn_ = nullptr;
+    MpdCommands *cmds_ = nullptr;
+    QWidget *mainWindow_ = nullptr;
     MiniPlayer *miniPlayer_ = nullptr;
     QAction *miniPlayerAct_ = nullptr;
 };

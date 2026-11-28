@@ -50,7 +50,7 @@ private:
     void onSearchReply(bool ok, const QByteArray &data);
     void onImageReply(bool ok, const QByteArray &data);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     QString token_;
     bool ownsDl_ = true;
 };

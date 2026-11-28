@@ -91,12 +91,12 @@ private:
     MetadataManager *mgr_ = nullptr;
     CoverWidget *cover_ = nullptr;
     CoverViewer *coverViewer_ = nullptr;
-    QLabel *titleLabel_;
-    QLabel *artistLabel_;
-    QLabel *albumLabel_;
-    QPlainTextEdit *lyricsView_;
-    QTabWidget *tabs_;
-    QLabel *hintLabel_;
+    QLabel *titleLabel_ = nullptr;
+    QLabel *artistLabel_ = nullptr;
+    QLabel *albumLabel_ = nullptr;
+    QPlainTextEdit *lyricsView_ = nullptr;
+    QTabWidget *tabs_ = nullptr;
+    QLabel *hintLabel_ = nullptr;
     QPushButton *refreshCoverBtn_ = nullptr;
     QPushButton *refreshLyricsBtn_ = nullptr;
 

@@ -43,7 +43,7 @@ private:
     void updateButtons();
 
     QVector<ColumnChoice> columns_;
-    QListWidget *list_;
-    QPushButton *upBtn_;
-    QPushButton *downBtn_;
+    QListWidget *list_ = nullptr;
+    QPushButton *upBtn_ = nullptr;
+    QPushButton *downBtn_ = nullptr;
 };

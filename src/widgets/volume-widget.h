@@ -22,7 +22,7 @@ signals:
     void volumeChanged(int vol);
 
 private:
-    QSlider *slider_;
-    QLabel *label_;
+    QSlider *slider_ = nullptr;
+    QLabel *label_ = nullptr;
 };
 

@@ -42,8 +42,8 @@ private:
     static QString lyricsKey(const QString &artist, const QString &title);
 
     MetadataManager *mgr_ = nullptr;
-    QLabel *hintLabel_;
-    QPlainTextEdit *lyricsView_;
+    QLabel *hintLabel_ = nullptr;
+    QPlainTextEdit *lyricsView_ = nullptr;
 
     QString curArtist_;   ///< артист трэка, для которого ждём лирику
     QString curTitle_;    ///< название того же трэка

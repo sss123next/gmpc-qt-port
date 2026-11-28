@@ -58,7 +58,7 @@ private:
     void startXferTimer();
     void abortWithError();
 
-    QNetworkAccessManager *mgr_;
+    QNetworkAccessManager *mgr_ = nullptr;
     QNetworkReply *current_ = nullptr;
     Callback cb_;
     QTimer connTimer_;

@@ -48,7 +48,7 @@ public slots:
 private:
     void switchActiveTo(BrowserWidget *next);
 
-    QStackedWidget *stack_;
+    QStackedWidget *stack_ = nullptr;
     QList<BrowserWidget *> browsers_;
     BrowserWidget *active_ = nullptr;
     bool activated_ = false;   ///< active_ has an open onActivate() call.

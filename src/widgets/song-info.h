@@ -22,8 +22,8 @@ public:
     void clear();
 
 private:
-    QLabel *artistLabel_;  ///< Artist name.
-    QLabel *titleLabel_;   ///< Song title.
-    QLabel *albumLabel_;   ///< Album name.
+    QLabel *artistLabel_ = nullptr;  ///< Artist name.
+    QLabel *titleLabel_ = nullptr;   ///< Song title.
+    QLabel *albumLabel_ = nullptr;   ///< Album name.
 };
 

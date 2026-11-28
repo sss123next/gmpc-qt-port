@@ -442,6 +442,6 @@ private:
      */
     int queueSongIdForUri(const QString &uri) const;
 
-    Connection *conn_;
+    Connection *conn_ = nullptr;
 };
 

@@ -49,12 +49,18 @@ public:
     void setStream(bool streaming);
 
 private:
-    MpdCommands *cmds_;
-    QPushButton *playBtn_, *stopBtn_, *prevBtn_, *nextBtn_;
-    QPushButton *repeatBtn_, *randomBtn_, *singleBtn_, *consumeBtn_;
-    QPushButton *countdownBtn_;
-    ProgressSlider *seekSlider_;   ///< Прогресс + перемотка (сигнал в секундах)
-    QLabel *timeLabel_;
+    MpdCommands *cmds_ = nullptr;
+    QPushButton *playBtn_ = nullptr;
+    QPushButton *stopBtn_ = nullptr;
+    QPushButton *prevBtn_ = nullptr;
+    QPushButton *nextBtn_ = nullptr;
+    QPushButton *repeatBtn_ = nullptr;
+    QPushButton *randomBtn_ = nullptr;
+    QPushButton *singleBtn_ = nullptr;
+    QPushButton *consumeBtn_ = nullptr;
+    QPushButton *countdownBtn_ = nullptr;
+    ProgressSlider *seekSlider_ = nullptr;   ///< Прогресс + перемотка (сигнал в секундах)
+    QLabel *timeLabel_ = nullptr;
     QIcon playIcon_, pauseIcon_; ///< Pre-created to avoid standardIcon() per tick.
     bool countdown_ = false;     ///< Show remaining time instead of elapsed.
     bool stream_ = false;        ///< Current source is a network stream.

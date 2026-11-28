@@ -43,7 +43,7 @@ private:
     /// Build LRC-style string from JSON lines with word/line timestamps.
     static QString buildLrc(const QJsonArray &lines, const QString &level);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     QString searchedArtist_;
     QString searchedTrack_;
     int searchedDuration_ = 0;

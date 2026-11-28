@@ -77,6 +77,6 @@ public:
 private:
     void loadDirectory(FileNode *node);
 
-    Connection *conn_;
-    FileNode *root_;
+    Connection *conn_ = nullptr;
+    FileNode *root_ = nullptr;
 };

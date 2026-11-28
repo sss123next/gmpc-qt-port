@@ -97,9 +97,9 @@ private:
     QString lastFmApiKey_;
     QString discogsToken_;
     CacheSqlite cache_;
-    AsyncDownload *dl_;
-    DiscogsProvider *discogs_;
-    AppleMusicProvider *appleMusic_;
+    AsyncDownload *dl_ = nullptr;
+    DiscogsProvider *discogs_ = nullptr;
+    AppleMusicProvider *appleMusic_ = nullptr;
     bool ownsDl_ = true;
     QString artist_;
     QString album_;
@@ -135,6 +135,6 @@ public:   // ── Test seams (exposed for fuzz testing, no network) ───�
 private:
     void onSearchReply(bool ok, const QByteArray &data);
     void onImageReply(bool ok, const QByteArray &data);
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     bool ownsDl_ = true;
 };

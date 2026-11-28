@@ -39,6 +39,6 @@ private:
     void onReply(bool ok, const QByteArray &data);
 
     QString apiKey_;
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
 };
 

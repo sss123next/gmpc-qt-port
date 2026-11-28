@@ -34,9 +34,9 @@ public:
     void setStream(bool streaming);
 
 private:
-    QLabel *connLabel_;   ///< Connection-state indicator.
-    QLabel *infoLabel_;   ///< Playback info / messages.
-    QTimer *msgTimer_;    ///< Timer to clear message and restore status.
+    QLabel *connLabel_ = nullptr;   ///< Connection-state indicator.
+    QLabel *infoLabel_ = nullptr;   ///< Playback info / messages.
+    QTimer *msgTimer_ = nullptr;    ///< Timer to clear message and restore status.
     bool showingMessage_ = false;
     QString format_;      ///< Current audio codec / container name.
     bool stream_ = false; ///< Current source is a network stream.

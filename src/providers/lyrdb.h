@@ -48,6 +48,6 @@ public:   // ── Test seam (exposed for fuzz testing, no network) ───�
 private:
     void onReply(bool ok, const QByteArray &data);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
 };
 

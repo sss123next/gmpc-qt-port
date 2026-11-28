@@ -42,11 +42,11 @@ private:
     /// Переключить видимость панели схем.
     void toggleSchemes();
 
-    QLineEdit *entry_;
-    QPushButton *closeBtn_;
-    QPushButton *addBtn_;
-    QLabel *statusLabel_;
-    QPushButton *schemesBtn_;
+    QLineEdit *entry_ = nullptr;
+    QPushButton *closeBtn_ = nullptr;
+    QPushButton *addBtn_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
+    QPushButton *schemesBtn_ = nullptr;
     QWidget *schemesPanel_ = nullptr;
     QStringList urlSchemes_;
 };

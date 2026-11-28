@@ -110,14 +110,14 @@ private slots:
     void onContentFilterChanged(const QString &text);
 
 private:
-    Connection *conn_;
-    FileSystemModel *model_;
-    DirectoryFilterProxy *dirProxy_;      ///< фильтр: только директории
-    ContentFilterProxy *searchProxy_;     ///< фильтр правой панели (стабильный корень)
-    QTreeView *leftView_;                 ///< directory tree
-    QTreeView *rightView_;                ///< song list for selected directory
-    QLineEdit *treeFilterEdit_;           ///< фильтр левого дерева
-    QLineEdit *contentFilterEdit_;        ///< фильтр правой панели
+    Connection *conn_ = nullptr;
+    FileSystemModel *model_ = nullptr;
+    DirectoryFilterProxy *dirProxy_ = nullptr;      ///< фильтр: только директории
+    ContentFilterProxy *searchProxy_ = nullptr;     ///< фильтр правой панели (стабильный корень)
+    QTreeView *leftView_ = nullptr;                 ///< directory tree
+    QTreeView *rightView_ = nullptr;                ///< song list for selected directory
+    QLineEdit *treeFilterEdit_ = nullptr;           ///< фильтр левого дерева
+    QLineEdit *contentFilterEdit_ = nullptr;        ///< фильтр правой панели
     QMetaObject::Connection treeTextChangedConn_;
     QMetaObject::Connection contentTextChangedConn_;
 };

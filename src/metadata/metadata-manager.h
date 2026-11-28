@@ -130,14 +130,14 @@ private:
      *  the honest answer; @a artist keeps the identity the client asked with. */
     void finishCoverAsNotFound(const QString &artist);
 
-    CoverProvider    *coverProvider_;
-    LrcLibProvider   *lyricsProvider_;
-    LrcRedProvider   *lrcRedProvider_;
-    LrcmuxProvider   *lrcmuxProvider_;
-    UnisonProvider   *unisonProvider_;
-    LyricsOvhProvider *lyricsFallback_;
-    TrackAlbumResolver *albumResolver_;
-    CacheSqlite      *cache_;
+    CoverProvider    *coverProvider_ = nullptr;
+    LrcLibProvider   *lyricsProvider_ = nullptr;
+    LrcRedProvider   *lrcRedProvider_ = nullptr;
+    LrcmuxProvider   *lrcmuxProvider_ = nullptr;
+    UnisonProvider   *unisonProvider_ = nullptr;
+    LyricsOvhProvider *lyricsFallback_ = nullptr;
+    TrackAlbumResolver *albumResolver_ = nullptr;
+    CacheSqlite      *cache_ = nullptr;
     QString           musicDir_;
 
     // Pending request state for signal forwarding

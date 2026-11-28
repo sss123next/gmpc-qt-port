@@ -58,7 +58,7 @@ public:   // ── Test seams (exposed for unit testing, no network) ───�
 private:
     void onSearchReply(bool ok, const QByteArray &data);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     bool ownsDl_ = true;
     QString searchedArtist_;
     QString searchedTitle_;

@@ -52,7 +52,7 @@ private:
     void onSearchReply(bool ok, const QByteArray &data);
     void onImageReply(bool ok, const QByteArray &data);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     bool ownsDl_ = true;
     int targetSize_ = 600;
     QString searchedArtist_;

@@ -44,7 +44,7 @@ private:
     void onCAAReply(bool ok, const QByteArray &data);
     void fetchCAAImage(const QString &releaseMbid);
 
-    AsyncDownload *dl_;
+    AsyncDownload *dl_ = nullptr;
     QString pendingMbid_;
 };
 

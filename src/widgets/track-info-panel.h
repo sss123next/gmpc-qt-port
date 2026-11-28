@@ -66,12 +66,12 @@ private:
     CoverWidget   *cover_  = nullptr;
     CoverViewer   *coverViewer_ = nullptr;
 
-    QLabel *artistLabel_;
-    QLabel *titleLabel_;
-    QLabel *albumLabel_;
-    QTabWidget *tabs_;
-    QPlainTextEdit *lyricsView_;
-    QLabel *hintLabel_;
+    QLabel *artistLabel_ = nullptr;
+    QLabel *titleLabel_ = nullptr;
+    QLabel *albumLabel_ = nullptr;
+    QTabWidget *tabs_ = nullptr;
+    QPlainTextEdit *lyricsView_ = nullptr;
+    QLabel *hintLabel_ = nullptr;
     QPushButton *refreshCoverBtn_   = nullptr;
     QPushButton *refreshLyricsBtn_  = nullptr;
 

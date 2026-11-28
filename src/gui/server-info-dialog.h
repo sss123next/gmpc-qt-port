@@ -61,24 +61,24 @@ private:
     QTimer *timer_ = nullptr;
 
     // Секции Server / Database
-    QLabel *version_;
-    QLabel *uptime_;
-    QLabel *playtime_;
-    QLabel *dbPlaytime_;
-    QLabel *artists_;
-    QLabel *albums_;
-    QLabel *songs_;
-    QLabel *urlHandlers_;
+    QLabel *version_ = nullptr;
+    QLabel *uptime_ = nullptr;
+    QLabel *playtime_ = nullptr;
+    QLabel *dbPlaytime_ = nullptr;
+    QLabel *artists_ = nullptr;
+    QLabel *albums_ = nullptr;
+    QLabel *songs_ = nullptr;
+    QLabel *urlHandlers_ = nullptr;
 
     // Секция Tag statistics
-    QComboBox *tagCombo_;
-    QTableWidget *table_;
-    QLabel *scanHint_;            ///< «Scanned N of M…» либо итог обхода
+    QComboBox *tagCombo_ = nullptr;
+    QTableWidget *table_ = nullptr;
+    QLabel *scanHint_ = nullptr;            ///< «Scanned N of M…» либо итог обхода
     QVector<TagPlaytime> tagRows_; ///< накопленное время по значениям текущего тега
     QStringList pendingValues_;   ///< значения текущего тега, ещё не обойдённые
     int scanIndex_ = 0;
     enum mpd_tag_type currentTag_ = MPD_TAG_UNKNOWN;
 
     // Состояние
-    QLabel *hint_;                ///< «нет соединения»
+    QLabel *hint_ = nullptr;                ///< «нет соединения»
 };

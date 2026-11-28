@@ -30,5 +30,5 @@ public:
                              QWidget *parent = nullptr);
 
 private:
-    TrackInfoPanel *panel_;
+    TrackInfoPanel *panel_ = nullptr;
 };
