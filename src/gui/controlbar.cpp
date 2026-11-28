@@ -7,6 +7,20 @@
 #include <QHBoxLayout>
 #include <QStyle>
 
+// Время потока — «сколько играет», а не «пройдено/всего»: длительности нет.
+// Станция может играть часами, поэтому после часа добавляется разряд часов
+// (обычный формат трека показал бы «180:00»).
+static QString fmtStreamElapsed(float secs)
+{
+    const int t = qMax(0, static_cast<int>(secs));
+    if (t < 3600)
+        return QStringLiteral("%1:%2").arg(t / 60).arg(t % 60, 2, 10, QChar('0'));
+    return QStringLiteral("%1:%2:%3")
+        .arg(t / 3600)
+        .arg(t / 60 % 60, 2, 10, QChar('0'))
+        .arg(t % 60, 2, 10, QChar('0'));
+}
+
 ControlBar::ControlBar(MpdCommands *cmds, SongInfo *info,
                        VolumeWidget *vol, QWidget *parent)
     : QWidget(parent), cmds_(cmds)
@@ -109,24 +123,42 @@ void ControlBar::updateStatus(const Connection::Status &s)
     playBtn_->setChecked(s.state == MPD_STATE_PLAY);
     playBtn_->setIcon(s.state == MPD_STATE_PLAY ? pauseIcon_ : playIcon_);
 
-    // Шкала слайдера — промилле, поэтому позиция задаётся парой (elapsed, total):
-    // внутри ProgressSlider деление уже сделано и на время перетаскивания значение
-    // из polling не применяется.
-    seekSlider_->setPosition(s.elapsed, s.totalDuration);
+    if (stream_) {
+        // Ни перемотки, ни обратного отсчёта: у потока полной длины нет.
+        // Значение шкалы обнуляем явно — setPosition() при total == 0 его не
+        // трогает, и слайдер остался бы на прогрессе предыдущего файла.
+        seekSlider_->setEnabled(false);
+        countdownBtn_->setEnabled(false);
+        seekSlider_->setTotal(0);
+        seekSlider_->setValue(0);
+        timeLabel_->setText(fmtStreamElapsed(s.elapsed));
+    } else {
+        seekSlider_->setEnabled(true);
+        countdownBtn_->setEnabled(true);
+        // Шкала слайдера — промилле, поэтому позиция задаётся парой (elapsed, total):
+        // внутри ProgressSlider деление уже сделано и на время перетаскивания значение
+        // из polling не применяется.
+        seekSlider_->setPosition(s.elapsed, s.totalDuration);
 
-    const int elapsed = static_cast<int>(s.elapsed);
-    const int total   = static_cast<int>(s.totalDuration);
-    const int display = countdown_
-        ? qMax(0, total - elapsed)
-        : elapsed;
-    timeLabel_->setText(QStringLiteral("%1:%2 / %3:%4")
-        .arg(display / 60, 2, 10, QChar('0'))
-        .arg(display % 60, 2, 10, QChar('0'))
-        .arg(total / 60, 2, 10, QChar('0'))
-        .arg(total % 60, 2, 10, QChar('0')));
+        const int elapsed = static_cast<int>(s.elapsed);
+        const int total   = static_cast<int>(s.totalDuration);
+        const int display = countdown_
+            ? qMax(0, total - elapsed)
+            : elapsed;
+        timeLabel_->setText(QStringLiteral("%1:%2 / %3:%4")
+            .arg(display / 60, 2, 10, QChar('0'))
+            .arg(display % 60, 2, 10, QChar('0'))
+            .arg(total / 60, 2, 10, QChar('0'))
+            .arg(total % 60, 2, 10, QChar('0')));
+    }
 
     repeatBtn_->setChecked(s.repeat);
     randomBtn_->setChecked(s.random);
     singleBtn_->setChecked(s.single);
     consumeBtn_->setChecked(s.consume);
+}
+
+void ControlBar::setStream(bool streaming)
+{
+    stream_ = streaming;
 }

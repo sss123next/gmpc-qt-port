@@ -1,0 +1,122 @@
+#define DOCTEST_CONFIG_IMPLEMENT
+#include <doctest/doctest.h>
+
+/**
+ * @file test-status-bar.cpp
+ * @brief Строка состояния: чем файл из очереди отличается от потока.
+ *
+ * Позиция в очереди («3 / 12») касается файлов: станция стоит на своей позиции,
+ * пока играет, и очередь вокруг неё не расходуется. Разрядность — тот же
+ * раздел: в «audio» MPD отдаёт формат собственного декодированного выхода, а не
+ * свойство станции, поэтому потоку она не показывается.
+ */
+
+#include <QApplication>
+#include <QLabel>
+
+#include "gui/statusbar.h"
+
+namespace {
+
+/// Играющий трэк с полными тегами формата.
+Connection::Status playing(int pos, int len)
+{
+    Connection::Status s;
+    s.state      = MPD_STATE_PLAY;
+    s.songPos    = pos;
+    s.queueLength = len;
+    s.sampleRate = 44100;
+    s.bits       = 24;
+    s.bitRate    = 128;
+    return s;
+}
+
+/// Метка с текстом статуса: метка соединения создаётся первой.
+QString infoText(const StatusBar &bar)
+{
+    const auto labels = bar.findChildren<QLabel *>(
+        QString(), Qt::FindDirectChildrenOnly);
+    return labels.size() > 1 ? labels.at(1)->text() : QString();
+}
+
+} // namespace
+
+TEST_CASE("StatusBar: файлу показывается позиция в очереди")
+{
+    StatusBar bar;
+    bar.setStream(false);
+    bar.setFormat(QStringLiteral("FLAC"));
+    bar.updateStatus(playing(2, 12));
+
+    const QString text = infoText(bar);
+    CHECK(text.contains(QStringLiteral("3 / 12")));
+    CHECK(text.contains(QStringLiteral("Playing")));
+    CHECK(text.contains(QStringLiteral("44.1kHz")));
+    CHECK(text.contains(QStringLiteral("24bit")));
+    CHECK(text.contains(QStringLiteral("128kbps")));
+}
+
+TEST_CASE("StatusBar: потоку — ни позиции, ни разрядности")
+{
+    StatusBar bar;
+    bar.setStream(true);
+    bar.setFormat(QStringLiteral("MP3"));
+    bar.updateStatus(playing(2, 12));
+
+    const QString text = infoText(bar);
+    CHECK(text.contains(QStringLiteral("Streaming")));
+    CHECK(text.contains(QStringLiteral("MP3")));
+    CHECK(text.contains(QStringLiteral("44.1kHz")));
+    CHECK_FALSE(text.contains(QStringLiteral("24bit")));
+    CHECK_FALSE(text.contains(QLatin1Char('/')));
+}
+
+TEST_CASE("StatusBar: счётчик возвращается после потока")
+{
+    StatusBar bar;
+    const Connection::Status s = playing(2, 12);
+
+    bar.setStream(true);
+    bar.setFormat(QStringLiteral("MP3"));
+    bar.updateStatus(s);
+    CHECK_FALSE(infoText(bar).contains(QStringLiteral("3 / 12")));
+
+    bar.setStream(false);
+    bar.setFormat(QStringLiteral("FLAC"));
+    bar.updateStatus(s);
+    CHECK(infoText(bar).contains(QStringLiteral("3 / 12")));
+}
+
+TEST_CASE("StatusBar: счётчика нет при остановке и пустой очереди")
+{
+    StatusBar bar;
+    bar.setStream(false);
+
+    Connection::Status stopped = playing(-1, 12);
+    stopped.state = MPD_STATE_STOP;
+    bar.updateStatus(stopped);
+    CHECK(infoText(bar).contains(QStringLiteral("Stopped")));
+    CHECK_FALSE(infoText(bar).contains(QLatin1Char('/')));
+
+    bar.updateStatus(playing(0, 0));
+    CHECK_FALSE(infoText(bar).contains(QLatin1Char('/')));
+}
+
+TEST_CASE("StatusBar: временное сообщение не перебивается статусом")
+{
+    StatusBar bar;
+    bar.showMessage(QStringLiteral("hello"), 5000);
+    bar.updateStatus(playing(2, 12));
+    CHECK(infoText(bar) == QStringLiteral("hello"));
+}
+
+int main(int argc, char *argv[])
+{
+    // Context создаётся раньше приложения: QApplication обязан умереть по
+    // выходу из области — раньше контекста и раньше глобальных статиков.
+    // Статический QApplication на namespace-scope даёт SIGSEGV на выходе
+    // (замерено на этом сьюте; см. KB practices::testing).
+    doctest::Context ctx(argc, argv);
+    QApplication app(argc, argv);
+    return ctx.run();
+}

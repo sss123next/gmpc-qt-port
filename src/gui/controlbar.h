@@ -40,6 +40,14 @@ public:
     /// Refresh all widgets from a fresh MPD status snapshot.
     void updateStatus(const Connection::Status &s);
 
+    /// @brief Отметить источник: поток или файл из очереди.
+    ///
+    /// Потоку нечего перематывать: MPD не знает его длительности, а слайдер без
+    /// полной длины остался бы на прогрессе предыдущего файла.  Флагу нужен именно
+    /// внешний источник — в `Status` нет URI играющего, — и вызывается он до
+    /// updateStatus(), который по нему и раскладывает шкалу с временем.
+    void setStream(bool streaming);
+
 private:
     MpdCommands *cmds_;
     QPushButton *playBtn_, *stopBtn_, *prevBtn_, *nextBtn_;
@@ -49,5 +57,6 @@ private:
     QLabel *timeLabel_;
     QIcon playIcon_, pauseIcon_; ///< Pre-created to avoid standardIcon() per tick.
     bool countdown_ = false;     ///< Show remaining time instead of elapsed.
+    bool stream_ = false;        ///< Current source is a network stream.
 };
 

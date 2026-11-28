@@ -841,7 +841,8 @@ void MainWindow::onDisconnected()
 
 void MainWindow::onStatusChanged(const Connection::Status &s)
 {
-    controlBar_->updateStatus(s);
+    // ControlBar намеренно не трогается здесь: ей нужен источник (поток или
+    // файл), а он известен только после разбора играющего трэка ниже.
     statusBar_->updateStatus(s);
 
     // Volume used to be applied only when the song changed, so a change from
@@ -870,7 +871,7 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     // интерфейс оставался на «ничего не играет» до первой смены заголовка.
     const bool playing = s.state != MPD_STATE_STOP
                       && s.state != MPD_STATE_UNKNOWN;
-    const bool isStream = song && StreamMeta::isStreamUri(song->uri);
+    bool isStream = song && StreamMeta::isStreamUri(song->uri);
     if (playing && s.songId >= 0 && (isStream || !song)) {
         if (auto live = cmds_->currentSong()) {
             lastSong_ = *live;
@@ -878,6 +879,10 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
             // посчитается для songId == -1 и смена тега останется невидимой.
             lastSong_.id = s.songId;
             song = &lastSong_;
+            // Копия из очереди отсутствовала — возможно, это станция, о которой
+            // ещё не знали. Источник определяем по живой записи, иначе радио
+            // прошло бы тик как файл: шкала и строка состояния его не скроют.
+            isStream = StreamMeta::isStreamUri(lastSong_.uri);
         } else if (isStream) {
             // Теги из очереди, но нормализуем всё равно свою копию.
             lastSong_ = *song;
@@ -892,6 +897,12 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     // видеть одно и то же представление тега.
     if (song == &lastSong_ && StreamMeta::isStreamUri(lastSong_.uri))
         StreamMeta::splitStreamTitle(lastSong_);
+
+    // Панель управления узнаёт состояние последней: updateStatus() читает флаг
+    // источника и по нему прячет шкалу перемотки, а узнать источник можно
+    // только разобрав играющий трэк — то есть после ветки с `currentsong`.
+    controlBar_->setStream(isStream);
+    controlBar_->updateStatus(s);
 
     trayIcon_->updateStatus(s, song);
 

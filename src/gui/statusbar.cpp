@@ -3,6 +3,15 @@
 #include <QHBoxLayout>
 #include <QStringList>
 
+// Позиция в очереди отсчитывается с нуля, наружу — как привычное «3 / 12».
+static QString fmtQueuePos(int pos, int len)
+{
+    // pos == -1 при остановленном проигрывании; пустая очередь тоже молчит.
+    if (pos < 0 || len <= 0)
+        return {};
+    return QStringLiteral("%1 / %2").arg(pos + 1).arg(len);
+}
+
 StatusBar::StatusBar(QWidget *parent)
     : QWidget(parent)
     , msgTimer_(new QTimer(this))
@@ -84,7 +93,12 @@ void StatusBar::updateStatus(const Connection::Status &s)
     else
         stateText = tr("Stopped");
 
-    infoLabel_->setText(stateText);
+    // Позиция в очереди — только для файлов: станция стоит на своей позиции,
+    // пока играет, и очередь вокруг неё не расходуется, — считать нечего.
+    const QString qp = stream_ ? QString() : fmtQueuePos(s.songPos, s.queueLength);
+    infoLabel_->setText(qp.isEmpty()
+        ? stateText
+        : QStringLiteral("%1  %2").arg(qp, stateText));
 }
 
 void StatusBar::setFormat(const QString &fmt)

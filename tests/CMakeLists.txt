@@ -574,3 +574,23 @@ target_link_libraries(test-radio-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6:
     doctest::doctest)
 target_include_directories(test-radio-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-radio-cache-validator COMMAND test-radio-cache-validator)
+
+# ── StatusBar / ControlBar: различие файла и потока в интерфейсе ─────────────
+# Оба теста про виджеты, но без сети и MPD: состояние подаётся готовым Status.
+
+add_executable(test-status-bar test-status-bar.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/statusbar.cpp)
+target_link_libraries(test-status-bar PRIVATE Qt6::Widgets
+    doctest::doctest PkgConfig::LIBMPDCLIENT)
+target_include_directories(test-status-bar PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-status-bar COMMAND test-status-bar)
+
+add_executable(test-control-bar test-control-bar.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/controlbar.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/progress-slider.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/song-info.cpp
+    ${CMAKE_SOURCE_DIR}/src/widgets/volume-widget.cpp)
+target_link_libraries(test-control-bar PRIVATE testcore Qt6::Widgets
+    doctest::doctest)
+target_include_directories(test-control-bar PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-control-bar COMMAND test-control-bar)
