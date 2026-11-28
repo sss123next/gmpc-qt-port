@@ -52,6 +52,8 @@ set(CORE_SOURCES
     src/core/queue-diff.h
     src/core/queue-sync.cpp
     src/core/queue-sync.h
+    src/core/stream-meta.cpp
+    src/core/stream-meta.h
 )
 
 set(GUI_SOURCES

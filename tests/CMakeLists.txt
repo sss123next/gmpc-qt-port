@@ -36,6 +36,7 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/core/track-key.cpp
     ${CMAKE_SOURCE_DIR}/src/core/queue-diff.cpp
     ${CMAKE_SOURCE_DIR}/src/core/queue-sync.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/browsers/music-database-model.cpp
     ${CMAKE_SOURCE_DIR}/src/browsers/file-system-model.cpp
     # Общий слой намерений нужен и браузерным тестам, и меню очереди: он линкуется с
@@ -187,6 +188,7 @@ add_test(NAME test-cache-sqlite COMMAND test-cache-sqlite)
 
 add_executable(test-cover-widget test-cover-widget.cpp
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/cover-widget.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/cover-provider.cpp
@@ -275,6 +277,14 @@ add_executable(test-mpd-env test-mpd-env.cpp
 target_link_libraries(test-mpd-env PRIVATE Qt6::Core doctest::doctest)
 target_include_directories(test-mpd-env PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-mpd-env COMMAND test-mpd-env)
+
+# ── Данные живых потоков: ICY StreamTitle и имя кодека ───────────────────────
+
+add_executable(test-stream-meta test-stream-meta.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp)
+target_link_libraries(test-stream-meta PRIVATE Qt6::Core doctest::doctest)
+target_include_directories(test-stream-meta PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-meta COMMAND test-stream-meta)
 
 # ── Browser lifecycle (enable on connect / activate on show) ────────────────
 
@@ -471,6 +481,7 @@ add_test(NAME test-ipc COMMAND test-ipc)
 
 add_executable(test-cover-load-leak test-cover-load-leak.cpp
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/cover-widget.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/metadata-manager.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/cover-provider.cpp
@@ -496,6 +507,7 @@ add_test(NAME test-cover-load-leak COMMAND test-cover-load-leak)
 
 add_executable(test-metadata-leak test-metadata-leak.cpp
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/stream-meta.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/metadata-manager.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/cover-provider.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/tag-reader.cpp

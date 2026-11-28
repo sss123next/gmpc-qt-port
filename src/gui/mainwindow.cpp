@@ -14,6 +14,7 @@
 #include "core/config.h"
 #include "core/mpd-env.h"
 #include "core/track-key.h"
+#include "core/stream-meta.h"
 
 #include "metadata/metadata-manager.h"
 #include "widgets/cover-widget.h"
@@ -74,6 +75,24 @@
 #endif
 
 namespace {
+
+/** @brief Метка формата для строки состояния.
+ *
+ *  У локального файла это расширение.  У потока — нет: `QFileInfo` от
+ *  `…/stream.mp3?listening_id=x` даёт `MP3?LISTENING_ID=X`, а от
+ *  `…/radio/;` — пустоту.  Для радио берём опознанный кодек из того, что
+ *  станция сообщила сама; не опознан — пустая строка, остальное допишет
+ *  строка состояния битрейтом и частотой.
+ */
+QString formatLabelForSong(const SongEntry &song)
+{
+    if (!StreamMeta::isStreamUri(song.uri))
+        return QFileInfo(song.uri).suffix().toUpper();
+
+    if (QString codec = StreamMeta::codecFromUri(song.uri); !codec.isEmpty())
+        return codec;
+    return StreamMeta::codecFromStationName(song.name);
+}
 
 /** @brief Имена сохранённых списков на сервере.
  *
@@ -845,20 +864,34 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
              && lastSong_.id >= 0)
         song = &lastSong_;   // use cached when model is empty
 
-    // For streams (ICY/SHOUTcast), MPD updates tags in-place without changing
-    // the queue entry.  Fetch live data via currentsong so TrackKey::revision
-    // reflects actual ICY metadata changes.
-    const bool isStream = song
-        && (song->uri.startsWith(QLatin1String("http://"))
-         || song->uri.startsWith(QLatin1String("https://"))
-         || song->uri.startsWith(QLatin1String("rtmp://")));
-    if (isStream) {
-        auto live = cmds_->currentSong();
-        if (live) {
-            lastSong_ = *live;   // overwrite cached copy with live tags
+    // Живой `currentsong` нужен потоку дважды: MPD обновляет ICY-теги на месте,
+    // не трогая запись очереди, — revision сдвинется только если перечитать теги;
+    // и сразу после `add` копии в очереди ещё нет (Low Memory Mode), из-за чего
+    // интерфейс оставался на «ничего не играет» до первой смены заголовка.
+    const bool playing = s.state != MPD_STATE_STOP
+                      && s.state != MPD_STATE_UNKNOWN;
+    const bool isStream = song && StreamMeta::isStreamUri(song->uri);
+    if (playing && s.songId >= 0 && (isStream || !song)) {
+        if (auto live = cmds_->currentSong()) {
+            lastSong_ = *live;
+            // `currentsong` не отдаёт Id — берём из status, иначе TrackKey
+            // посчитается для songId == -1 и смена тега останется невидимой.
+            lastSong_.id = s.songId;
+            song = &lastSong_;
+        } else if (isStream) {
+            // Теги из очереди, но нормализуем всё равно свою копию.
+            lastSong_ = *song;
             song = &lastSong_;
         }
     }
+
+    // ICY складывает весь StreamTitle в один `Title`, поэтому Artist пуст и
+    // ни кэш, ни провайдеры не могут ничего найти.  Правим только свою копию:
+    // очередь обязана показывать ровно то, что прислал сервер.  Ревизия
+    // считается уже после деления — сверяющие её (MPRIS, Now Playing) обязаны
+    // видеть одно и то же представление тега.
+    if (song == &lastSong_ && StreamMeta::isStreamUri(lastSong_.uri))
+        StreamMeta::splitStreamTitle(lastSong_);
 
     trayIcon_->updateStatus(s, song);
 
@@ -910,10 +943,12 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
         coverWidget_->clear();
     }
 
-    // Update status bar audio-format label from URI extension.
-    statusBar_->setFormat(song
-        ? QFileInfo(song->uri).suffix().toUpper()
-        : QString());
+    // Формат: у файла — расширение, у потока — опознанный кодек.  Порядок
+    // важен: updateStatus уже отработал на этом тике и мог показать «Playing»
+    // до того, как мы узнали, что источник — станция.
+    statusBar_->setStream(isStream);
+    statusBar_->setFormat(song ? formatLabelForSong(*song) : QString());
+    statusBar_->updateStatus(s);
 
     // ── Tray notification on track change ────────────────────────────
     if (trayIcon_ && trayIcon_->isVisible() && song

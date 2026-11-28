@@ -11,6 +11,7 @@
 #include "core/config.h"
 #include "core/connection.h"
 #include "core/playlist-model.h"
+#include "core/stream-meta.h"
 
 #include <QFileInfo>
 #include <QGridLayout>
@@ -196,9 +197,7 @@ void NowPlaying::setSong(const SongEntry *song)
     // then to filename.  MPD_TAG_NAME (song->name) is the stream name
     // (e.g. "Radio Paradise"), while song->title is the current track title
     // from ICY (e.g. "Smells Like Teen Spirit").
-    const bool isStream = song->uri.startsWith(QLatin1String("http://"))
-                       || song->uri.startsWith(QLatin1String("https://"))
-                       || song->uri.startsWith(QLatin1String("rtmp://"));
+    const bool isStream = StreamMeta::isStreamUri(song->uri);
 
     if (!song->title.isEmpty()) {
         titleLabel_->setText(song->title);
@@ -218,7 +217,11 @@ void NowPlaying::setSong(const SongEntry *song)
         artistLabel_->clear();
     }
 
-    albumLabel_->setText(song->album);
+    // У радио альбома нет, а название станции — единственное, что объясняет,
+    // откуда звук.  В curAlbum_ оно не попадает: каскад обложек ищется именно
+    // по альбому, «Radio Paradise (128k aac)» в его роли был бы мусором.
+    albumLabel_->setText(!song->album.isEmpty() ? song->album
+                     : (isStream ? song->name : QString()));
 
     curArtist_ = song->artist;
     curTitle_  = song->title.isEmpty() ? song->name : song->title;
@@ -260,12 +263,11 @@ void NowPlaying::setSong(const SongEntry *song)
 
 void NowPlaying::onActivate()
 {
-    if (curArtist_.isEmpty() && curAlbum_.isEmpty()) {
-        if (titleLabel_->text().isEmpty())
-            return;
-        showNothing();
-        return;
-    }
+    // Идентичность стрима — название станции плюс ICY-заголовок: artist и
+    // album у радио отсутствуют вовсе, поэтому на них опираться нельзя — иначе
+    // активация вкладки рисовала бы «ничего не играет» при играющей станции.
+    if (curUri_.isEmpty() && curTitle_.isEmpty() && titleLabel_->text().isEmpty())
+        return;   // ни одного трэка ещё не приходило
 
     // Если обновление контента было отложено (страница была скрыта, когда
     // пришёл setSong), — синхронизируем всё принудительно.
@@ -312,6 +314,10 @@ void NowPlaying::onActivate()
                 // currentsong не отдаёт Id (он принадлежит подсистеме playlist),
                 // а songId здесь и так известен — иначе TrackKey обнулился бы.
                 live.id = curId;
+                // Ревизия сравнивается с той, что MainWindow считает по
+                // разделённому ICY-заголовку: делим до хеша, иначе ключи
+                // никогда не совпадут и заголовок перезагрушался бы впустую.
+                StreamMeta::splitStreamTitle(live);
                 if (computeTrackRevision(live) != lastTrackKey_.revision)
                     setSong(&live);   // страница видима — пройдёт полную загрузку
             }
@@ -510,32 +516,20 @@ void NowPlaying::refreshMetadata()
         }
     }
 
-    // ── Format detection ────────────────────────────────────────────
-    // Try extension first; fall back to audio-format heuristics for
-    // streams that lack a file extension.
+    // ── Формат ─────────────────────────────────────────────────────────
+    // Имени кодека MPD не сообщает вовсе: в `status` лежат лишь битрейт и
+    // формат декодированного вывода.  Поэтому подписываем только то, что
+    // названо кем-то явно, — расширение файла либо кодек в URL/имени станции.
+    // Прежняя эвристика по частоте рисовала «MP3» поверх AAC-потока (44100
+    // делится на 11025) и «PCM» там, где ничего не знала; неизвестный формат
+    // теперь просто пуст — частота и разрядность живут своими полями.
     QString formatLabel;
-    const QString ext = curUri_.isEmpty() ? QString()
-        : QFileInfo(curUri_).suffix().toUpper();
-    if (!ext.isEmpty()) {
-        formatLabel = ext;
-    } else if (sampleRate > 0) {
-        // Infer a human-readable codec name from the audio format.
-        // MPD does not expose the codec name directly, so we use
-        // common heuristics based on sample rate and bit depth.
-        if (bits == 32 || bits == 24 || bits == 64)
-            formatLabel = QStringLiteral("PCM");
-        else if (sampleRate % 11025 == 0 || sampleRate % 8000 == 0)
-            formatLabel = QStringLiteral("MP3");     // common MP3 rates
-        else if (sampleRate >= 8000 && sampleRate <= 48000)
-            formatLabel = QStringLiteral("AAC");     // typical AAC rates
-        else
-            formatLabel = QStringLiteral("PCM");
-        // Append sample rate & bit depth for precision
-        formatLabel += QStringLiteral(" (%1 kHz, %2 bit)")
-            .arg(sampleRate / 1000.0, 0, 'f', 1)
-            .arg(bits);
-    } else {
-        formatLabel.clear();
+    if (StreamMeta::isStreamUri(curUri_)) {
+        formatLabel = StreamMeta::codecFromUri(curUri_);
+        if (formatLabel.isEmpty())
+            formatLabel = StreamMeta::codecFromStationName(name);
+    } else if (!curUri_.isEmpty()) {
+        formatLabel = QFileInfo(curUri_).suffix().toUpper();
     }
 
     const QString durStr = dur > 0

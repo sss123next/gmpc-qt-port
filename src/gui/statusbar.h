@@ -29,6 +29,9 @@ public:
     void showMessage(const QString &msg, int timeoutMs = 5000);
     /// Set the audio format label (e.g. "FLAC", "OPUS", "MP3").
     void setFormat(const QString &fmt);
+    /// Отметить, что играет поток, а не файл: заголовок берётся из ICY и
+    /// меняется на ходу, поэтому в строке состояния он не нужен.
+    void setStream(bool streaming);
 
 private:
     QLabel *connLabel_;   ///< Connection-state indicator.
@@ -36,5 +39,6 @@ private:
     QTimer *msgTimer_;    ///< Timer to clear message and restore status.
     bool showingMessage_ = false;
     QString format_;      ///< Current audio codec / container name.
+    bool stream_ = false; ///< Current source is a network stream.
 };
 

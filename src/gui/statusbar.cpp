@@ -3,16 +3,6 @@
 #include <QHBoxLayout>
 #include <QStringList>
 
-// Внешняя видимость для числа: знакомая каждому значение 2¹⁶-1.
-// MPD queue — uint32; если понадобится, переключим на %1.
-static QString fmtQueuePos(int pos, int len)
-{
-    // pos == -1 при остановленном — не показываем ничего.
-    if (pos < 0 || len <= 0)
-        return {};
-    return QStringLiteral("%1 / %2").arg(pos + 1).arg(len);
-}
-
 StatusBar::StatusBar(QWidget *parent)
     : QWidget(parent)
     , msgTimer_(new QTimer(this))
@@ -43,8 +33,6 @@ void StatusBar::updateStatus(const Connection::Status &s)
     // Не перебивать временное сообщение статусом проигрывания.
     if (showingMessage_)
         return;
-
-    const QString qp = fmtQueuePos(s.songPos, s.queueLength);
 
     QString stateText;
     if (s.state == MPD_STATE_PLAY) {
@@ -80,24 +68,27 @@ void StatusBar::updateStatus(const Connection::Status &s)
         if (!br.isEmpty())       parts << br;
         const QString fmt = parts.join(QLatin1Char(' '));
 
-        if (fmt.isEmpty())
-            stateText = tr("Playing");
-        else
-            stateText = tr("Playing — %1").arg(fmt);
+        // Потоку нужна собственная формулировка: трэка нет, станция играет
+        // бесконечно, а заголовок ICY и так показан сверху и в мини-плеере.
+        const QString source = stream_ ? tr("Streaming") : tr("Playing");
+        stateText = fmt.isEmpty() ? source
+                                  : tr("%1 — %2").arg(source, fmt);
     } else if (s.state == MPD_STATE_PAUSE)
         stateText = tr("Paused");
     else
         stateText = tr("Stopped");
 
-    if (qp.isEmpty())
-        infoLabel_->setText(stateText);
-    else
-        infoLabel_->setText(QStringLiteral("%1  %2").arg(qp, stateText));
+    infoLabel_->setText(stateText);
 }
 
 void StatusBar::setFormat(const QString &fmt)
 {
     format_ = fmt;
+}
+
+void StatusBar::setStream(bool streaming)
+{
+    stream_ = streaming;
 }
 
 void StatusBar::showConnected()

@@ -8,6 +8,7 @@
 
 #include "core/mpd-commands.h"
 #include "core/track-key.h"
+#include "core/stream-meta.h"
 
 #include <QDBusConnection>
 #include <QDBusError>
@@ -96,19 +97,24 @@ void MprisPlayerAdaptor::refreshSongTags(int songId)
     if (!found)
         return;
 
+    // Внешние проигрыватели должны видеть тот же artist/title, что и окно:
+    // ICY приходит одним тегом, и без деления Artist у радио пустой.
+    SongEntry song = *found;
+    StreamMeta::splitStreamTitle(song);
+
     // Вычисляем TrackKey: songId + revision (хеш мутабельных тегов стрима)
     TrackKey key;
     key.songId = songId;
-    key.uri    = found->uri;
-    key.revision = computeTrackRevision(*found);
+    key.uri    = song.uri;
+    key.revision = computeTrackRevision(song);
 
     if (key == cachedTrackKey_)
         return;
 
     cachedTrackKey_ = key;
-    songTitle_ = found->title;
-    songArtist_ = found->artist;
-    songAlbum_ = found->album;
+    songTitle_ = song.title;
+    songArtist_ = song.artist;
+    songAlbum_ = song.album;
 }
 
 double MprisPlayerAdaptor::volume() const

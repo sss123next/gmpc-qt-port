@@ -5,6 +5,7 @@
 #include "providers/lyrics-ovh.h"
 #include "tag-reader.h"
 #include "core/config.h"
+#include "core/stream-meta.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -301,10 +302,7 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
     // the network — many files carry USLT or LYRICS tag.
     // Skip for remote streams (no local file to read tags from).
     if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !uri.startsWith(QLatin1String("http://"))
-        && !uri.startsWith(QLatin1String("https://"))
-        && !uri.startsWith(QLatin1String("rtmp://"))
-        && !uri.startsWith(QLatin1String("rtsp://"))) {
+        && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         const QString embedded = readEmbeddedLyrics(absPath);
         if (!embedded.isEmpty()) {
@@ -365,10 +363,7 @@ void MetadataManager::refreshLyrics(const QString &artist, const QString &title,
     // no file on disk whose tags could be read.
     bool triedEmbedded = false;
     if (!uri.isEmpty() && !musicDir_.isEmpty()
-        && !uri.startsWith(QLatin1String("http://"))
-        && !uri.startsWith(QLatin1String("https://"))
-        && !uri.startsWith(QLatin1String("rtmp://"))
-        && !uri.startsWith(QLatin1String("rtsp://"))) {
+        && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         const QString embedded = readEmbeddedLyrics(absPath);
         if (!embedded.isEmpty()) {

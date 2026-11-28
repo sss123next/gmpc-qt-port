@@ -9,6 +9,7 @@
 #include "widgets/cover-viewer.h"
 #include "metadata/metadata-manager.h"
 #include "core/playlist-model.h"
+#include "core/stream-meta.h"
 #include "core/config.h"
 
 #include <QApplication>
@@ -160,9 +161,17 @@ void MiniPlayer::updateContent(const SongEntry *song)
         return;
     }
 
-    titleLabel_->setText(song->title.isEmpty() ? song->uri : song->title);
+    // Станция без ICY-заголовка лучше подписать именем, чем голым URL.
+    // Название станции идёт в строку альбома: у радио альбома нет, а curAlbum_
+    // отсюда не используется, так что на поиск обложки это не влияет.
+    const bool isStream = StreamMeta::isStreamUri(song->uri);
+    QString title = song->title;
+    if (title.isEmpty() && isStream)
+        title = song->name;
+    titleLabel_->setText(title.isEmpty() ? song->uri : title);
     artistLabel_->setText(song->artist);
-    albumLabel_->setText(song->album);
+    albumLabel_->setText(!song->album.isEmpty() ? song->album
+                     : (isStream ? song->name : QString()));
 
     // Delegate cover fetching to CoverWidget (proven pipeline).
     // Only fetch when covers are enabled in the mini-player settings.
