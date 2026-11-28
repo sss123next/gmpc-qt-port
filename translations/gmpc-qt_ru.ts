@@ -4,29 +4,63 @@
 <context>
     <name>AddUrlDialog</name>
     <message>
-        <location filename="../src/gui/add-url-dialog.cpp" line="17"/>
+        <location filename="../src/gui/add-url-dialog.cpp" line="18"/>
         <source>Add URL</source>
         <translation>Добавить URL</translation>
     </message>
     <message>
-        <location filename="../src/gui/add-url-dialog.cpp" line="20"/>
+        <location filename="../src/gui/add-url-dialog.cpp" line="23"/>
         <source>Enter URL:</source>
         <translation>Введите URL:</translation>
     </message>
     <message>
-        <location filename="../src/gui/add-url-dialog.cpp" line="25"/>
+        <location filename="../src/gui/add-url-dialog.cpp" line="26"/>
         <source>http://… or a playlist name</source>
         <translation>http://… или имя плейлиста</translation>
     </message>
     <message>
-        <location filename="../src/gui/add-url-dialog.cpp" line="31"/>
+        <location filename="../src/gui/add-url-dialog.cpp" line="37"/>
+        <source>Show supported schemes</source>
+        <translation>Показать поддерживаемые схемы</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/add-url-dialog.cpp" line="68"/>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../src/gui/add-url-dialog.cpp" line="32"/>
+        <location filename="../src/gui/add-url-dialog.cpp" line="69"/>
         <source>Add</source>
         <translation>Добавить</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/add-url-dialog.cpp" line="111"/>
+        <source>Added</source>
+        <translation>Добавлено</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/add-url-dialog.cpp" line="114"/>
+        <source>Failed</source>
+        <translation>Не удалось добавить</translation>
+    </message>
+</context>
+<context>
+    <name>AppleMusicProvider</name>
+    <message>
+        <location filename="../src/providers/apple-music.cpp" line="70"/>
+        <location filename="../src/providers/apple-music.cpp" line="81"/>
+        <source>Apple Music: network error</source>
+        <translation>Apple Music: ошибка сети</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/apple-music.cpp" line="84"/>
+        <source>Apple Music: invalid JSON</source>
+        <translation>Apple Music: некорректный JSON</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/apple-music.cpp" line="149"/>
+        <source>Apple Music: image download failed</source>
+        <translation>Apple Music: не удалось скачать изображение</translation>
     </message>
 </context>
 <context>
@@ -96,32 +130,32 @@
 <context>
     <name>ControlBar</name>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="50"/>
+        <location filename="../src/gui/controlbar.cpp" line="64"/>
         <source>C</source>
         <translation>О</translation>
     </message>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="51"/>
+        <location filename="../src/gui/controlbar.cpp" line="65"/>
         <source>Toggle countdown mode</source>
         <translation>Режим обратного отсчёта</translation>
     </message>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="67"/>
+        <location filename="../src/gui/controlbar.cpp" line="81"/>
         <source>Toggle repeat</source>
         <translation>Повтор</translation>
     </message>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="73"/>
+        <location filename="../src/gui/controlbar.cpp" line="87"/>
         <source>Toggle random / shuffle</source>
         <translation>Случайный порядок</translation>
     </message>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="79"/>
+        <location filename="../src/gui/controlbar.cpp" line="93"/>
         <source>Toggle single track</source>
         <translation>Одиночный трек</translation>
     </message>
     <message>
-        <location filename="../src/gui/controlbar.cpp" line="85"/>
+        <location filename="../src/gui/controlbar.cpp" line="99"/>
         <source>Toggle consume</source>
         <translation>Удалять после воспр.</translation>
     </message>
@@ -129,52 +163,52 @@
 <context>
     <name>CoverProvider</name>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="220"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="240"/>
         <source>MusicBrainz: network error</source>
         <translation>MusicBrainz: сетевая ошибка</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="223"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="243"/>
         <source>MusicBrainz: invalid JSON</source>
         <translation>MusicBrainz: неверный JSON</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="295"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="343"/>
         <source>Last.FM: network error</source>
         <translation>Last.FM: сетевая ошибка</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="298"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="346"/>
         <source>Last.FM: invalid JSON</source>
         <translation>Last.FM: неверный JSON</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="314"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="362"/>
         <source>Last.FM: no cover image found</source>
         <translation>Last.FM: обложка не найдена</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="360"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="408"/>
         <source>Deezer: network error</source>
         <translation>Deezer: сетевая ошибка</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="363"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="411"/>
         <source>Deezer: invalid JSON</source>
         <translation>Deezer: неверный JSON</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="366"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="414"/>
         <source>Deezer: no results</source>
         <translation>Deezer: нет результатов</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="385"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="433"/>
         <source>Deezer: no cover URL</source>
         <translation>Deezer: нет URL обложки</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="396"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="444"/>
         <source>Deezer: download failed</source>
         <translation>Deezer: ошибка загрузки</translation>
     </message>
@@ -182,8 +216,8 @@
 <context>
     <name>CoverWidget</name>
     <message>
-        <location filename="../src/widgets/cover-widget.cpp" line="82"/>
-        <location filename="../src/widgets/cover-widget.cpp" line="107"/>
+        <location filename="../src/widgets/cover-widget.cpp" line="84"/>
+        <location filename="../src/widgets/cover-widget.cpp" line="109"/>
         <source>No cover</source>
         <translation>Нет обложки</translation>
     </message>
@@ -293,7 +327,7 @@
     <message>
         <location filename="../src/browsers/database-browser.cpp" line="280"/>
         <source>Album artist</source>
-        <translation type="unfinished">Исполнитель альбома</translation>
+        <translation>Исполнитель альбома</translation>
     </message>
     <message>
         <location filename="../src/browsers/database-browser.cpp" line="281"/>
@@ -318,19 +352,19 @@
     <message numerus="yes">
         <location filename="../src/browsers/database-browser.cpp" line="429"/>
         <source>%n track(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n трек</numerusform>
+            <numerusform>%n трека</numerusform>
+            <numerusform>%n треков</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../src/browsers/database-browser.cpp" line="430"/>
         <source>%n track(s) · %1</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n трек · %1</numerusform>
+            <numerusform>%n трека · %1</numerusform>
+            <numerusform>%n треков · %1</numerusform>
         </translation>
     </message>
     <message>
@@ -354,43 +388,43 @@
     <message>
         <location filename="../src/browsers/database-track-model.cpp" line="108"/>
         <source>Title</source>
-        <translation type="unfinished">Название</translation>
+        <translation>Название</translation>
     </message>
     <message>
         <location filename="../src/browsers/database-track-model.cpp" line="109"/>
         <source>Time</source>
-        <translation type="unfinished">Время</translation>
+        <translation>Время</translation>
     </message>
     <message>
         <location filename="../src/browsers/database-track-model.cpp" line="110"/>
         <source>Artist</source>
-        <translation type="unfinished">Исполнитель</translation>
+        <translation>Исполнитель</translation>
     </message>
     <message>
         <location filename="../src/browsers/database-track-model.cpp" line="111"/>
         <source>Album</source>
-        <translation type="unfinished">Альбом</translation>
+        <translation>Альбом</translation>
     </message>
     <message>
         <location filename="../src/browsers/database-track-model.cpp" line="112"/>
         <source>Disc</source>
-        <translation type="unfinished">Диск</translation>
+        <translation>Диск</translation>
     </message>
 </context>
 <context>
     <name>DeezerProvider</name>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="523"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="573"/>
         <source>Deezer: network error</source>
         <translation>Deezer: сетевая ошибка</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="526"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="576"/>
         <source>Deezer: invalid JSON</source>
         <translation>Deezer: неверный JSON</translation>
     </message>
     <message>
-        <location filename="../src/metadata/cover-provider.cpp" line="542"/>
+        <location filename="../src/metadata/cover-provider.cpp" line="592"/>
         <source>Deezer: image download failed</source>
         <translation>Deezer: ошибка загрузки изображения</translation>
     </message>
@@ -398,17 +432,17 @@
 <context>
     <name>DiscogsProvider</name>
     <message>
-        <location filename="../src/providers/discogs.cpp" line="65"/>
+        <location filename="../src/providers/discogs.cpp" line="66"/>
         <source>Discogs: network error</source>
         <translation>Discogs: сетевая ошибка</translation>
     </message>
     <message>
-        <location filename="../src/providers/discogs.cpp" line="71"/>
+        <location filename="../src/providers/discogs.cpp" line="72"/>
         <source>Discogs: invalid JSON</source>
         <translation>Discogs: неверный JSON</translation>
     </message>
     <message>
-        <location filename="../src/providers/discogs.cpp" line="102"/>
+        <location filename="../src/providers/discogs.cpp" line="103"/>
         <source>Discogs: image download failed</source>
         <translation>Discogs: ошибка загрузки изображения</translation>
     </message>
@@ -498,25 +532,61 @@
 <context>
     <name>LrcLibProvider</name>
     <message>
-        <location filename="../src/providers/lyrdb.cpp" line="43"/>
+        <location filename="../src/providers/lyrdb.cpp" line="44"/>
         <source>Network error fetching lyrics from LRCLIB</source>
         <translation>Сетевая ошибка при получении текста из LRCLIB</translation>
     </message>
     <message>
-        <location filename="../src/providers/lyrdb.cpp" line="49"/>
+        <location filename="../src/providers/lyrdb.cpp" line="50"/>
         <source>LRCLIB: invalid JSON</source>
         <translation>LRCLIB: неверный JSON</translation>
     </message>
 </context>
 <context>
+    <name>LrcRedProvider</name>
+    <message>
+        <location filename="../src/providers/lrc-red.cpp" line="56"/>
+        <source>lrc.red: network error</source>
+        <translation>lrc.red: ошибка сети</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/lrc-red.cpp" line="59"/>
+        <source>lrc.red: invalid JSON</source>
+        <translation>lrc.red: некорректный JSON</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/lrc-red.cpp" line="117"/>
+        <source>lrc.red: network error (track)</source>
+        <translation>lrc.red: ошибка сети (трек)</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/lrc-red.cpp" line="120"/>
+        <source>lrc.red: invalid track JSON</source>
+        <translation>lrc.red: некорректный JSON трека</translation>
+    </message>
+</context>
+<context>
+    <name>LrcmuxProvider</name>
+    <message>
+        <location filename="../src/providers/lrcmux.cpp" line="58"/>
+        <source>Lrcmux: network error</source>
+        <translation>Lrcmux: ошибка сети</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/lrcmux.cpp" line="61"/>
+        <source>Lrcmux: invalid JSON</source>
+        <translation>Lrcmux: некорректный JSON</translation>
+    </message>
+</context>
+<context>
     <name>LyricsOvhProvider</name>
     <message>
-        <location filename="../src/providers/lyrics-ovh.cpp" line="39"/>
+        <location filename="../src/providers/lyrics-ovh.cpp" line="40"/>
         <source>Network error fetching lyrics from lyrics.ovh</source>
         <translation>Сетевая ошибка при получении текста с lyrics.ovh</translation>
     </message>
     <message>
-        <location filename="../src/providers/lyrics-ovh.cpp" line="45"/>
+        <location filename="../src/providers/lyrics-ovh.cpp" line="46"/>
         <source>lyrics.ovh: invalid JSON</source>
         <translation>lyrics.ovh: неверный JSON</translation>
     </message>
@@ -524,165 +594,185 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="248"/>
-        <location filename="../src/gui/mainwindow.cpp" line="987"/>
+        <location filename="../src/gui/mainwindow.cpp" line="273"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1108"/>
         <source>gmpc-qt</source>
         <translation>gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="371"/>
+        <location filename="../src/gui/mainwindow.cpp" line="400"/>
         <source>&amp;File</source>
         <translation>&amp;Файл</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="378"/>
+        <location filename="../src/gui/mainwindow.cpp" line="407"/>
         <source>Add &amp;URL...</source>
         <translation>&amp;Добавить URL...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="380"/>
+        <location filename="../src/gui/mainwindow.cpp" line="409"/>
         <source>Save Queue as &amp;Playlist...</source>
         <translation>Сохранить очередь как &amp;плейлист...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="382"/>
+        <location filename="../src/gui/mainwindow.cpp" line="411"/>
         <source>Clear &amp;Queue</source>
         <translation>&amp;Очистить очередь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="399"/>
+        <location filename="../src/gui/mainwindow.cpp" line="428"/>
         <source>&amp;Preferences...</source>
         <translation>&amp;Настройки...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="405"/>
+        <location filename="../src/gui/mainwindow.cpp" line="434"/>
         <source>Connection</source>
         <translation>Подключение</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="445"/>
+        <location filename="../src/gui/mainwindow.cpp" line="474"/>
         <source>&amp;Quit</source>
         <translation>&amp;Выход</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="447"/>
+        <location filename="../src/gui/mainwindow.cpp" line="476"/>
         <source>&amp;View</source>
         <translation>&amp;Вид</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="448"/>
+        <location filename="../src/gui/mainwindow.cpp" line="477"/>
         <source>&amp;Mini Player</source>
         <translation>&amp;Мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="469"/>
+        <location filename="../src/gui/mainwindow.cpp" line="498"/>
         <source>&amp;Server</source>
         <translation>&amp;Сервер</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="471"/>
+        <location filename="../src/gui/mainwindow.cpp" line="500"/>
         <source>Update Database</source>
         <translation>Обновить БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="475"/>
+        <location filename="../src/gui/mainwindow.cpp" line="504"/>
         <source>Update failed — not connected?</source>
         <translation>Ошибка обновления — нет подключения?</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="477"/>
+        <location filename="../src/gui/mainwindow.cpp" line="506"/>
         <source>Database update started (job %1)</source>
         <translation>Обновление БД запущено (задача %1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="480"/>
+        <location filename="../src/gui/mainwindow.cpp" line="509"/>
         <source>Rescan Database</source>
         <translation>Пересканировать БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="484"/>
+        <location filename="../src/gui/mainwindow.cpp" line="513"/>
         <source>Rescan failed — not connected?</source>
         <translation>Ошибка пересканирования — нет подключения?</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="486"/>
+        <location filename="../src/gui/mainwindow.cpp" line="515"/>
         <source>Database rescan started (job %1)</source>
         <translation>Пересканирование БД запущено (задача %1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="491"/>
+        <location filename="../src/gui/mainwindow.cpp" line="520"/>
         <source>&amp;Connect</source>
         <translation>&amp;Подключиться</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="500"/>
+        <location filename="../src/gui/mainwindow.cpp" line="529"/>
         <source>&amp;Disconnect</source>
         <translation>&amp;Отключиться</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="528"/>
+        <location filename="../src/gui/mainwindow.cpp" line="557"/>
         <source>Server &amp;Information...</source>
         <translation>&amp;Информация о сервере...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="530"/>
+        <location filename="../src/gui/mainwindow.cpp" line="559"/>
         <source>&amp;Help</source>
         <translation>&amp;Помощь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="531"/>
+        <location filename="../src/gui/mainwindow.cpp" line="560"/>
         <source>&amp;About</source>
         <translation>&amp;О программе</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="634"/>
-        <location filename="../src/gui/mainwindow.cpp" line="881"/>
+        <location filename="../src/gui/mainwindow.cpp" line="685"/>
+        <location filename="../src/gui/mainwindow.cpp" line="996"/>
         <source>Now Playing</source>
         <translation>Сейчас играет</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="635"/>
+        <location filename="../src/gui/mainwindow.cpp" line="686"/>
         <source>Current</source>
         <translation>Очередь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="636"/>
+        <location filename="../src/gui/mainwindow.cpp" line="687"/>
         <source>Database</source>
         <translation>Библиотека</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="637"/>
+        <location filename="../src/gui/mainwindow.cpp" line="688"/>
         <source>Files</source>
         <translation>Файлы</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="638"/>
+        <location filename="../src/gui/mainwindow.cpp" line="689"/>
         <source>Search</source>
         <translation>Поиск</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="639"/>
+        <location filename="../src/gui/mainwindow.cpp" line="690"/>
         <source>Playlist Editor</source>
         <translation>Плейлисты</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="662"/>
-        <location filename="../src/gui/mainwindow.cpp" line="667"/>
+        <location filename="../src/gui/mainwindow.cpp" line="691"/>
+        <source>Streams</source>
+        <translation>Потоки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/mainwindow.cpp" line="714"/>
+        <location filename="../src/gui/mainwindow.cpp" line="719"/>
         <source>MPD: %1</source>
         <translation>MPD: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="743"/>
+        <location filename="../src/gui/mainwindow.cpp" line="795"/>
         <source>Queue: %1</source>
         <translation>Очередь: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="945"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1043"/>
+        <source>Added stream (id=%1)</source>
+        <translation>Поток добавлен (id=%1)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/mainwindow.cpp" line="1045"/>
+        <source>Playlist loaded</source>
+        <translation>Плейлист загружен</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/mainwindow.cpp" line="1047"/>
+        <source>Failed: %1</source>
+        <translation>Не удалось: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/mainwindow.cpp" line="1066"/>
         <source>About gmpc-qt</source>
         <translation>О gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="946"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1067"/>
         <source>gmpc-qt — Modern MPD client
 Port of the Gnome Music Player Client to Qt.
 
@@ -693,49 +783,67 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 Основан на оригинальном gmpc (C) Qball Cow 2003-2011</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="987"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1108"/>
         <source>Playing...</source>
         <translation>Играет...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1173"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1302"/>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1175"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1304"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1177"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1306"/>
         <source>Replace</source>
         <translation>Заменить</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1185"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1314"/>
         <source>Info</source>
         <translation>Инфо</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1207"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1336"/>
         <source>Add to Playlist</source>
         <translation>В плейлист</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1213"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1342"/>
         <source>(no playlists)</source>
         <translation>(нет плейлистов)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1227"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1356"/>
         <source>Added to playlist &quot;%1&quot;</source>
         <translation>Добавлено в плейлист «%1»</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1249"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1378"/>
         <source>Path copied to clipboard</source>
         <translation>Путь скопирован в буфер обмена</translation>
+    </message>
+</context>
+<context>
+    <name>MpdCommands</name>
+    <message>
+        <location filename="../src/core/mpd-commands.cpp" line="286"/>
+        <source>Not connected to MPD</source>
+        <translation>Нет подключения к MPD</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mpd-commands.cpp" line="319"/>
+        <source>Connection error</source>
+        <translation>Ошибка соединения</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mpd-commands.cpp" line="322"/>
+        <source>Not connected</source>
+        <translation>Не подключено</translation>
     </message>
 </context>
 <context>
@@ -776,10 +884,10 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         <location filename="../src/browsers/music-database-model.cpp" line="272"/>
         <location filename="../src/browsers/music-database-model.cpp" line="284"/>
         <source>%n track(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n трек</numerusform>
+            <numerusform>%n трека</numerusform>
+            <numerusform>%n треков</numerusform>
         </translation>
     </message>
     <message>
@@ -801,253 +909,258 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>NowPlaying</name>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="87"/>
+        <location filename="../src/browsers/now-playing.cpp" line="88"/>
         <source>Refresh cover</source>
         <translation>Обновить обложку</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="137"/>
+        <location filename="../src/browsers/now-playing.cpp" line="138"/>
         <source>Refresh lyrics</source>
         <translation>Обновить текст</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="286"/>
+        <location filename="../src/browsers/now-playing.cpp" line="355"/>
         <source>Low Memory Mode — data freed</source>
         <translation>Режим низкой памяти — данные освобождены</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="212"/>
-        <location filename="../src/browsers/now-playing.cpp" line="298"/>
+        <location filename="../src/browsers/now-playing.cpp" line="238"/>
+        <location filename="../src/browsers/now-playing.cpp" line="367"/>
         <source>No lyrics</source>
         <translation>Нет текста</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="301"/>
+        <location filename="../src/browsers/now-playing.cpp" line="370"/>
         <source>Loading lyrics…</source>
         <translation>Загружаем текст…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="322"/>
+        <location filename="../src/browsers/now-playing.cpp" line="391"/>
         <source>Details</source>
         <translation>Детали</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="323"/>
+        <location filename="../src/browsers/now-playing.cpp" line="392"/>
         <source>Track</source>
         <translation>Трек</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="324"/>
+        <location filename="../src/browsers/now-playing.cpp" line="393"/>
         <source>Disc</source>
         <translation>Диск</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="325"/>
+        <location filename="../src/browsers/now-playing.cpp" line="394"/>
         <source>Year</source>
         <translation>Год</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="326"/>
+        <location filename="../src/browsers/now-playing.cpp" line="395"/>
         <source>Original date</source>
         <translation>Оригинальная дата</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="327"/>
+        <location filename="../src/browsers/now-playing.cpp" line="396"/>
         <source>Genre</source>
         <translation>Жанр</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="328"/>
+        <location filename="../src/browsers/now-playing.cpp" line="397"/>
         <source>Album artist</source>
         <translation>Исполнитель альбома</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="329"/>
+        <location filename="../src/browsers/now-playing.cpp" line="398"/>
         <source>Duration</source>
         <translation>Длительность</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="334"/>
+        <location filename="../src/browsers/now-playing.cpp" line="399"/>
+        <source>Stream name</source>
+        <translation>Имя потока</translation>
+    </message>
+    <message>
+        <location filename="../src/browsers/now-playing.cpp" line="404"/>
         <source>Credits</source>
         <translation>Участники</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="335"/>
+        <location filename="../src/browsers/now-playing.cpp" line="405"/>
         <source>Composer</source>
         <translation>Композитор</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="336"/>
+        <location filename="../src/browsers/now-playing.cpp" line="406"/>
         <source>Performer</source>
         <translation>Исполнитель</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="337"/>
+        <location filename="../src/browsers/now-playing.cpp" line="407"/>
         <source>Conductor</source>
         <translation>Дирижёр</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="338"/>
+        <location filename="../src/browsers/now-playing.cpp" line="408"/>
         <source>Ensemble</source>
         <translation>Ансамбль</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="339"/>
+        <location filename="../src/browsers/now-playing.cpp" line="409"/>
         <source>Grouping</source>
         <translation>Группировка</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="340"/>
+        <location filename="../src/browsers/now-playing.cpp" line="410"/>
         <source>Mood</source>
         <translation>Настроение</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="341"/>
+        <location filename="../src/browsers/now-playing.cpp" line="411"/>
         <source>Location</source>
         <translation>Расположение</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="342"/>
+        <location filename="../src/browsers/now-playing.cpp" line="412"/>
         <source>Label</source>
         <translation>Лейбл</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="343"/>
+        <location filename="../src/browsers/now-playing.cpp" line="413"/>
         <source>Work</source>
         <translation>Произведение</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="344"/>
+        <location filename="../src/browsers/now-playing.cpp" line="414"/>
         <source>Movement</source>
         <translation>Часть</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="345"/>
+        <location filename="../src/browsers/now-playing.cpp" line="415"/>
         <source>Movement No.</source>
         <translation>№ части</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="350"/>
+        <location filename="../src/browsers/now-playing.cpp" line="420"/>
         <source>IDs &amp; Sort</source>
         <translation>ID и сортировка</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="351"/>
+        <location filename="../src/browsers/now-playing.cpp" line="421"/>
         <source>Title sort</source>
         <translation>Ключ сортировки (название)</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="352"/>
+        <location filename="../src/browsers/now-playing.cpp" line="422"/>
         <source>Artist sort</source>
         <translation>Ключ сортировки (исполнитель)</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="353"/>
+        <location filename="../src/browsers/now-playing.cpp" line="423"/>
         <source>Album sort</source>
         <translation>Ключ сортировки (альбом)</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="354"/>
+        <location filename="../src/browsers/now-playing.cpp" line="424"/>
         <source>Album artist sort</source>
         <translation>Ключ сортировки (исп. альбома)</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="355"/>
+        <location filename="../src/browsers/now-playing.cpp" line="425"/>
         <source>Composer sort</source>
         <translation>Ключ сортировки (композитор)</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="356"/>
+        <location filename="../src/browsers/now-playing.cpp" line="426"/>
         <source>Comment</source>
         <translation>Комментарий</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="357"/>
+        <location filename="../src/browsers/now-playing.cpp" line="427"/>
         <source>MB Artist ID</source>
         <translation>MB ID исполнителя</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="358"/>
+        <location filename="../src/browsers/now-playing.cpp" line="428"/>
         <source>MB Album ID</source>
         <translation>MB ID альбома</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="359"/>
+        <location filename="../src/browsers/now-playing.cpp" line="429"/>
         <source>MB Album Artist ID</source>
         <translation>MB ID исп. альбома</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="360"/>
+        <location filename="../src/browsers/now-playing.cpp" line="430"/>
         <source>MB Track ID</source>
         <translation>MB ID трека</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="361"/>
+        <location filename="../src/browsers/now-playing.cpp" line="431"/>
         <source>MB Work ID</source>
         <translation>MB ID произведения</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="362"/>
+        <location filename="../src/browsers/now-playing.cpp" line="432"/>
         <source>MB Release Track ID</source>
         <translation>MB ID трека релиза</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="363"/>
+        <location filename="../src/browsers/now-playing.cpp" line="433"/>
         <source>MB Release Group ID</source>
         <translation>MB ID группы релиза</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="368"/>
+        <location filename="../src/browsers/now-playing.cpp" line="438"/>
         <source>Technical</source>
         <translation>Технические</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="369"/>
+        <location filename="../src/browsers/now-playing.cpp" line="439"/>
         <source>Sample rate</source>
         <translation>Частота дискретизации</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="370"/>
+        <location filename="../src/browsers/now-playing.cpp" line="440"/>
         <source>Bit depth</source>
         <translation>Разрядность</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="371"/>
+        <location filename="../src/browsers/now-playing.cpp" line="441"/>
         <source>Channels</source>
         <translation>Каналы</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="372"/>
+        <location filename="../src/browsers/now-playing.cpp" line="442"/>
         <source>Bitrate</source>
         <translation>Битрейт</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="373"/>
+        <location filename="../src/browsers/now-playing.cpp" line="443"/>
         <source>Format</source>
         <translation>Формат</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="374"/>
+        <location filename="../src/browsers/now-playing.cpp" line="444"/>
         <source>File</source>
         <translation>Файл</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="554"/>
+        <location filename="../src/browsers/now-playing.cpp" line="643"/>
         <source>No lyrics found</source>
         <translation>Текст не найден</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="573"/>
+        <location filename="../src/browsers/now-playing.cpp" line="662"/>
         <source>Refreshing lyrics…</source>
         <translation>Обновляем текст…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="628"/>
+        <location filename="../src/browsers/now-playing.cpp" line="717"/>
         <source>Nothing is playing</source>
         <translation>Ничего не играет</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.h" line="39"/>
+        <location filename="../src/browsers/now-playing.h" line="40"/>
         <source>Now Playing</source>
         <translation>Сейчас играет</translation>
     </message>
@@ -1189,62 +1302,62 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>PlaylistModel</name>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="250"/>
+        <location filename="../src/core/playlist-model.cpp" line="251"/>
         <source>Title</source>
         <translation>Название</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="251"/>
+        <location filename="../src/core/playlist-model.cpp" line="252"/>
         <source>Artist</source>
         <translation>Исполнитель</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="252"/>
+        <location filename="../src/core/playlist-model.cpp" line="253"/>
         <source>Album</source>
         <translation>Альбом</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="253"/>
+        <location filename="../src/core/playlist-model.cpp" line="254"/>
         <source>Time</source>
         <translation>Время</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="255"/>
+        <location filename="../src/core/playlist-model.cpp" line="256"/>
         <source>Track</source>
         <translation>Трек</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="256"/>
+        <location filename="../src/core/playlist-model.cpp" line="257"/>
         <source>Disc</source>
         <translation>Диск</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="257"/>
+        <location filename="../src/core/playlist-model.cpp" line="258"/>
         <source>Date</source>
         <translation>Дата</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="258"/>
+        <location filename="../src/core/playlist-model.cpp" line="259"/>
         <source>Genre</source>
         <translation>Жанр</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="259"/>
+        <location filename="../src/core/playlist-model.cpp" line="260"/>
         <source>Composer</source>
         <translation>Композитор</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="260"/>
+        <location filename="../src/core/playlist-model.cpp" line="261"/>
         <source>Performer</source>
         <translation>Исполнитель</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="261"/>
+        <location filename="../src/core/playlist-model.cpp" line="262"/>
         <source>Label</source>
         <translation>Лейбл</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="262"/>
+        <location filename="../src/core/playlist-model.cpp" line="263"/>
         <source>Comment</source>
         <translation>Комментарий</translation>
     </message>
@@ -1252,534 +1365,589 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>PreferencesDialog</name>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="21"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="23"/>
         <source>Preferences</source>
         <translation>Настройки</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="68"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="70"/>
         <source>Connection</source>
         <translation>Подключение</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="72"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="74"/>
         <source>TCP (host:port)</source>
         <translation>TCP (хост:порт)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="73"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="75"/>
         <source>Unix socket</source>
         <translation>Unix-сокет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="74"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="76"/>
         <source>Mode:</source>
         <translation>Режим:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="85"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="151"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="87"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="153"/>
         <source>Host:</source>
         <translation>Хост:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="86"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="152"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="88"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="154"/>
         <source>Port:</source>
         <translation>Порт:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="90"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="92"/>
         <source>/path/to/mpd.sock</source>
         <translation>/путь/до/mpd.sock</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="95"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="97"/>
         <source>Connect automatically at startup</source>
         <translation>Подключаться при запуске</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="102"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="104"/>
         <source>Address:</source>
         <translation>Адрес:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="104"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="106"/>
         <source>Password:</source>
         <translation>Пароль:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="113"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="115"/>
         <source>Playback</source>
         <translation>Воспроизведение</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="115"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="117"/>
         <source>Stop playback on exit</source>
         <translation>Останавливать при выходе</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="120"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="122"/>
         <source>Window</source>
         <translation>Окно</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="122"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="124"/>
         <source>Start hidden (to tray if enabled)</source>
         <translation>Скрытый старт (в трей, если включён)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="124"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="126"/>
         <source>Start minimized to taskbar</source>
         <translation>Старт свёрнутым в панель задач</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="128"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="130"/>
         <source>System default (auto)</source>
         <translation>Системная (авто)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="132"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="134"/>
         <source>Language:</source>
         <translation>Язык:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="137"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="139"/>
         <source>Proxy</source>
         <translation>Прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="140"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="142"/>
         <source>Enable HTTP proxy</source>
         <translation>Использовать HTTP-прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="147"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="149"/>
         <source>proxy.example.com</source>
         <translation>proxy.example.com</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="162"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="164"/>
         <source>Server</source>
         <translation>Сервер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="166"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="168"/>
         <source>/path/to/music (optional)</source>
         <translation>/путь/до/музыки (опционально)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="167"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="169"/>
         <source>Music directory:</source>
         <translation>Каталог музыки:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="171"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="177"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="173"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="179"/>
         <source> ms</source>
         <translation> мс</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="173"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="175"/>
         <source>Reconnect delay:</source>
         <translation>Задержка переподключения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="179"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="181"/>
         <source>Connection timeout:</source>
         <translation>Таймаут подключения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="187"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="189"/>
         <source>Fading &amp; Outputs (server)</source>
         <translation>Затухание и выходы (сервер)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="195"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="197"/>
         <source>Cross-fading</source>
         <translation>Перекрёстное затухание</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="200"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="202"/>
         <source>Fade between tracks (server-side)</source>
         <translation>Затухание между треками (на сервере)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="203"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="205"/>
         <source> s</source>
         <translation> с</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="204"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="206"/>
         <source>Fade time:</source>
         <translation>Длительность затухания:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="209"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="211"/>
         <source>Off</source>
         <translation>Выкл</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="209"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="211"/>
         <source>Track</source>
         <translation>Трек</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="209"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="211"/>
         <source>Album</source>
         <translation>Альбом</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="209"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="211"/>
         <source>Auto</source>
         <translation>Авто</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="210"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="212"/>
         <source>Replay Gain:</source>
         <translation>Replay Gain:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="221"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="223"/>
         <source>Outputs:</source>
         <translation>Выходы:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="247"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="249"/>
         <source>Tray Icon</source>
         <translation>Значок в трее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="249"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="251"/>
         <source>Enable system tray icon</source>
         <translation>Показывать значок в трее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="251"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="253"/>
         <source>Close to tray instead of quitting</source>
         <translation>Сворачивать в трей вместо выхода</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="253"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="255"/>
         <source>Notify on track change (system balloon)</source>
         <translation>Уведомлять при смене трека</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="258"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="260"/>
         <source>Mini Player</source>
         <translation>Мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="262"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="264"/>
         <source>Enable Mini Player</source>
         <translation>Включить мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="268"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="270"/>
         <source>Center</source>
         <translation>Центр</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="269"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="271"/>
         <source>Top‑left</source>
         <translation>Верхний левый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="270"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="272"/>
         <source>Top‑right</source>
         <translation>Верхний правый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="271"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="273"/>
         <source>Bottom‑left</source>
         <translation>Нижний левый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="272"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="274"/>
         <source>Bottom‑right</source>
         <translation>Нижний правый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="273"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="275"/>
         <source>Custom (drag)</source>
         <translation>Произвольно</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="274"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="276"/>
         <source>Position:</source>
         <translation>Положение:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="278"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="280"/>
         <source>Primary</source>
         <translation>Основной</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="282"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="284"/>
         <source>Screen %1</source>
         <translation>Экран %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="283"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="285"/>
         <source>Screen:</source>
         <translation>Экран:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="289"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="291"/>
         <source>X: </source>
         <translation>X:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="290"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="295"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="292"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="297"/>
         <source> px</source>
         <translation> пкс</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="294"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="296"/>
         <source>Y: </source>
         <translation>Y:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="298"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="300"/>
         <source>Margin:</source>
         <translation>Отступ:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="303"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="305"/>
         <source> sec</source>
         <translation> сек</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="305"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="307"/>
         <source>Timeout:</source>
         <translation>Таймаут:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="309"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="311"/>
         <source>Dark</source>
         <translation>Тёмная</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="310"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="312"/>
         <source>Light</source>
         <translation>Светлая</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="311"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="313"/>
         <source>Style:</source>
         <translation>Стиль:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="314"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="316"/>
         <source>Show album cover</source>
         <translation>Показывать обложку</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="316"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="318"/>
         <source>Show transport buttons</source>
         <translation>Кнопки управления</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="319"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="321"/>
         <source>Draggable (reposition with mouse)</source>
         <translation>Перетаскивание мышью</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="322"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="324"/>
         <source>Hide on click</source>
         <translation>Скрывать по клику</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="328"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="330"/>
         <source>%</source>
         <translation>%</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="330"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="332"/>
         <source>Opacity:</source>
         <translation>Прозрачность:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="335"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="337"/>
         <source>Playlist</source>
         <translation>Плейлист</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="339"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="341"/>
         <source>e.g. $artist — $album ($year)</source>
         <translation>напр. $artist — $album ($year)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="340"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="342"/>
         <source>Header markup:</source>
         <translation>Разметка заголовка:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="345"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="347"/>
         <source>Click to choose highlight colour</source>
         <translation>Нажмите, чтобы выбрать цвет выделения</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="356"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="402"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="358"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="439"/>
         <source>×</source>
         <translation>×</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="357"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="403"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="359"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="440"/>
         <source>Reset to default</source>
         <translation>Сбросить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="365"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="367"/>
         <source>Highlight colour:</source>
         <translation>Цвет выделения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="368"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="378"/>
         <source>Search as you type (live filter)</source>
         <translation>Поиск по мере ввода</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="374"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="372"/>
         <source>Performance</source>
         <translation>Производительность</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="377"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="375"/>
         <source>Low Memory Mode: unload hidden tabs, defer queue/database loading</source>
         <translation>Экономия памяти: выгружать скрытые вкладки, отложенная загрузка очереди/БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="382"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="383"/>
+        <source>Streams</source>
+        <translation>Потоки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="388"/>
+        <source> hours</source>
+        <translation> ч.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="389"/>
+        <source>How old a cached station must be before the validator re-checks it</source>
+        <translation>Сколько может лежать в кэше станция, прежде чем валидатор проверит её заново</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="390"/>
+        <source>Validate interval:</source>
+        <translation>Интервал проверки:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="394"/>
+        <source> days</source>
+        <translation> дн.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="395"/>
+        <source>Remove dead stations after this many days</source>
+        <translation>Через сколько дней удалять станции, отмеченные как мёртвые</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="396"/>
+        <source>Purge dead after:</source>
+        <translation>Удалять мёртвые через:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="400"/>
+        <source>Default: ~/.cache/gmpc-qt/streams/m3u</source>
+        <translation>По умолчанию: ~/.cache/gmpc-qt/streams/m3u</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="401"/>
+        <source>Browse…</source>
+        <translation>Обзор…</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="404"/>
+        <source>M3U path:</source>
+        <translation>Путь к M3U:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="408"/>
+        <source>Choose M3U clone directory</source>
+        <translation>Выберите каталог с клоном M3U</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="419"/>
         <source>Metadata</source>
         <translation>Метаданные</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="386"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="423"/>
         <source>Font:</source>
         <translation>Шрифт:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="391"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="428"/>
         <source>Click to choose colour</source>
         <translation>Нажмите, чтобы выбрать цвет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="411"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="448"/>
         <source>Colour:</source>
         <translation>Цвет:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="414"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="451"/>
         <source>Discogs Personal Access Token</source>
         <translation>Персональный токен Discogs</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="415"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="452"/>
         <source>Discogs token:</source>
         <translation>Токен Discogs:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="418"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="455"/>
         <source>Enable metadata loading</source>
         <translation>Загружать метаданные</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="422"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="459"/>
         <source>Local metadata (embedded tags, local cover files)</source>
         <translation>Локальные метаданные (теги, файлы обложек)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="426"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="463"/>
         <source>Online metadata services (MusicBrainz, Last.FM, Deezer, lyrics)</source>
         <translation>Сетевые метаданные (MusicBrainz, Last.FM, Deezer, тексты)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="433"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="470"/>
         <source>Multimedia Keys</source>
         <translation>Мультимедиа-клавиши</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="438"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="475"/>
         <source>Enable global media-key hotkeys</source>
         <translation>Глобальные горячие клавиши</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="459"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="496"/>
         <source>None</source>
         <translation>Нет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="460"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="497"/>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="461"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="498"/>
         <source>Pause</source>
         <translation>Пауза</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="462"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="499"/>
         <source>Play/Pause</source>
         <translation>Играть/Пауза</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="463"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="500"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="464"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="501"/>
         <source>Next</source>
         <translation>Далее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="465"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="502"/>
         <source>Previous</source>
         <translation>Назад</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="466"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="503"/>
         <source>Rewind</source>
         <translation>Перемотка назад</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="467"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="504"/>
         <source>Forward</source>
         <translation>Перемотка вперёд</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="482"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="519"/>
         <source>Connection Profiles</source>
         <translation>Профили подключения</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="490"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="527"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="491"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="528"/>
         <source>Remove</source>
         <translation>Удалить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="508"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="545"/>
         <source>(new profile)</source>
         <translation>(новый профиль)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="565"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="602"/>
         <source>Not connected</source>
         <translation>Не подключено</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="594"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="703"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="631"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="745"/>
         <source>(unnamed)</source>
         <translation>(без имени)</translation>
     </message>
@@ -1800,17 +1968,22 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>QueueSync::Worker</name>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="135"/>
+        <location filename="../src/core/queue-sync.cpp" line="182"/>
         <source>не удалось подключиться к MPD</source>
         <translation>не удалось подключиться к MPD</translation>
     </message>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="153"/>
+        <location filename="../src/core/queue-sync.cpp" line="203"/>
         <source>MPD error %1: %2</source>
         <translation>Ошибка MPD %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="260"/>
+        <location filename="../src/core/queue-sync.cpp" line="207"/>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/queue-sync.cpp" line="313"/>
         <source>очередь меняется быстрее, чем успевает перечитаться</source>
         <translation>очередь меняется быстрее, чем успеваем перечитывать</translation>
     </message>
@@ -1909,12 +2082,12 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>SearchEngine::Worker</name>
     <message>
-        <location filename="../src/core/search-engine.cpp" line="174"/>
+        <location filename="../src/core/search-engine.cpp" line="219"/>
         <source>MPD error %1: %2</source>
         <translation>Ошибка MPD %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/search-engine.cpp" line="219"/>
+        <location filename="../src/core/search-engine.cpp" line="264"/>
         <source>поиск: пустой запрос</source>
         <translation>поиск: пустой запрос</translation>
     </message>
@@ -2112,35 +2285,418 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>StatusBar</name>
     <message>
-        <location filename="../src/gui/statusbar.cpp" line="23"/>
-        <location filename="../src/gui/statusbar.cpp" line="111"/>
+        <location filename="../src/gui/statusbar.cpp" line="22"/>
+        <location filename="../src/gui/statusbar.cpp" line="122"/>
         <source>Disconnected</source>
         <translation>Отключено</translation>
     </message>
     <message>
-        <location filename="../src/gui/statusbar.cpp" line="84"/>
+        <location filename="../src/gui/statusbar.cpp" line="88"/>
         <source>Playing</source>
         <translation>Играет</translation>
     </message>
     <message>
-        <location filename="../src/gui/statusbar.cpp" line="86"/>
         <source>Playing — %1</source>
-        <translation>Играет — %1</translation>
+        <translation type="vanished">Играет — %1</translation>
     </message>
     <message>
         <location filename="../src/gui/statusbar.cpp" line="88"/>
+        <source>Streaming</source>
+        <translation>Трансляция</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/statusbar.cpp" line="90"/>
+        <source>%1 — %2</source>
+        <translation>%1 — %2</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/statusbar.cpp" line="92"/>
         <source>Paused</source>
         <translation>На паузе</translation>
     </message>
     <message>
-        <location filename="../src/gui/statusbar.cpp" line="90"/>
+        <location filename="../src/gui/statusbar.cpp" line="94"/>
         <source>Stopped</source>
         <translation>Остановлено</translation>
     </message>
     <message>
-        <location filename="../src/gui/statusbar.cpp" line="105"/>
+        <location filename="../src/gui/statusbar.cpp" line="116"/>
         <source>Connected</source>
         <translation>Подключено</translation>
+    </message>
+</context>
+<context>
+    <name>StreamBrowser</name>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="184"/>
+        <source>Filter categories…</source>
+        <translation>Фильтр категорий…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="194"/>
+        <source>Search stations…</source>
+        <translation>Ищем станции…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="206"/>
+        <source>All Sources</source>
+        <translation>Все источники</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="216"/>
+        <location filename="../src/streams/stream-browser.cpp" line="870"/>
+        <location filename="../src/streams/stream-browser.cpp" line="876"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1445"/>
+        <source>↻ Refresh</source>
+        <translation>↻ Обновить</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="221"/>
+        <source>✕ Clear</source>
+        <translation>✕ Очистить</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="226"/>
+        <location filename="../src/streams/stream-browser.cpp" line="606"/>
+        <location filename="../src/streams/stream-browser.cpp" line="621"/>
+        <source>✓ Validate</source>
+        <translation>✓ Проверить</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="294"/>
+        <source>Network unavailable — validation paused</source>
+        <translation>Сеть недоступна — проверка приостановлена</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="295"/>
+        <source>✓ Retry</source>
+        <translation>✓ Повторить</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="309"/>
+        <source>Radio-Browser error: %1</source>
+        <translation>Ошибка Radio-Browser: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="334"/>
+        <source>No cache — connect and refresh</source>
+        <translation>Нет кэша — подключитесь и обновите</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="338"/>
+        <source>No stations — click Refresh to load</source>
+        <translation>Нет станций — нажмите «Обновить» для загрузки</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="343"/>
+        <source>%1 stations (%2 dead) | %3 genres, %4 countries, %5 languages</source>
+        <translation>%1 станций (%2 мёртвых) | %3 жанров, %4 стран, %5 языков</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="492"/>
+        <source>Search in %1: %2 — %3 matching stations</source>
+        <translation>Поиск в %1: %2 — подходящих станций: %3</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="522"/>
+        <source>Refresh will re-fetch all stations and facets from
+radio-browser.info and re-scan local M3U files.
+
+Existing data will be replaced. Continue?</source>
+        <translation>Обновление заново загрузит все станции и категории с radio-browser.info и заново отсканирует локальные файлы M3U. Существующие данные будут заменены. Продолжить?</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="526"/>
+        <source>
+
+The M3U catalog is missing. Cloning it into
+%1
+downloads about 2.4 GB and takes several minutes.</source>
+        <translation>Каталог M3U отсутствует. Клонирование в %1 скачает около 2,4 ГБ и займёт несколько минут.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="533"/>
+        <source>Refresh Stream Database</source>
+        <translation>Обновить базу потоков</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="549"/>
+        <source>⟳ Loading…</source>
+        <translation>⟳ Загрузка…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="550"/>
+        <source>Refreshing stream database…</source>
+        <translation>Обновляем базу потоков…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="560"/>
+        <source>Clear Stream Database</source>
+        <translation>Очистить базу потоков</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="561"/>
+        <source>Delete all cached stations, facets, and metadata?
+Data will be re-fetched on the next refresh.</source>
+        <translation>Удалить все кэшированные станции, категории и метаданные? При следующем обновлении всё будет загружено заново.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="570"/>
+        <source>Clearing database…</source>
+        <translation>Очищаем базу…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="589"/>
+        <source>Stream database cleared — click Refresh to load</source>
+        <translation>База потоков очищена — нажмите «Обновить» для загрузки</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="601"/>
+        <location filename="../src/streams/stream-browser.cpp" line="610"/>
+        <source>✕ Cancel</source>
+        <translation>✕ Отмена</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="616"/>
+        <source>Validating: %1 / %2</source>
+        <translation>Проверка: %1 / %2</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="627"/>
+        <source>Validation done — %1 stations, %2 dead</source>
+        <translation>Проверка завершена — %1 станций, %2 мёртвых</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="630"/>
+        <source>Validation done</source>
+        <translation>Проверка завершена</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="657"/>
+        <source>%1: %2 — showing %3 of %4 stations (random sample)</source>
+        <translation>%1: %2 — показано %3 из %4 станций (случайная выборка)</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="661"/>
+        <source>%1: %2 — %3 stations</source>
+        <translation>%1: %2 — %3 станций</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="697"/>
+        <source>Refreshing… %1 task(s) remaining</source>
+        <translation>Обновление… осталось задач: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="704"/>
+        <source>Refreshing stations…</source>
+        <translation>Обновляем станции…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="723"/>
+        <source>Fetching stations…</source>
+        <translation>Загружаем станции…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="740"/>
+        <source>Fetching stations… %1 / %2 (%3%)</source>
+        <translation>Загружаем станции… %1 / %2 (%3%)</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="745"/>
+        <source>Fetching stations… %1</source>
+        <translation>Загружаем станции… %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="783"/>
+        <source>Writing %1 stations to database…</source>
+        <translation>Записываем %1 станций в базу…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="803"/>
+        <source>M3U catalog missing — skipped</source>
+        <translation>Каталог M3U отсутствует — пропущен</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="807"/>
+        <source>Cloning M3U catalog (2.4 GB)…</source>
+        <translation>Клонируем каталог M3U (2,4 ГБ)…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="810"/>
+        <source>M3U clone failed — check network</source>
+        <translation>Не удалось клонировать M3U — проверьте сеть</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="816"/>
+        <source>Updating M3U catalog…</source>
+        <translation>Обновляем каталог M3U…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="836"/>
+        <source> · radio-browser fetch incomplete</source>
+        <translation> · данные radio-browser загружены не полностью</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="838"/>
+        <source> · %1 request(s) retried</source>
+        <translation> · повторено запросов: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="849"/>
+        <source>Loaded — %1 stations (❐ deep scan in progress…)%2</source>
+        <translation>Загружено — %1 станций (❐ идёт глубокое сканирование…)%2</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="865"/>
+        <source>Loaded — %1 stations, %2 genres%3</source>
+        <translation>Загружено — %1 станций, %2 жанров%3</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="874"/>
+        <source>Refresh complete</source>
+        <translation>Обновление завершено</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="905"/>
+        <source>Parsing genre files…</source>
+        <translation>Разбираем файлы жанров…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="932"/>
+        <source>Genre stations loaded — scanning subdirectories in background…</source>
+        <translation>Станции по жанрам загружены — вложенные каталоги сканируются в фоне…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="1282"/>
+        <source>Scanning M3U files…</source>
+        <translation>Сканируем файлы M3U…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="1389"/>
+        <source>Scanning M3U files… %1 / %2 stations</source>
+        <translation>Сканируем файлы M3U… %1 / %2 станций</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="1437"/>
+        <source>M3U scan done — %1 stations total</source>
+        <translation>Сканирование M3U завершено — всего %1 станций</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.h" line="67"/>
+        <source>Streams</source>
+        <translation>Потоки</translation>
+    </message>
+</context>
+<context>
+    <name>StreamBrowserModel</name>
+    <message>
+        <location filename="../src/streams/stream-browser-model.cpp" line="138"/>
+        <source>Genres</source>
+        <translation>Жанры</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-model.cpp" line="139"/>
+        <source>Countries</source>
+        <translation>Страны</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-model.cpp" line="140"/>
+        <source>Languages</source>
+        <translation>Языки</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-model.cpp" line="169"/>
+        <source>Category</source>
+        <translation>Категория</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-model.cpp" line="170"/>
+        <source>Stations</source>
+        <translation>Станции</translation>
+    </message>
+</context>
+<context>
+    <name>StreamBrowserStationModel</name>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="47"/>
+        <source>dead</source>
+        <translation>мёртв</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="48"/>
+        <source>ok</source>
+        <translation>ок</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="48"/>
+        <source>?</source>
+        <translation>?</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="84"/>
+        <source>Name</source>
+        <translation>Имя</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="85"/>
+        <source>Codec</source>
+        <translation>Кодек</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="86"/>
+        <source>Bitrate</source>
+        <translation>Битрейт</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="87"/>
+        <source>Country</source>
+        <translation>Страна</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="88"/>
+        <source>Language</source>
+        <translation>Язык</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="89"/>
+        <source>Clicks</source>
+        <translation>Клики</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="90"/>
+        <source>Status</source>
+        <translation>Состояние</translation>
+    </message>
+</context>
+<context>
+    <name>StreamCacheValidator</name>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="105"/>
+        <source>Cannot create network probe</source>
+        <translation>Не удалось создать сетевой пробник</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="123"/>
+        <source>Network unreachable — validation deferred</source>
+        <translation>Сеть недоступна — проверка отложена</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="180"/>
+        <source>Network back — resuming validation</source>
+        <translation>Сеть появилась — проверка продолжается</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="309"/>
+        <source>Network errors — validation paused, retrying in %1 s</source>
+        <translation>Сетевые ошибки — проверка приостановлена, повтор через %1 с</translation>
+    </message>
+</context>
+<context>
+    <name>TrackAlbumResolver</name>
+    <message>
+        <location filename="../src/providers/track-album-resolver.cpp" line="116"/>
+        <source>Album lookup: network error</source>
+        <translation>Поиск альбома: ошибка сети</translation>
     </message>
 </context>
 <context>
@@ -2148,18 +2704,18 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="85"/>
         <source>Refresh cover</source>
-        <translation type="unfinished">Обновить обложку</translation>
+        <translation>Обновить обложку</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="133"/>
         <source>Refresh lyrics</source>
-        <translation type="unfinished">Обновить текст</translation>
+        <translation>Обновить текст</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="205"/>
         <location filename="../src/widgets/track-info-panel.cpp" line="387"/>
         <source>No lyrics</source>
-        <translation type="unfinished">Нет текста</translation>
+        <translation>Нет текста</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="231"/>
@@ -2169,222 +2725,222 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="390"/>
         <source>Loading lyrics…</source>
-        <translation type="unfinished">Загружаем текст…</translation>
+        <translation>Загружаем текст…</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="413"/>
         <source>No lyrics found</source>
-        <translation type="unfinished">Текст не найден</translation>
+        <translation>Текст не найден</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="431"/>
         <source>Refreshing lyrics…</source>
-        <translation type="unfinished">Обновляем текст…</translation>
+        <translation>Обновляем текст…</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="452"/>
         <source>Details</source>
-        <translation type="unfinished">Детали</translation>
+        <translation>Детали</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="453"/>
         <source>Track</source>
-        <translation type="unfinished">Трек</translation>
+        <translation>Трек</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="454"/>
         <source>Disc</source>
-        <translation type="unfinished">Диск</translation>
+        <translation>Диск</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="455"/>
         <source>Year</source>
-        <translation type="unfinished">Год</translation>
+        <translation>Год</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="456"/>
         <source>Original date</source>
-        <translation type="unfinished">Оригинальная дата</translation>
+        <translation>Оригинальная дата</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="457"/>
         <source>Genre</source>
-        <translation type="unfinished">Жанр</translation>
+        <translation>Жанр</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="458"/>
         <source>Album artist</source>
-        <translation type="unfinished">Исполнитель альбома</translation>
+        <translation>Исполнитель альбома</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="459"/>
         <source>Duration</source>
-        <translation type="unfinished">Длительность</translation>
+        <translation>Длительность</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="464"/>
         <source>Credits</source>
-        <translation type="unfinished">Участники</translation>
+        <translation>Участники</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="465"/>
         <source>Composer</source>
-        <translation type="unfinished">Композитор</translation>
+        <translation>Композитор</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="466"/>
         <source>Performer</source>
-        <translation type="unfinished">Исполнитель</translation>
+        <translation>Исполнитель</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="467"/>
         <source>Conductor</source>
-        <translation type="unfinished">Дирижёр</translation>
+        <translation>Дирижёр</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="468"/>
         <source>Ensemble</source>
-        <translation type="unfinished">Ансамбль</translation>
+        <translation>Ансамбль</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="469"/>
         <source>Grouping</source>
-        <translation type="unfinished">Группировка</translation>
+        <translation>Группировка</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="470"/>
         <source>Mood</source>
-        <translation type="unfinished">Настроение</translation>
+        <translation>Настроение</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="471"/>
         <source>Location</source>
-        <translation type="unfinished">Расположение</translation>
+        <translation>Расположение</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="472"/>
         <source>Label</source>
-        <translation type="unfinished">Лейбл</translation>
+        <translation>Лейбл</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="473"/>
         <source>Work</source>
-        <translation type="unfinished">Произведение</translation>
+        <translation>Произведение</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="474"/>
         <source>Movement</source>
-        <translation type="unfinished">Часть</translation>
+        <translation>Часть</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="475"/>
         <source>Movement No.</source>
-        <translation type="unfinished">№ части</translation>
+        <translation>№ части</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="480"/>
         <source>IDs &amp; Sort</source>
-        <translation type="unfinished">ID и сортировка</translation>
+        <translation>ID и сортировка</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="481"/>
         <source>Title sort</source>
-        <translation type="unfinished">Ключ сортировки (название)</translation>
+        <translation>Ключ сортировки (название)</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="482"/>
         <source>Artist sort</source>
-        <translation type="unfinished">Ключ сортировки (исполнитель)</translation>
+        <translation>Ключ сортировки (исполнитель)</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="483"/>
         <source>Album sort</source>
-        <translation type="unfinished">Ключ сортировки (альбом)</translation>
+        <translation>Ключ сортировки (альбом)</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="484"/>
         <source>Album artist sort</source>
-        <translation type="unfinished">Ключ сортировки (исп. альбома)</translation>
+        <translation>Ключ сортировки (исп. альбома)</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="485"/>
         <source>Composer sort</source>
-        <translation type="unfinished">Ключ сортировки (композитор)</translation>
+        <translation>Ключ сортировки (композитор)</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="486"/>
         <source>Comment</source>
-        <translation type="unfinished">Комментарий</translation>
+        <translation>Комментарий</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="487"/>
         <source>MB Artist ID</source>
-        <translation type="unfinished">MB ID исполнителя</translation>
+        <translation>MB ID исполнителя</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="488"/>
         <source>MB Album ID</source>
-        <translation type="unfinished">MB ID альбома</translation>
+        <translation>MB ID альбома</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="489"/>
         <source>MB Album Artist ID</source>
-        <translation type="unfinished">MB ID исп. альбома</translation>
+        <translation>MB ID исп. альбома</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="490"/>
         <source>MB Track ID</source>
-        <translation type="unfinished">MB ID трека</translation>
+        <translation>MB ID трека</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="491"/>
         <source>MB Work ID</source>
-        <translation type="unfinished">MB ID произведения</translation>
+        <translation>MB ID произведения</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="492"/>
         <source>MB Release Track ID</source>
-        <translation type="unfinished">MB ID трека релиза</translation>
+        <translation>MB ID трека релиза</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="493"/>
         <source>MB Release Group ID</source>
-        <translation type="unfinished">MB ID группы релиза</translation>
+        <translation>MB ID группы релиза</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="498"/>
         <source>Technical</source>
-        <translation type="unfinished">Технические</translation>
+        <translation>Технические</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="499"/>
         <source>Sample rate</source>
-        <translation type="unfinished">Частота дискретизации</translation>
+        <translation>Частота дискретизации</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="500"/>
         <source>Bit depth</source>
-        <translation type="unfinished">Разрядность</translation>
+        <translation>Разрядность</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="501"/>
         <source>Channels</source>
-        <translation type="unfinished">Каналы</translation>
+        <translation>Каналы</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="502"/>
         <source>Bitrate</source>
-        <translation type="unfinished">Битрейт</translation>
+        <translation>Битрейт</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="503"/>
         <source>Format</source>
-        <translation type="unfinished">Формат</translation>
+        <translation>Формат</translation>
     </message>
     <message>
         <location filename="../src/widgets/track-info-panel.cpp" line="504"/>
         <source>File</source>
-        <translation type="unfinished">Файл</translation>
+        <translation>Файл</translation>
     </message>
 </context>
 <context>
@@ -2456,6 +3012,19 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         <location filename="../src/gui/trayicon.cpp" line="141"/>
         <source>gmpc-qt — Stopped</source>
         <translation>gmpc-qt — Остановлено</translation>
+    </message>
+</context>
+<context>
+    <name>UnisonProvider</name>
+    <message>
+        <location filename="../src/providers/unison.cpp" line="118"/>
+        <source>Unison: network error</source>
+        <translation>Unison: ошибка сети</translation>
+    </message>
+    <message>
+        <location filename="../src/providers/unison.cpp" line="121"/>
+        <source>Unison: invalid JSON</source>
+        <translation>Unison: некорректный JSON</translation>
     </message>
 </context>
 </TS>
