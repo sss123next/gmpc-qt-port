@@ -46,7 +46,7 @@ void CoverWidget::setCoverSize(int px)
 }
 
 void CoverWidget::fetchCover(const QString &artist, const QString &album,
-                             const QString &uri)
+                             const QString &uri, const QString &title)
 {
     // Сразу сбрасываем старую обложку, чтобы не висела до ответа сети/кеша.
     clear();
@@ -54,8 +54,10 @@ void CoverWidget::fetchCover(const QString &artist, const QString &album,
     pendingArtist_ = artist;
     pendingAlbum_  = album;
 
+    // title нужен радио: обложку менеджер ищет по разрешённому релизу, но
+    // отвечает нам же пустым album — фильтр выше остаётся точным.
     if (mgr_)
-        mgr_->requestCover(artist, album, uri);
+        mgr_->requestCover(artist, album, uri, title);
 }
 
 void CoverWidget::setCover(const QPixmap &pixmap)

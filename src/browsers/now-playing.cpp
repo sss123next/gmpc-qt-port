@@ -249,14 +249,33 @@ void NowPlaying::setSong(const SongEntry *song)
     }
 
     // Fetch cover only when the page is visible.
-    if (curArtist_.isEmpty() || curAlbum_.isEmpty())
-        cover_->clear();
-    else
-        cover_->fetchCover(curArtist_, curAlbum_, curUri_);
+    requestCurrentCover();
     needCover_ = false;
 
     refreshMetadata();
     requestLyricsForCurrent();
+}
+
+// ── Обложка ─────────────────────────────────────────────────────────────────
+
+bool NowPlaying::canFetchCover() const
+{
+    if (curArtist_.isEmpty())
+        return false;
+    if (!curAlbum_.isEmpty())
+        return true;
+    // У радио альбома нет, но менеджер достанет его по трэку — просить всё
+    // равно нужно, иначе обложка не появится никогда.
+    return StreamMeta::isStreamUri(curUri_) && !curTitle_.isEmpty();
+}
+
+void NowPlaying::requestCurrentCover()
+{
+    if (!canFetchCover()) {
+        cover_->clear();
+        return;
+    }
+    cover_->fetchCover(curArtist_, curAlbum_, curUri_, curTitle_);
 }
 
 // ── Активация страницы (пользователь переключился на Now Playing) ───────────
@@ -273,10 +292,7 @@ void NowPlaying::onActivate()
     // пришёл setSong), — синхронизируем всё принудительно.
     if (needCover_) {
         needCover_ = false;
-        if (!curArtist_.isEmpty() && !curAlbum_.isEmpty())
-            cover_->fetchCover(curArtist_, curAlbum_, curUri_);
-        else
-            cover_->clear();
+        requestCurrentCover();
         refreshMetadata();
         requestLyricsForCurrent();
         return;
@@ -295,10 +311,7 @@ void NowPlaying::onActivate()
         // проверяем полный TrackKey. Если songid не совпадает — точно новый трэк.
         if (curId != lastTrackKey_.songId && lastTrackKey_.songId >= 0) {
             // Трэк сменился — перезагружаем всё.
-            if (curArtist_.isEmpty() || curAlbum_.isEmpty())
-                cover_->clear();
-            else
-                cover_->fetchCover(curArtist_, curAlbum_, curUri_);
+            requestCurrentCover();
             refreshMetadata();
             requestLyricsForCurrent();
         } else if (curId == lastTrackKey_.songId && lastTrackKey_.songId >= 0) {
@@ -575,7 +588,10 @@ void NowPlaying::refreshMetadata()
 
     setFormField(techSampleRate_, sampleRate > 0
         ? QStringLiteral("%1 Hz").arg(sampleRate) : QString());
-    if (bits > 0) {
+    if (bits > 0 && !StreamMeta::isStreamUri(curUri_)) {
+        // Потоку разрядность не пишем: MPD в «audio» отдаёт формат своего
+        // декодированного выхода (для радио — float), а не характеристику
+        // станции; битрейт и частота при этом настоящие.
         QString bitStr;
         if (bits == MPD_SAMPLE_FORMAT_FLOAT)
             bitStr = QStringLiteral("Float");
@@ -631,11 +647,11 @@ void NowPlaying::onLyricsNotFound(const QString &artist, const QString &title)
 
 void NowPlaying::onRefreshCover()
 {
-    if (!mgr_ || curArtist_.isEmpty() || curAlbum_.isEmpty())
+    if (!mgr_ || !canFetchCover())
         return;
     // Clear current display and force a fresh fetch through the full pipeline.
     cover_->clear();
-    mgr_->refreshCover(curArtist_, curAlbum_, curUri_);
+    mgr_->refreshCover(curArtist_, curAlbum_, curUri_, curTitle_);
 }
 
 void NowPlaying::onRefreshLyrics()

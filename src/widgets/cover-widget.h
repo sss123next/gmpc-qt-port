@@ -33,10 +33,13 @@ public:
      *         страница «Now Playing» просит крупнее, места ей хватает. */
     void setCoverSize(int px);
 
-    /// Fetch cover art for artist/album from the active pipeline.
-    /// @param uri  MPD song URI for local file lookup.
+    /** @brief Fetch cover art for artist/album from the active pipeline.
+     *  @param uri    MPD song URI for local file lookup.
+     *  @param title  Track title; lets the manager resolve the release of a
+     *                radio stream, which carries no Album tag. */
     void fetchCover(const QString &artist, const QString &album,
-                    const QString &uri = QString());
+                    const QString &uri = QString(),
+                    const QString &title = QString());
     /// Immediately display a pre-loaded pixmap.
     void setCover(const QPixmap &pixmap);
     /// Clear the displayed cover.

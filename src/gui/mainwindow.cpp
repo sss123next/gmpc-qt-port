@@ -937,8 +937,12 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     const bool needCover = nowPlaying_->isVisible()
         || (Config::instance().miniPlayerEnabled()
             && Config::instance().trayPopupShowCover());
-    if (needCover && song && !song->artist.isEmpty() && !song->album.isEmpty()) {
-        coverWidget_->fetchCover(song->artist, song->album, song->uri);
+    // Album обязателен для файлов; у радио его нет, и менеджер разрешит его
+    // сам по трэку — было бы что разрешать.
+    const bool canFetch = song && !song->artist.isEmpty()
+        && (!song->album.isEmpty() || (isStream && !song->title.isEmpty()));
+    if (needCover && canFetch) {
+        coverWidget_->fetchCover(song->artist, song->album, song->uri, song->title);
     } else {
         coverWidget_->clear();
     }

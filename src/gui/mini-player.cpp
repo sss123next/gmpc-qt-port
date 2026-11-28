@@ -175,8 +175,12 @@ void MiniPlayer::updateContent(const SongEntry *song)
 
     // Delegate cover fetching to CoverWidget (proven pipeline).
     // Only fetch when covers are enabled in the mini-player settings.
-    if (showCover_ && !song->artist.isEmpty() && !song->album.isEmpty())
-        coverWidget_->fetchCover(song->artist, song->album, song->uri);
+    // Album обязателен для файлов; у радио его менеджер разрешает по трэку
+    // (title, а не названием станции — фолбэк выше только для подписи).
+    const bool canFetch = !song->artist.isEmpty()
+        && (!song->album.isEmpty() || (isStream && !song->title.isEmpty()));
+    if (showCover_ && canFetch)
+        coverWidget_->fetchCover(song->artist, song->album, song->uri, song->title);
     else
         coverWidget_->clear();
 

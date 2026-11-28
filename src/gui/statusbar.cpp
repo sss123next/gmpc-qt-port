@@ -45,13 +45,19 @@ void StatusBar::updateStatus(const Connection::Status &s)
                 sr = QStringLiteral("%1kHz").arg(s.sampleRate / 1000.0, 0, 'f', 1);
         }
         // Format bit depth (handle special sample formats).
+        // Потоку разрядность не показываем: MPD в «audio» отдаёт формат
+        // собственного декодированного выхода (для радио это почти всегда
+        // float), а не характеристику станции — «Float» рядом со «128kbps»
+        // читается как свойство потока, коем оно не является.
         QString depth;
-        if (s.bits == MPD_SAMPLE_FORMAT_FLOAT)
-            depth = QStringLiteral("Float");
-        else if (s.bits == MPD_SAMPLE_FORMAT_DSD)
-            depth = QStringLiteral("DSD");
-        else if (s.bits > 0 && s.bits <= 32)
-            depth = QStringLiteral("%1bit").arg(s.bits);
+        if (!stream_) {
+            if (s.bits == MPD_SAMPLE_FORMAT_FLOAT)
+                depth = QStringLiteral("Float");
+            else if (s.bits == MPD_SAMPLE_FORMAT_DSD)
+                depth = QStringLiteral("DSD");
+            else if (s.bits > 0 && s.bits <= 32)
+                depth = QStringLiteral("%1bit").arg(s.bits);
+        }
         // Format bitrate: ≥1000 → Mbps, else kbps.
         QString br;
         if (s.bitRate > 0) {

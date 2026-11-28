@@ -123,6 +123,8 @@ set(PROVIDER_SOURCES
     src/providers/lastfm.h
     src/providers/apple-music.cpp
     src/providers/apple-music.h
+    src/providers/track-album-resolver.cpp
+    src/providers/track-album-resolver.h
     src/providers/discogs.cpp
     src/providers/discogs.h
     src/providers/lyrdb.cpp

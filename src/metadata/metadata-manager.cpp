@@ -3,6 +3,7 @@
 #include "cache-sqlite.h"
 #include "providers/lyrdb.h"
 #include "providers/lyrics-ovh.h"
+#include "providers/track-album-resolver.h"
 #include "tag-reader.h"
 #include "core/config.h"
 #include "core/stream-meta.h"
@@ -17,6 +18,12 @@ static bool looksLikeXml(const QString &text)
 {
     return text.trimmed().startsWith('<') && text.size() > 1
         && text.trimmed().at(1).isLetter();
+}
+
+/// Cache key for the stream track→release mapping (same SQLite as covers).
+static QString albumLookupKey(const QString &artist, const QString &title)
+{
+    return QStringLiteral("album:%1:%2").arg(artist, title);
 }
 
 /// Quick-and-dirty XML tag stripper for backward-compat cache entries.
@@ -48,6 +55,7 @@ MetadataManager::MetadataManager(const QString &cachePath,
     , lrcmuxProvider_(new LrcmuxProvider(this))
     , unisonProvider_(new UnisonProvider(this))
     , lyricsFallback_(new LyricsOvhProvider(this))
+    , albumResolver_(new TrackAlbumResolver(this))
     , cache_(new CacheSqlite(cachePath))
     , musicDir_(musicDir)
 {
@@ -67,11 +75,22 @@ MetadataManager::MetadataManager(const QString &cachePath,
                 if (!pendingArtist_.isEmpty()) {
                     // During a refresh, keep old cache/display on failure.
                     if (!refreshingCover_)
-                        emit coverNotFound(pendingArtist_, pendingAlbum_);
+                        emit coverNotFound(pendingArtist_, pendingEmitAlbum_);
                     pendingArtist_.clear();
                     pendingAlbum_.clear();
                     refreshingCover_ = false;
                 }
+            });
+
+    // Релиз для стрима достигнут (или нет) — продолжаем тот же COVER-запрос.
+    connect(albumResolver_, &TrackAlbumResolver::albumFound, this,
+            [this](const QString &album) { onAlbumResolved(album); });
+    connect(albumResolver_, &TrackAlbumResolver::notFound, this,
+            [this]() { onAlbumResolved(QString()); });
+    connect(albumResolver_, &TrackAlbumResolver::error, this,
+            [this](const QString &msg) {
+                emit error(msg);
+                onAlbumResolved(QString());
             });
 
     // Forward lyrics signals
@@ -248,25 +267,121 @@ MetadataManager::~MetadataManager()
 }
 
 void MetadataManager::requestCover(const QString &artist, const QString &album,
-                                   const QString &uri)
+                                   const QString &uri, const QString &title)
 {
     const auto &cfg = Config::instance();
     if (!cfg.metadataEnabled())
         return;
 
-    // Check cache first
-    QString key = QString("cover:%1:%2").arg(artist, album);
-    QByteArray cached = cache_->get(key);
-    if (!cached.isEmpty()) {
-        emit coverReady(artist, album, cached);
+    pendingEmitAlbum_ = album;
+
+    // У радио album пуст, а весь каскад обложек (как и кеш cover:artist:album)
+    // ключуется парой artist/album: без альбома не находится ничего, даже когда
+    // трэк есть в локальной библиотеке.  Сначала достигаем релиз по трэку —
+    // дальше идёт штатная дорога, и обложка общего кеша не минует.
+    if (maybeResolveAlbum(artist, album, uri, title, /*skipCache=*/false))
         return;
+
+    startCoverFetch(artist, album, uri, /*skipCache=*/false);
+}
+
+bool MetadataManager::maybeResolveAlbum(const QString &artist, const QString &album,
+                                       const QString &uri, const QString &title,
+                                       bool skipCache)
+{
+    // Только стримы без альбома: локальные файлы идут ровно той же дорогой,
+    // что и до появления этого шага.
+    if (!album.isEmpty() || artist.isEmpty() || !StreamMeta::isStreamUri(uri))
+        return false;
+
+    // Ни релиза, ни трэка, по которому его достать, либо сеть выключена:
+    // каскад с пустым album — лотерея, а не поиск (провайдеры ищут по
+    // artist+album и на пустом альбоме отдают первый попавшийся релиз
+    // артиста, который затем надолго осядет в кеше).
+    if (title.isEmpty() || !Config::instance().metadataOnline()) {
+        finishCoverAsNotFound(artist);
+        return true;
+    }
+
+    // Соответствие трэк→релиз кешуем там же, где обложки: один и тот же
+    // заголовок в эфире возвращается часто, а онлайновый запрос нужен только
+    // ради имени альбома.
+    const QByteArray known = cache_->get(albumLookupKey(artist, title));
+    if (!known.isEmpty()) {
+        startCoverFetch(artist, QString::fromUtf8(known), uri, skipCache);
+        return true;
+    }
+
+    // Тот же трэк уже резолвится — второй запрос его же не перезапускаем
+    // (два потребителя одного трэка иначе отменили бы запрос друг друга).
+    if (resolvingAlbum_ && pendingArtist_ == artist && pendingTitleCover_ == title)
+        return true;
+
+    pendingArtist_ = artist;
+    pendingAlbum_.clear();
+    pendingTitleCover_ = title;
+    pendingCoverUri_ = uri;
+    pendingCoverSkipCache_ = skipCache;
+    resolvingAlbum_ = true;
+
+    albumResolver_->resolve(artist, title);
+    return true;
+}
+
+void MetadataManager::onAlbumResolved(const QString &album)
+{
+    if (!resolvingAlbum_)
+        return;   // слот уже перешёл к другому запросу
+    resolvingAlbum_ = false;
+
+    const QString title = pendingTitleCover_;
+    pendingTitleCover_.clear();
+
+    if (!album.isEmpty()) {
+        cache_->put(albumLookupKey(pendingArtist_, title), album.toUtf8());
+        startCoverFetch(pendingArtist_, album, pendingCoverUri_, pendingCoverSkipCache_);
+        return;
+    }
+
+    // Релиз не нашли — каскаду не на чем ключоваться.
+    finishCoverAsNotFound(pendingArtist_);
+}
+
+void MetadataManager::finishCoverAsNotFound(const QString &artist)
+{
+    // При принудительном обновлении прежнюю обложку не сбрасываем — как и
+    // тогда, когда провайдеры каскада ничего не принесли.
+    if (!refreshingCover_)
+        emit coverNotFound(artist, pendingEmitAlbum_);
+    pendingArtist_.clear();
+    pendingAlbum_.clear();
+    refreshingCover_ = false;
+}
+
+void MetadataManager::startCoverFetch(const QString &artist, const QString &album,
+                                      const QString &uri, bool skipCache)
+{
+    // Слот запроса переходит к каскаду: разрешение релиза больше не нужно.
+    resolvingAlbum_ = false;
+    pendingTitleCover_.clear();
+    pendingCoverUri_.clear();
+    pendingCoverSkipCache_ = false;
+
+    // Check cache first.  Разрешённый по трэку альбом — полноценный ключ:
+    // ту же картинку переиспользует локальная библиотека с этим альбомом.
+    if (!skipCache && !album.isEmpty()) {
+        QByteArray cached = cache_->get(QString("cover:%1:%2").arg(artist, album));
+        if (!cached.isEmpty()) {
+            emit coverReady(artist, pendingEmitAlbum_, cached);
+            return;
+        }
     }
 
     // Тот же artist/album уже в полёте — не обрываем и не перезапускаем.
     // Иначе два потребителя (coverWidget_ и nowPlaying_->cover_),
     // вызывающие requestCover для одного трэка, будут каскадно отменять
     // друг друга через AsyncDownload::cancel(), удваивая время загрузки.
-    if (pendingArtist_ == artist && pendingAlbum_ == album)
+    if (!skipCache && pendingArtist_ == artist && pendingAlbum_ == album)
         return;
 
     // Stash for signal forwarding
@@ -274,7 +389,7 @@ void MetadataManager::requestCover(const QString &artist, const QString &album,
     pendingAlbum_  = album;
 
     // Forward to CoverProvider (which handles local files first, then cascade)
-    coverProvider_->fetchCover(artist, album, uri);
+    coverProvider_->fetchCover(artist, album, uri, skipCache);
 }
 
 void MetadataManager::requestLyrics(const QString &artist, const QString &title,
@@ -330,20 +445,22 @@ void MetadataManager::setMusicDir(const QString &dir)
 }
 
 void MetadataManager::refreshCover(const QString &artist, const QString &album,
-                                   const QString &uri)
+                                   const QString &uri, const QString &title)
 {
     if (!Config::instance().metadataEnabled())
         return;
 
     // Mark as refresh so notFound doesn't destroy existing cache/display.
     refreshingCover_ = true;
+    pendingEmitAlbum_ = album;
 
-    // Bypass pending dedup and call the full provider pipeline directly.
-    pendingArtist_ = artist;
-    pendingAlbum_  = album;
+    // Стриму нужен релиз — без него каскаду нечего ключовать.  Алгоритм
+    // обновления при этом тот же: skipCache доходит до CoverProvider.
+    if (maybeResolveAlbum(artist, album, uri, title, /*skipCache=*/true))
+        return;
 
-    // Skip CoverProvider's own cache as well via skipCache flag.
-    coverProvider_->fetchCover(artist, album, uri, /*skipCache=*/true);
+    // Bypass pending dedup and the caches via the skipCache flag.
+    startCoverFetch(artist, album, uri, /*skipCache=*/true);
 }
 
 void MetadataManager::refreshLyrics(const QString &artist, const QString &title,
@@ -391,7 +508,9 @@ void MetadataManager::onCoverData(const QString &artist, const QString &album,
                                   const QByteArray &data)
 {
     cache_->put(QString("cover:%1:%2").arg(artist, album), data);
-    emit coverReady(artist, album, data);
+    // album — то, под чем реально искали (для стрима — разрешённый релиз);
+    // клиентам отвечаем их же запросом, см. pendingEmitAlbum_.
+    emit coverReady(artist, pendingEmitAlbum_, data);
 }
 
 void MetadataManager::onCoverNotFound(const QString &artist, const QString &album)
