@@ -2344,9 +2344,9 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
     </message>
     <message>
         <location filename="../src/streams/stream-browser.cpp" line="216"/>
-        <location filename="../src/streams/stream-browser.cpp" line="870"/>
-        <location filename="../src/streams/stream-browser.cpp" line="876"/>
-        <location filename="../src/streams/stream-browser.cpp" line="1445"/>
+        <location filename="../src/streams/stream-browser.cpp" line="882"/>
+        <location filename="../src/streams/stream-browser.cpp" line="888"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1457"/>
         <source>↻ Refresh</source>
         <translation>↻ Обновить</translation>
     </message>
@@ -2358,7 +2358,7 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
     <message>
         <location filename="../src/streams/stream-browser.cpp" line="226"/>
         <location filename="../src/streams/stream-browser.cpp" line="606"/>
-        <location filename="../src/streams/stream-browser.cpp" line="621"/>
+        <location filename="../src/streams/stream-browser.cpp" line="630"/>
         <source>✓ Validate</source>
         <translation>✓ Проверить</translation>
     </message>
@@ -2462,122 +2462,130 @@ Data will be re-fetched on the next refresh.</source>
         <translation>Проверка: %1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="627"/>
+        <location filename="../src/streams/stream-browser.cpp" line="638"/>
+        <source>Nothing to check — no station is due for validation yet</source>
+        <translation>Нечего проверять — ни одна станция ещё не созрела</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="641"/>
+        <source>Checked %1 of %2 stations — %3 dead in cache</source>
+        <translation>Проверено %1 из %2 станций — мёртвых в кэше: %3</translation>
+    </message>
+    <message>
         <source>Validation done — %1 stations, %2 dead</source>
-        <translation>Проверка завершена — %1 станций, %2 мёртвых</translation>
+        <translation type="vanished">Проверка завершена — %1 станций, %2 мёртвых</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="630"/>
         <source>Validation done</source>
-        <translation>Проверка завершена</translation>
+        <translation type="vanished">Проверка завершена</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="657"/>
+        <location filename="../src/streams/stream-browser.cpp" line="669"/>
         <source>%1: %2 — showing %3 of %4 stations (random sample)</source>
         <translation>%1: %2 — показано %3 из %4 станций (случайная выборка)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="661"/>
+        <location filename="../src/streams/stream-browser.cpp" line="673"/>
         <source>%1: %2 — %3 stations</source>
         <translation>%1: %2 — %3 станций</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="697"/>
+        <location filename="../src/streams/stream-browser.cpp" line="709"/>
         <source>Refreshing… %1 task(s) remaining</source>
         <translation>Обновление… осталось задач: %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="704"/>
+        <location filename="../src/streams/stream-browser.cpp" line="716"/>
         <source>Refreshing stations…</source>
         <translation>Обновляем станции…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="723"/>
+        <location filename="../src/streams/stream-browser.cpp" line="735"/>
         <source>Fetching stations…</source>
         <translation>Загружаем станции…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="740"/>
+        <location filename="../src/streams/stream-browser.cpp" line="752"/>
         <source>Fetching stations… %1 / %2 (%3%)</source>
         <translation>Загружаем станции… %1 / %2 (%3%)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="745"/>
+        <location filename="../src/streams/stream-browser.cpp" line="757"/>
         <source>Fetching stations… %1</source>
         <translation>Загружаем станции… %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="783"/>
+        <location filename="../src/streams/stream-browser.cpp" line="795"/>
         <source>Writing %1 stations to database…</source>
         <translation>Записываем %1 станций в базу…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="803"/>
+        <location filename="../src/streams/stream-browser.cpp" line="815"/>
         <source>M3U catalog missing — skipped</source>
         <translation>Каталог M3U отсутствует — пропущен</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="807"/>
+        <location filename="../src/streams/stream-browser.cpp" line="819"/>
         <source>Cloning M3U catalog (2.4 GB)…</source>
         <translation>Клонируем каталог M3U (2,4 ГБ)…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="810"/>
+        <location filename="../src/streams/stream-browser.cpp" line="822"/>
         <source>M3U clone failed — check network</source>
         <translation>Не удалось клонировать M3U — проверьте сеть</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="816"/>
+        <location filename="../src/streams/stream-browser.cpp" line="828"/>
         <source>Updating M3U catalog…</source>
         <translation>Обновляем каталог M3U…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="836"/>
+        <location filename="../src/streams/stream-browser.cpp" line="848"/>
         <source> · radio-browser fetch incomplete</source>
         <translation> · данные radio-browser загружены не полностью</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="838"/>
+        <location filename="../src/streams/stream-browser.cpp" line="850"/>
         <source> · %1 request(s) retried</source>
         <translation> · повторено запросов: %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="849"/>
+        <location filename="../src/streams/stream-browser.cpp" line="861"/>
         <source>Loaded — %1 stations (❐ deep scan in progress…)%2</source>
         <translation>Загружено — %1 станций (❐ идёт глубокое сканирование…)%2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="865"/>
+        <location filename="../src/streams/stream-browser.cpp" line="877"/>
         <source>Loaded — %1 stations, %2 genres%3</source>
         <translation>Загружено — %1 станций, %2 жанров%3</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="874"/>
+        <location filename="../src/streams/stream-browser.cpp" line="886"/>
         <source>Refresh complete</source>
         <translation>Обновление завершено</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="905"/>
+        <location filename="../src/streams/stream-browser.cpp" line="917"/>
         <source>Parsing genre files…</source>
         <translation>Разбираем файлы жанров…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="932"/>
+        <location filename="../src/streams/stream-browser.cpp" line="944"/>
         <source>Genre stations loaded — scanning subdirectories in background…</source>
         <translation>Станции по жанрам загружены — вложенные каталоги сканируются в фоне…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1282"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1294"/>
         <source>Scanning M3U files…</source>
         <translation>Сканируем файлы M3U…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1389"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1401"/>
         <source>Scanning M3U files… %1 / %2 stations</source>
         <translation>Сканируем файлы M3U… %1 / %2 станций</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1437"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1449"/>
         <source>M3U scan done — %1 stations total</source>
         <translation>Сканирование M3U завершено — всего %1 станций</translation>
     </message>
@@ -2671,22 +2679,27 @@ Data will be re-fetched on the next refresh.</source>
 <context>
     <name>StreamCacheValidator</name>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="105"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="106"/>
         <source>Cannot create network probe</source>
         <translation>Не удалось создать сетевой пробник</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="123"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="127"/>
         <source>Network unreachable — validation deferred</source>
         <translation>Сеть недоступна — проверка отложена</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="180"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="194"/>
         <source>Network back — resuming validation</source>
         <translation>Сеть появилась — проверка продолжается</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="309"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="219"/>
+        <source>No network after %1 s — validation abandoned</source>
+        <translation>Нет сети уже %1 с — проверка прекращена</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="395"/>
         <source>Network errors — validation paused, retrying in %1 s</source>
         <translation>Сетевые ошибки — проверка приостановлена, повтор через %1 с</translation>
     </message>

@@ -98,7 +98,7 @@ private slots:
     void onClearClicked();
     void onValidateClicked();
     void onValidationProgress(int checked, int total);
-    void onValidationFinished();
+    void onValidationFinished(int checked, int total, bool ranToCompletion);
     void onSourceFilterChanged(int index);
 
 private:

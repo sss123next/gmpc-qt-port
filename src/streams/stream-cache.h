@@ -142,6 +142,13 @@ public:
 
     /// Mark a station's check result.
     void updateCheckResult(const QString &uuid, bool ok);
+    /** @brief Record that a station was probed without reaching a verdict.
+     *
+     *  Bumps last_check_time only: lastcheckok and consecutive_failures keep
+     *  their previous value, because the response was neither an HTTP success
+     *  nor an HTTP failure (a bare ICY stream, for instance, answers with
+     *  something that does not parse as HTTP at all). */
+    void touchChecked(const QString &uuid);
     /// Mark a station as dead (consecutive_failures >= threshold).
     void markDead(const QString &uuid);
     /// Permanently remove stations dead longer than `days`.

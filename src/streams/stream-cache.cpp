@@ -196,8 +196,14 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
 
     sqlite3_exec(db, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
 
+    // Каталог обновляется, вердикты валидатора — нет.  "INSERT OR REPLACE"
+    // стирал бы last_check_time / last_ok_time / consecutive_failures / dead
+    // при каждом refresh (импорт ими не располагает и приносил бы нули), то
+    // есть результат проверки жил бы ровно до следующего обновления базы.
+    // Внутренние поля сбрасываются только когда сменился адрес: старый вердикт
+    // к новому URL отношения не имеет.
     const char *sql = R"(
-        INSERT OR REPLACE INTO stations
+        INSERT INTO stations
             (stationuuid, changeuuid, name, url, url_resolved,
              homepage, favicon, tags, countrycode, language,
              codec, bitrate, hls, lastcheckok,
@@ -205,6 +211,33 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
              last_check_time, last_ok_time, consecutive_failures, dead)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
                 ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+        ON CONFLICT(stationuuid) DO UPDATE SET
+            changeuuid  = excluded.changeuuid,
+            name        = excluded.name,
+            url         = excluded.url,
+            url_resolved = excluded.url_resolved,
+            homepage    = excluded.homepage,
+            favicon     = excluded.favicon,
+            tags        = excluded.tags,
+            countrycode = excluded.countrycode,
+            language    = excluded.language,
+            codec       = excluded.codec,
+            bitrate     = excluded.bitrate,
+            hls         = excluded.hls,
+            clickcount  = excluded.clickcount,
+            clicktrend  = excluded.clicktrend,
+            votes       = excluded.votes,
+            source      = excluded.source,
+            lastcheckok = CASE WHEN stations.url IS NOT excluded.url
+                               THEN excluded.lastcheckok ELSE stations.lastcheckok END,
+            last_check_time = CASE WHEN stations.url IS NOT excluded.url
+                               THEN '' ELSE stations.last_check_time END,
+            last_ok_time    = CASE WHEN stations.url IS NOT excluded.url
+                               THEN '' ELSE stations.last_ok_time END,
+            consecutive_failures = CASE WHEN stations.url IS NOT excluded.url
+                               THEN 0 ELSE stations.consecutive_failures END,
+            dead = CASE WHEN stations.url IS NOT excluded.url
+                               THEN 0 ELSE stations.dead END
     )";
 
     sqlite3_stmt *stmt = nullptr;
@@ -233,11 +266,18 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
         sqlite3_bind_int(stmt,  16, s.clicktrend);
         sqlite3_bind_int(stmt,  17, s.votes);
         sqlite3_bind_text(stmt, 18, toUtf8(s.source),       -1, SQLITE_TRANSIENT);
-        const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-        sqlite3_bind_text(stmt, 19, toUtf8(s.lastCheckTime.isValid()
-                            ? s.lastCheckTime.toString(Qt::ISODate) : now), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 20, toUtf8(s.lastOkTime.isValid()
-                            ? s.lastOkTime.toString(Qt::ISODate) : now), -1, SQLITE_TRANSIENT);
+        // '' означает «никогда не проверяли».  Подставлять сюда current time
+        // нельзя: выборка валидатора (StreamCache::stationsNeedingCheck) берёт
+        // станцию по возрасту last_check_time, и свежая метка времени прятала
+        // бы весь только что загруженный каталог от первой же проверки.
+        // Колонки NOT NULL, поэтому именно '' , а не NULL — constData() у
+        // пустого QByteArray указывает на терминирующий ноль, а не на nullptr.
+        const QByteArray checkTime = toUtf8(s.lastCheckTime.isValid()
+                                        ? s.lastCheckTime.toString(Qt::ISODate) : QString());
+        const QByteArray okTime    = toUtf8(s.lastOkTime.isValid()
+                                        ? s.lastOkTime.toString(Qt::ISODate) : QString());
+        sqlite3_bind_text(stmt, 19, checkTime.constData(),  -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 20, okTime.constData(),     -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt,  21, s.consecutiveFailures);
         sqlite3_bind_int(stmt,  22, s.dead ? 1 : 0);
 
@@ -589,6 +629,24 @@ void StreamCache::updateCheckResult(const QString &uuid, bool ok)
         sqlite3_bind_text(stmt, 2, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
     const int bindIdx = ok ? 3 : 2;
     sqlite3_bind_text(stmt, bindIdx, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+void StreamCache::touchChecked(const QString &uuid)
+{
+    if (!db_) return;
+
+    // Только отметка времени: lastcheckok и consecutive_failures остаются
+    // как были — вердикта на этот ответ не было.
+    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+            "UPDATE stations SET last_check_time = ? WHERE stationuuid = ?",
+            -1, &stmt, nullptr) != SQLITE_OK) return;
+
+    sqlite3_bind_text(stmt, 1, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 }

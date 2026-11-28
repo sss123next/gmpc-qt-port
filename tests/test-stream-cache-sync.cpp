@@ -303,6 +303,83 @@ TEST_CASE("bulk upsert idempotency — same batch inserted N times") {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
+// ── Upsert must not swallow validator verdicts ────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("upsert preserves check verdicts — refresh must not resurrect the dead") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/verdict.db");
+
+    StreamCache cache;
+    REQUIRE(cache.open(dbPath));
+
+    // Станция с уже вынесенным вердиктом: три месяца назад была жива, два провала.
+    const QDateTime checked = QDateTime::currentDateTimeUtc().addDays(-3);
+    auto seeded = makeStation(1, QStringLiteral("verdict"));
+    seeded.lastCheckTime       = checked;
+    seeded.lastOkTime          = checked;
+    seeded.consecutiveFailures = 2;
+    cache.upsertStations({seeded});
+
+    // Импорт каталога: внутренних полей у него нет (даты невалидны, failures 0,
+    // dead false), изменилось только имя.
+    auto fromCatalogue = makeStation(1, QStringLiteral("verdict"));
+    fromCatalogue.name = QStringLiteral("Renamed by catalogue");
+
+    cache.upsertStations({fromCatalogue});
+
+    auto after = cache.station(QStringLiteral("sync-uuid-1"));
+    REQUIRE(after.has_value());
+    CHECK(after->name == QStringLiteral("Renamed by catalogue"));   // каталог применился
+    CHECK(after->consecutiveFailures == 2);
+    const qint64 drift = after->lastCheckTime.secsTo(checked);
+    CHECK(drift > -2);                    // не «сейчас» и не «никогда»
+    CHECK(drift < 2);
+    CHECK_FALSE(after->dead);
+
+    // Мёртвая станция переживает refresh — раньше "INSERT OR REPLACE" воскрешал
+    // её на каждом обновлении базы, обнуляя результат валидации.
+    cache.markDead(QStringLiteral("sync-uuid-1"));
+    cache.upsertStations({fromCatalogue});
+    CHECK(cache.station(QStringLiteral("sync-uuid-1"))->dead == true);
+
+    // Смена адреса — единственный случай, когда старый вердикт аннулируется.
+    auto moved = fromCatalogue;
+    moved.url = QStringLiteral("http://sync.example/moved");
+    cache.upsertStations({moved});
+    after = cache.station(QStringLiteral("sync-uuid-1"));
+    REQUIRE(after.has_value());
+    CHECK_FALSE(after->dead);
+    CHECK(after->consecutiveFailures == 0);
+    CHECK_FALSE(after->lastCheckTime.isValid());
+
+    cache.close();
+}
+
+TEST_CASE("fresh import is 'never checked', not 'checked right now'") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+
+    StreamCache cache;
+    REQUIRE(cache.open(tmp.path() + QStringLiteral("/fresh.db")));
+
+    // Так выглядит станция, пришедшая из radio-browser: last_check_time ей
+    // неоткуда взять.  Метка «сейчас» в этом поле прятала весь каталог от
+    // валидатора — выборка по возрасту не возвращала ни одной станции.
+    cache.upsertStations({makeStation(7, QStringLiteral("fresh"))});
+
+    const auto st = cache.station(QStringLiteral("sync-uuid-7"));
+    REQUIRE(st.has_value());
+    CHECK_FALSE(st->lastCheckTime.isValid());
+    CHECK_FALSE(st->lastOkTime.isValid());
+
+    CHECK(cache.stationsNeedingCheck(kStreamValidatorMinAgeSec,
+                                     kStreamValidatorBatchSize).size() == 1);
+    cache.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
 // ── Facet consistency ────────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 

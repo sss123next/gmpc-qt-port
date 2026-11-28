@@ -43,6 +43,14 @@ inline constexpr int kStreamValidatorBatchSize = 500;
 /// Max consecutive failures before marking a station dead.
 inline constexpr int kStreamMaxConsecutiveFailures = 3;
 
+/// Timeout of the HEAD the validator sends per station.
+inline constexpr int kStreamHeadProbeTimeoutMs = 10000;
+
+/// Timeout of the GET that repeats a probe whose HEAD answered 405/501.  The
+/// connection is cut as soon as the headers are in, so this only bounds a
+/// server that accepts the request and then never answers it.
+inline constexpr int kStreamGetProbeTimeoutMs = 5000;
+
 /// Purge dead stations older than this many days.
 inline constexpr int kStreamPurgeDeadDays = 30;
 

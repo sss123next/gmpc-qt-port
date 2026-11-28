@@ -616,18 +616,30 @@ void StreamBrowser::onValidationProgress(int checked, int total)
     statusLabel_->setText(tr("Validating: %1 / %2").arg(checked).arg(total));
 }
 
-void StreamBrowser::onValidationFinished()
+void StreamBrowser::onValidationFinished(int checked, int total, bool ranToCompletion)
 {
+    if (!ranToCompletion) {
+        // Запросы к станциям не уходили вовсе (сети нет) либо прогон сдался
+        // после исчерпания повторов пробы.  Это не «проверка завершена», а
+        // «проверка не началась»; networkUnavailable уже поднял «✓ Retry».
+        if (refreshing_)
+            validateBtn_->setEnabled(false);
+        return;
+    }
+
     validateBtn_->setText(tr("✓ Validate"));
     if (refreshing_)
         validateBtn_->setEnabled(false);   // it was only left up for Cancel
-    if (cache_) {
-        const auto st = cache_->stats();
+
+    if (checked == 0) {
+        // Пустой пакет.  Раньше именно здесь писалось «Validation done — 1.5 M
+        // stations»: в статус шёл размер базы, а не результат работы.
         statusLabel_->setText(
-            tr("Validation done — %1 stations, %2 dead")
-            .arg(st.totalStations).arg(st.deadStations));
+            tr("Nothing to check — no station is due for validation yet"));
     } else {
-        statusLabel_->setText(tr("Validation done"));
+        const int dead = cache_ ? cache_->stats().deadStations : 0;
+        statusLabel_->setText(tr("Checked %1 of %2 stations — %3 dead in cache")
+                                  .arg(checked).arg(total).arg(dead));
     }
     QTimer::singleShot(8000, this, [this]() { updateStatusText(); });
 }

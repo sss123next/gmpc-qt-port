@@ -2332,9 +2332,9 @@ Gnome Music Player Client 的 Qt 移植版本。
     </message>
     <message>
         <location filename="../src/streams/stream-browser.cpp" line="216"/>
-        <location filename="../src/streams/stream-browser.cpp" line="870"/>
-        <location filename="../src/streams/stream-browser.cpp" line="876"/>
-        <location filename="../src/streams/stream-browser.cpp" line="1445"/>
+        <location filename="../src/streams/stream-browser.cpp" line="882"/>
+        <location filename="../src/streams/stream-browser.cpp" line="888"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1457"/>
         <source>↻ Refresh</source>
         <translation>↻ 刷新</translation>
     </message>
@@ -2346,7 +2346,7 @@ Gnome Music Player Client 的 Qt 移植版本。
     <message>
         <location filename="../src/streams/stream-browser.cpp" line="226"/>
         <location filename="../src/streams/stream-browser.cpp" line="606"/>
-        <location filename="../src/streams/stream-browser.cpp" line="621"/>
+        <location filename="../src/streams/stream-browser.cpp" line="630"/>
         <source>✓ Validate</source>
         <translation>✓ 校验</translation>
     </message>
@@ -2450,122 +2450,130 @@ Data will be re-fetched on the next refresh.</source>
         <translation>正在校验：%1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="627"/>
+        <location filename="../src/streams/stream-browser.cpp" line="638"/>
+        <source>Nothing to check — no station is due for validation yet</source>
+        <translation>没有需要检查的电台：尚无电台到达验证时间</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="641"/>
+        <source>Checked %1 of %2 stations — %3 dead in cache</source>
+        <translation>已检查 %1/%2 个电台 — 缓存中有 %3 个已失效</translation>
+    </message>
+    <message>
         <source>Validation done — %1 stations, %2 dead</source>
-        <translation>校验完成 —— %1 家电台，%2 家失效</translation>
+        <translation type="vanished">校验完成 —— %1 家电台，%2 家失效</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="630"/>
         <source>Validation done</source>
-        <translation>校验完成</translation>
+        <translation type="vanished">校验完成</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="657"/>
+        <location filename="../src/streams/stream-browser.cpp" line="669"/>
         <source>%1: %2 — showing %3 of %4 stations (random sample)</source>
         <translation>%1：%2 —— 显示 %4 家电台中的 %3 家（随机抽样）</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="661"/>
+        <location filename="../src/streams/stream-browser.cpp" line="673"/>
         <source>%1: %2 — %3 stations</source>
         <translation>%1：%2 —— %3 家电台</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="697"/>
+        <location filename="../src/streams/stream-browser.cpp" line="709"/>
         <source>Refreshing… %1 task(s) remaining</source>
         <translation>正在刷新… 剩余 %1 个任务</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="704"/>
+        <location filename="../src/streams/stream-browser.cpp" line="716"/>
         <source>Refreshing stations…</source>
         <translation>正在刷新电台…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="723"/>
+        <location filename="../src/streams/stream-browser.cpp" line="735"/>
         <source>Fetching stations…</source>
         <translation>正在获取电台…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="740"/>
+        <location filename="../src/streams/stream-browser.cpp" line="752"/>
         <source>Fetching stations… %1 / %2 (%3%)</source>
         <translation>正在获取电台… %1 / %2 (%3%)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="745"/>
+        <location filename="../src/streams/stream-browser.cpp" line="757"/>
         <source>Fetching stations… %1</source>
         <translation>正在获取电台… %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="783"/>
+        <location filename="../src/streams/stream-browser.cpp" line="795"/>
         <source>Writing %1 stations to database…</source>
         <translation>正在将 %1 家电台写入数据库…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="803"/>
+        <location filename="../src/streams/stream-browser.cpp" line="815"/>
         <source>M3U catalog missing — skipped</source>
         <translation>缺少 M3U 目录——已跳过</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="807"/>
+        <location filename="../src/streams/stream-browser.cpp" line="819"/>
         <source>Cloning M3U catalog (2.4 GB)…</source>
         <translation>正在克隆 M3U 目录（2.4 GB）…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="810"/>
+        <location filename="../src/streams/stream-browser.cpp" line="822"/>
         <source>M3U clone failed — check network</source>
         <translation>M3U 克隆失败——请检查网络</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="816"/>
+        <location filename="../src/streams/stream-browser.cpp" line="828"/>
         <source>Updating M3U catalog…</source>
         <translation>正在更新 M3U 目录…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="836"/>
+        <location filename="../src/streams/stream-browser.cpp" line="848"/>
         <source> · radio-browser fetch incomplete</source>
         <translation> · radio-browser 数据未完整获取</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="838"/>
+        <location filename="../src/streams/stream-browser.cpp" line="850"/>
         <source> · %1 request(s) retried</source>
         <translation> · 重试了 %1 个请求</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="849"/>
+        <location filename="../src/streams/stream-browser.cpp" line="861"/>
         <source>Loaded — %1 stations (❐ deep scan in progress…)%2</source>
         <translation>已加载 —— %1 家电台（❐ 正在深度扫描…）%2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="865"/>
+        <location filename="../src/streams/stream-browser.cpp" line="877"/>
         <source>Loaded — %1 stations, %2 genres%3</source>
         <translation>已加载 —— %1 家电台、%2 个流派%3</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="874"/>
+        <location filename="../src/streams/stream-browser.cpp" line="886"/>
         <source>Refresh complete</source>
         <translation>刷新完成</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="905"/>
+        <location filename="../src/streams/stream-browser.cpp" line="917"/>
         <source>Parsing genre files…</source>
         <translation>正在解析流派文件…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="932"/>
+        <location filename="../src/streams/stream-browser.cpp" line="944"/>
         <source>Genre stations loaded — scanning subdirectories in background…</source>
         <translation>按流派的电台已加载——正在后台扫描子目录…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1282"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1294"/>
         <source>Scanning M3U files…</source>
         <translation>正在扫描 M3U 文件…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1389"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1401"/>
         <source>Scanning M3U files… %1 / %2 stations</source>
         <translation>正在扫描 M3U 文件… %1 / %2 家电台</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1437"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1449"/>
         <source>M3U scan done — %1 stations total</source>
         <translation>M3U 扫描完成——共 %1 家电台</translation>
     </message>
@@ -2659,22 +2667,27 @@ Data will be re-fetched on the next refresh.</source>
 <context>
     <name>StreamCacheValidator</name>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="105"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="106"/>
         <source>Cannot create network probe</source>
         <translation>无法创建网络探测</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="123"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="127"/>
         <source>Network unreachable — validation deferred</source>
         <translation>网络不可达——校验已推迟</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="180"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="194"/>
         <source>Network back — resuming validation</source>
         <translation>网络已恢复——继续校验</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-cache-validator.cpp" line="309"/>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="219"/>
+        <source>No network after %1 s — validation abandoned</source>
+        <translation>%1 秒内网络未恢复 — 已放弃验证</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-cache-validator.cpp" line="395"/>
         <source>Network errors — validation paused, retrying in %1 s</source>
         <translation>网络出错——校验已暂停，%1 秒后重试</translation>
     </message>

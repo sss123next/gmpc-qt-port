@@ -90,7 +90,7 @@ void StreamCacheValidator::start()
 {
     if (running_) return;
     if (!cache_ || !cache_->isOpen()) {
-        emit finished();
+        emit finished(0, 0, false);
         return;
     }
 
@@ -98,13 +98,14 @@ void StreamCacheValidator::start()
     running_   = true;
     cancelled_ = false;
     paused_    = false;
+    probeRetries_             = 0;
     consecutiveNetworkErrors_ = 0;
 
     QNetworkReply *probe = probeNetwork();
     if (!probe) {
         emit warning(tr("Cannot create network probe"));
         running_ = false;
-        emit finished();
+        emit finished(0, 0, false);
         return;
     }
 
@@ -119,10 +120,13 @@ void StreamCacheValidator::start()
         reply->deleteLater();
 
         if (!reachable) {
+            // Не «работа сделана»: запросы к станциям не уходили вообще.
+            // ranToCompletion=false — чтобы UI не выдал «проверка завершена»
+            // там, где ничего не начиналось.
             emit networkUnavailable();
             emit warning(tr("Network unreachable — validation deferred"));
             running_ = false;
-            emit finished();
+            emit finished(0, 0, false);
             return;
         }
 
@@ -132,7 +136,7 @@ void StreamCacheValidator::start()
 
         if (stations.isEmpty()) {
             running_ = false;
-            emit finished();
+            emit finished(0, 0, true);
             return;
         }
 
@@ -153,6 +157,13 @@ void StreamCacheValidator::cancel()
     cancelled_ = true;
     paused_    = false;
     retryTimer_->stop();
+
+    // Ответы ниже дисконнектятся, так что handleReply() уже не отработает и
+    // сбросить running_ не сможет.  Без этого флага «✓ Validate» после отмены
+    // нажималась бы впустую: start() выходит из `if (running_) return;`.
+    running_ = false;
+    queue_.clear();
+    inflight_.clear();
 
     // Abort and disconnect network probe.
     if (networkProbeReply_) {
@@ -177,6 +188,9 @@ void StreamCacheValidator::resume()
     paused_ = false;
     retryTimer_->stop();
     consecutiveNetworkErrors_ = 0;
+    // Окно могло стечь, пока мы ждали сеть, а очередь к тому моменту уже
+    // пуста — тогда пакет закрыт и «возобновляем» announcing не нужно.
+    if (!running_) return;
     emit warning(tr("Network back — resuming validation"));
     refillWindow();
 }
@@ -191,11 +205,26 @@ void StreamCacheValidator::onNetworkProbeFinished()
 
     if (probeSucceeded(reply)) {
         reply->deleteLater();
+        probeRetries_ = 0;
         resume();
-    } else {
-        reply->deleteLater();
-        retryTimer_->start(kNetworkRetryIntervalMs);
+        return;
     }
+
+    reply->deleteLater();
+
+    // Таймер перезапускался бессрочно: машина без сети долбила 1.1.1.1 каждые
+    // 30 с, сколько живо приложение, а состояние «пауза» переживало любой
+    // дедлайн.  После kMaxNetworkProbeRetries попыток прогон сдаётся вслух.
+    if (++probeRetries_ >= kMaxNetworkProbeRetries) {
+        emit warning(tr("No network after %1 s — validation abandoned")
+                         .arg(kNetworkRetryIntervalMs / 1000 * kMaxNetworkProbeRetries));
+        running_ = false;
+        paused_  = false;
+        emit finished(checked_, total_, false);
+        return;
+    }
+
+    retryTimer_->start(kNetworkRetryIntervalMs);
 }
 
 // ── Core processing ────────────────────────────────────────────────────────
@@ -206,38 +235,89 @@ void StreamCacheValidator::refillWindow()
 
     while (!queue_.isEmpty() && inflight_.size() < kMaxConcurrent) {
         const auto station = queue_.dequeue();
-        inflight_.insert(station.stationuuid);
-
-        const QString targetUrl = station.urlResolved.isEmpty()
-                                      ? station.url
-                                      : station.urlResolved;
-
-        QNetworkRequest req{QUrl(targetUrl)};
-        req.setRawHeader("User-Agent", kStreamUserAgent);
-        req.setTransferTimeout(10000);
-
-        QNetworkReply *reply = nam_->head(req);
-        inflightReplies_.insert(reply);
-
-        connect(reply, &QNetworkReply::finished, this,
-                [this, reply, uuid = station.stationuuid]() {
-            handleReply(reply, uuid);
-        });
+        sendProbe(station, /*useGet=*/false);
     }
+
+    // Окно могло оказаться пустым, а очередь — уже пустой (типично после
+    // паузы, когда дренировали последние ответы).  Тогда конец пакета не
+    // наступил бы никогда: в handleReply() мы уже не попадём.
+    finishIfDone();
 }
 
-void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid)
+void StreamCacheValidator::sendProbe(const CachedStation &station, bool useGet)
+{
+    const QString targetUrl = station.urlResolved.isEmpty()
+                                  ? station.url
+                                  : station.urlResolved;
+
+    QNetworkRequest req{QUrl(targetUrl)};
+    req.setRawHeader("User-Agent", kStreamUserAgent);
+    req.setTransferTimeout(useGet ? kStreamGetProbeTimeoutMs : kStreamHeadProbeTimeoutMs);
+
+    QNetworkReply *reply = useGet ? nam_->get(req) : nam_->head(req);
+    if (useGet) {
+        // GET оставался бы открытым на весь льющийся стрим: обрываем, как
+        // только получены заголовки — вердикт именно в них.
+        connect(reply, &QNetworkReply::metaDataChanged, reply, [reply]() {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid())
+                QTimer::singleShot(0, reply, [reply]() { reply->abort(); });
+        });
+    }
+
+    inflight_.insert(station.stationuuid, station);
+    inflightReplies_.insert(reply);
+
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, uuid = station.stationuuid, useGet]() {
+        handleReply(reply, uuid, useGet);
+    });
+}
+
+void StreamCacheValidator::finishIfDone()
+{
+    if (!running_ || paused_ || cancelled_) return;
+    if (!inflight_.isEmpty() || !queue_.isEmpty()) return;
+
+    if (cache_ && cache_->isOpen())
+        cache_->purgeDead(kStreamPurgeDeadDays);
+
+    running_ = false;
+    retryTimer_->stop();
+    emit finished(checked_, total_, true);
+}
+
+void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid, bool fromGet)
 {
     // Always remove from tracking sets first.
     inflightReplies_.remove(reply);
-    inflight_.remove(uuid);
+    const auto it = inflight_.find(uuid);
+    if (it == inflight_.end()) {
+        // Окно уже сброшено (отмена) — вердикт записывать некому.
+        reply->deleteLater();
+        return;
+    }
+    const CachedStation station = it.value();
+    inflight_.erase(it);
 
-    bool wasNetworkError = false;
+    const int status = reply->attribute(
+        QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
-    if (reply->error() == QNetworkReply::NoError) {
+    // 405/501 на HEAD — это отказ от метода, а не мёртвая станция: HEAD не
+    // реализуют многие icecast/shoutcast-эндпоинты, и три таких ответа подряд
+    // раньше хоронили живую станцию (kStreamMaxConsecutiveFailures = 3).
+    // Вердикт отдаст GET.
+    if (!fromGet && (status == 405 || status == 501)) {
+        reply->deleteLater();
+        sendProbe(station, /*useGet=*/true);
+        return;
+    }
+
+    // Операционный abort — наш собственный, сразу после заголовков GET'а.
+    const bool selfAbort = fromGet
+        && reply->error() == QNetworkReply::OperationCanceledError && status > 0;
+
+    if (reply->error() == QNetworkReply::NoError || selfAbort) {
         // ── HTTP success (2xx/3xx) ────────────────────────────────────
-        const int status = reply->attribute(
-            QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const bool ok = (status >= 200 && status < 400);
 
         if (cache_->isOpen())
@@ -256,7 +336,6 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
 
     } else if (isNetworkError(reply->error())) {
         // ── Network-level failure — do NOT touch station DB record. ────
-        wasNetworkError = true;
         consecutiveNetworkErrors_++;
         checked_++;
         emit stationStatusChanged(uuid, false);
@@ -267,6 +346,18 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
             reply->deleteLater();
             return;  // Don't refill — pauseForNetwork handles recovery.
         }
+
+    } else if (status == 0) {
+        // ── Ответ не разобран как HTTP (голый ICY-поток и т. п.). ──────
+        // Ни «жива», ни «мертва»: вердикта нет.  Отметку времени ставим,
+        // иначе станция с вечным «не проверено» вытесняла бы из пакета всё
+        // остальное, а счётчик провалов не трогаем — за живую станцию он
+        // раньше и так считался.
+        if (cache_->isOpen())
+            cache_->touchChecked(uuid);
+        checked_++;
+        consecutiveNetworkErrors_ = 0;
+        emit progress(checked_, total_);
 
     } else {
         // ── HTTP-level error (4xx, 5xx) — the station is failing. ─────
@@ -287,23 +378,18 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
 
     reply->deleteLater();
 
-    // ── Batch complete? ───────────────────────────────────────────────
-    if (inflight_.isEmpty() && queue_.isEmpty()) {
-        if (cache_->isOpen())
-            cache_->purgeDead(kStreamPurgeDeadDays);
-        running_ = false;
-        if (!cancelled_)
-            emit finished();
-        return;
-    }
-
-    // Continue unless we just paused or cancelled.
+    // Конец пакета определяет finishIfDone() — из refillWindow() ниже или из
+    // ветки паузы после resume().  На паузе и отмене не продолжаем.
     if (!paused_ && !cancelled_)
         refillWindow();
 }
 
 void StreamCacheValidator::pauseForNetwork()
 {
+    // Дренирующиеся in-flight ответы попадают сюда и повторно: без guard'а
+    // второй «retrying in 30 s» перезапускал таймер и удваивал предупреждение.
+    if (paused_) return;
+
     paused_ = true;
     emit networkUnavailable();
     emit warning(tr("Network errors — validation paused, retrying in %1 s")
