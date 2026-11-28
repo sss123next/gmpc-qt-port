@@ -845,6 +845,19 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
              && lastSong_.id >= 0)
         song = &lastSong_;   // use cached when model is empty
 
+    // For streams (ICY/SHOUTcast), MPD updates tags in-place without changing
+    // the queue entry.  Fetch live data via currentsong so TrackKey::revision
+    // reflects actual ICY metadata changes.
+    if (song && (song->uri.startsWith(QLatin1String("http://"))
+              || song->uri.startsWith(QLatin1String("https://"))
+              || song->uri.startsWith(QLatin1String("rtmp://")))) {
+        auto live = cmds_->currentSong();
+        if (live) {
+            lastSong_ = *live;   // overwrite cached copy with live tags
+            song = &lastSong_;
+        }
+    }
+
     trayIcon_->updateStatus(s, song);
 
     // Only update song-dependent widgets when the song actually changes.
