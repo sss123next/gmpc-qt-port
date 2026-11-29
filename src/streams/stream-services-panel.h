@@ -81,6 +81,8 @@ public:
     int logLineCount() const;
     /// Значок строки источника («✓», «✗», …); пусто, если такой строки нет.
     QString statusOf(const QString &checkName) const;
+    /// Подпись строки источника (label из реестра); пусто, если строки нет.
+    QString nameOf(const QString &checkName) const;
     /// Текст строки состояния источника (адрес + последнее, что известно).
     QString detailOf(const QString &checkName) const;
 

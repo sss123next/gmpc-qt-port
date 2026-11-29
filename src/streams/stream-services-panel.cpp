@@ -69,7 +69,7 @@ StreamServicesPanel::StreamServicesPanel(OnlineCatalogList *catalogs,
                 continue;
             const QString service = QString::fromLatin1(src->serviceName());
             const OnlineService *rec = findOnlineService(service);
-            const QString about = rec ? QString::fromLatin1(rec->description)
+            const QString about = rec ? QString::fromUtf8(rec->description)
                                       : tr("no description in the registry");
             addRow(streamServiceCheckName(service), streamServiceLabel(service),
                    QStringLiteral("%1\n%2").arg(src->baseUrl(), about), service);
@@ -206,6 +206,14 @@ QString StreamServicesPanel::detailOf(const QString &checkName) const
     for (const ServiceRow &row : rows_)
         if (row.checkName == checkName)
             return row.detail ? row.detail->text() : QString();
+    return {};
+}
+
+QString StreamServicesPanel::nameOf(const QString &checkName) const
+{
+    for (const ServiceRow &row : rows_)
+        if (row.checkName == checkName)
+            return row.name ? row.name->text() : QString();
     return {};
 }
 

@@ -444,11 +444,13 @@ void PreferencesDialog::setupUi()
     onlineLay->setContentsMargins(0, 0, 0, 0);
     onlineLay->setSpacing(2);
     for (const OnlineService &svc : kOnlineServices) {
-        auto *box = new QCheckBox(QString::fromLatin1(svc.label), this);
+        auto *box = new QCheckBox(QString::fromUtf8(svc.label), this);
         // Имя подписи — для человека, а настройку ключует svc.name: он же
         // пишется в базу.  Описание — данные реестра, не строка интерфейса:
         // переводить его здесь некому, и lupdate его всё равно не увидит.
-        box->setToolTip(QString::fromLatin1(svc.description));
+        // Декодируется UTF-8: в описаниях есть em dash, и fromLatin1 показал
+        // бы в подсказке его байты тремя отдельными символами.
+        box->setToolTip(QString::fromUtf8(svc.description));
         onlineLay->addWidget(box);
         streamOnlineSources_.append(box);
     }

@@ -152,9 +152,19 @@ inline constexpr int kStreamCatalogTimeoutMs = 20000;
 
 /// One online station directory the tree can search.
 struct OnlineService {
-    const char *name;        ///< written to searches.service and search_stations.source
-    const char *label;       ///< как каталог подписан в предпроверке и на вкладке
-    const char *description; ///< what the services panel shows about it
+    /** @brief Имя каталога: пишется в searches.service и
+     *  search_stations.source, поэтому только ASCII — из него ключ.
+     */
+    const char *name;
+    /** @brief Текст для человека: как каталог подписан в предпроверке и на
+     *  вкладке (label) и что панель рассказывает о нём (description).
+     *
+     *  Исходники — UTF-8, так что декодировать строго QString::fromUtf8:
+     *  fromLatin1 отдаёт по символу на байт, и em dash из описания SomaFM
+     *  приезжает на экран как «â» плюс два нечитаемых символа.  Имена от этого
+     *  правила освобождены — они не печатаются как текст, а сравниваются. */
+    const char *label;
+    const char *description;
     /** @brief Включён ли каталог на машине, где настройку ещё не трогали.
      *
      *  Хранится, наоборот, список выключенных
@@ -208,7 +218,7 @@ inline const OnlineService *findOnlineService(const QString &name)
 inline QString streamServiceLabel(const QString &name)
 {
     const OnlineService *svc = findOnlineService(name);
-    return svc ? QString::fromLatin1(svc->label) : name;
+    return svc ? QString::fromUtf8(svc->label) : name;
 }
 
 /** @brief Hours after which a saved search is drawn as stale.

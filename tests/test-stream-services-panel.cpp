@@ -173,6 +173,43 @@ TEST_CASE("Services panel: the log is a ring, and empty lines do not count") {
     CHECK(panel.logLineCount() == 0);
 }
 
+TEST_CASE("Services panel: registry text reaches the row as UTF-8, not Latin-1") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    RadioBrowserApi api;
+    LocalM3uCatalog m3u;
+    m3u.setBaseDir(dir.path());
+    StreamSources sources(&api);
+    StreamServicesPanel panel(&sources.list, &api, &m3u);
+
+    // Описания SomaFM и YP написаны em dash — это три байта (e2 80 94).
+    // fromLatin1 берёт по символу на байт, и на экран приезжает «â» плюс две
+    // нечитаемые точки: тот самый мусор, который увидели на вкладке.  У
+    // radio-browser описание ASCII, поэтому и мусор был только у двух каталогов.
+    CHECK(panel.detailOf(streamServiceCheckName(kServiceSomaFm)).contains(
+        QStringLiteral("SomaFM channels \u2014 51 of them, curated")));
+    CHECK(panel.detailOf(streamServiceCheckName(kServiceIcecastYp)).contains(
+        QStringLiteral("Icecast directory (YP) \u2014 9.4 MB dump, ~33k entries")));
+
+    // Граница на будущее, а не на два сегодняшних каталога: в том, что панель
+    // печатает про каталог, не должно быть нечитаемых кодовых точек.  Смена
+    // кодировки на Latin-1 в любом из мест даёт именно их, независимо от того,
+    // какой символ в реестре придумает следующий автор.
+    for (const OnlineService &svc : kOnlineServices) {
+        const QString check = streamServiceCheckName(QString::fromLatin1(svc.name));
+        const QString shown = panel.nameOf(check) + QLatin1Char('\n') + panel.detailOf(check);
+        REQUIRE_FALSE(shown.isEmpty());
+        for (const QChar &ch : shown) {
+            const bool readable = ch == QLatin1Char('\n') || ch.isPrint();
+            CHECK_MESSAGE(readable,
+                          QStringLiteral("U+%1 в строке %2")
+                              .arg(QString::number(static_cast<uint>(ch.unicode()), 16))
+                              .arg(check));
+        }
+    }
+}
+
 int main(int argc, char *argv[])
 {
     doctest::Context ctx(argc, argv);
