@@ -12,7 +12,7 @@
 
 /// User-Agent for all HTTP requests from the streams module.
 inline constexpr auto kStreamUserAgent =
-    "gmpc-qt/0.5.1 (https://github.com/LLLrrrrrrrr/gmpc-qt)";
+    "gmpc-qt/1.0.0 (https://github.com/LLLrrrrrrrr/gmpc-qt)";
 
 /// Default base URL for Radio-Browser API.
 inline constexpr auto kRadioBrowserDefaultBase = "https://de1.api.radio-browser.info";

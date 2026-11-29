@@ -44,7 +44,7 @@ int main(int argc, char *argv[])
     // Must be created early so that QCommandLineParser can use it.
     QApplication app(argc, argv);
     app.setApplicationName("gmpc-qt");
-    app.setApplicationVersion("0.5.1");
+    app.setApplicationVersion("1.0.0");
     app.setOrganizationName("gmpc-qt");
 
     // ── Load translations ────────────────────────────────────────────
