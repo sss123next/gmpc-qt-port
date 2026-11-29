@@ -32,6 +32,9 @@ static sqlite3 *openWorkerDb(const QString &path)
     sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
     sqlite3_busy_timeout(db, 5000);
+    // На каждое соединение своё: этот поток удаляет таблицы поиска (clearAll),
+    // а каскад без включённых внешних ключей не работает.
+    sqlite3_exec(db, "PRAGMA foreign_keys=ON", nullptr, nullptr, nullptr);
     return db;
 }
 
@@ -90,6 +93,51 @@ CREATE TABLE IF NOT EXISTS source_meta (
 );
 )";
 
+/** @brief v2: сохранённые онлайн-поиски.
+ *
+ *  Запрос и его результаты живут отдельно: запрос — строка с именем сервиса и
+ *  временем обновления (её показывает дерево), результаты — снимок на момент
+ *  поиска.  Вторичный поиск по тому же тексту заменяет снимок, а не дополняет:
+ *  станцию, которую сервис перестал выдавать, нельзя показывать вечно.
+ *
+ *  Метки времени — UTC (datetime('now')), сравнивать их надо с
+ *  QDateTime::currentDateTimeUtc().
+ */
+static const char *kSchemaV2 = R"(
+CREATE TABLE IF NOT EXISTS searches (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    query        TEXT NOT NULL,
+    service      TEXT NOT NULL DEFAULT 'all',
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(query)
+);
+
+CREATE TABLE IF NOT EXISTS search_stations (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    search_id    INTEGER NOT NULL REFERENCES searches(id) ON DELETE CASCADE,
+    stationuuid  TEXT NOT NULL DEFAULT '',
+    name         TEXT NOT NULL DEFAULT '',
+    url          TEXT NOT NULL DEFAULT '',
+    url_resolved TEXT NOT NULL DEFAULT '',
+    homepage     TEXT NOT NULL DEFAULT '',
+    favicon      TEXT NOT NULL DEFAULT '',
+    tags         TEXT NOT NULL DEFAULT '',
+    countrycode  TEXT NOT NULL DEFAULT '',
+    language     TEXT NOT NULL DEFAULT '',
+    codec        TEXT NOT NULL DEFAULT '',
+    bitrate      INTEGER NOT NULL DEFAULT 0,
+    hls          INTEGER NOT NULL DEFAULT 0,
+    clickcount   INTEGER NOT NULL DEFAULT 0,
+    source       TEXT NOT NULL DEFAULT 'radio-browser',
+    -- Один и тот же поток, выданный двумя сервисами — одна строка поиска.
+    UNIQUE(search_id, url)
+);
+
+CREATE INDEX IF NOT EXISTS idx_search_stations_search_id
+    ON search_stations(search_id);
+)";
+
 // Static helpers to avoid repeating QByteArray conversions
 namespace {
 
@@ -102,6 +150,19 @@ QString e(const QString &s) {
 }
 
 QByteArray toUtf8(const QString &s) { return s.toUtf8(); }
+
+/** @brief Разбирает метку времени SQLite (`datetime('now')`) как UTC.
+ *
+ *  SQLite считает время в UTC и не пишет ни часового пояса, ни смещения, —
+ *  сравнивать его надо с QDateTime::currentDateTimeUtc(), а не с локальным. */
+QDateTime sqlUtcToDateTime(const QString &text)
+{
+    const QDateTime local = QDateTime::fromString(
+        text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    if (!local.isValid())
+        return {};
+    return QDateTime(local.date(), local.time(), Qt::UTC);
+}
 
 } // anonymous namespace
 
@@ -143,6 +204,10 @@ bool StreamCache::open(const QString &dbPath)
     sqlite3_exec(db_, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
     sqlite3_exec(db_, "PRAGMA cache_size=-2048", nullptr, nullptr, nullptr);  // 2 MB
     sqlite3_busy_timeout(db_, 5000);  // Wait up to 5 s for concurrent writer
+    // Внешние ключи включаются на соединение, а не на базу: без этого
+    // ON DELETE CASCADE у search_stations — просто украшение в DDL, и удалённый
+    // поиск оставлял бы свои станции в базе навечно.
+    sqlite3_exec(db_, "PRAGMA foreign_keys=ON", nullptr, nullptr, nullptr);
 
     migrateSchema();
     open_ = true;
@@ -178,12 +243,63 @@ void StreamCache::migrateSchema()
         }
     }
 
-    if (version >= 1) return;  // up to date
+    if (version < 1) {
+        // Run v1 schema
+        char *err = nullptr;
+        if (sqlite3_exec(db_, kSchemaV1, nullptr, nullptr, &err) != SQLITE_OK) {
+            qWarning() << "StreamCache: schema migration failed:" << err;
+            sqlite3_free(err);
+        }
+    }
 
-    // Run v1 schema
+    if (version < 2) {
+        char *err = nullptr;
+        if (sqlite3_exec(db_, kSchemaV2, nullptr, nullptr, &err) != SQLITE_OK) {
+            qWarning() << "StreamCache: v2 schema migration failed:" << err;
+            sqlite3_free(err);
+        }
+        // Одна строка с текущей версией: каталог читают по MAX(version), а
+        // хранить историю переходов в самой базе незачем — её история в коде.
+        if (sqlite3_exec(db_,
+                "DELETE FROM schema_version;"
+                "INSERT INTO schema_version (version) VALUES (2);",
+                nullptr, nullptr, &err) != SQLITE_OK) {
+            qWarning() << "StreamCache: schema version bump failed:" << err;
+            sqlite3_free(err);
+        }
+    }
+
+    // Data fix, not a schema change: «radioparadise» used to be a source of its
+    // own although it is just another host inside the same M3U clone, and no
+    // filter ever keyed on it.  Idempotent — after the first run the WHERE
+    // matches nothing and idx_stations_source makes that a cheap seek.
     char *err = nullptr;
-    if (sqlite3_exec(db_, kSchemaV1, nullptr, nullptr, &err) != SQLITE_OK) {
-        qWarning() << "StreamCache: schema migration failed:" << err;
+    if (sqlite3_exec(db_,
+            "UPDATE stations SET source = 'junguler' WHERE source = 'radioparadise'",
+            nullptr, nullptr, &err) != SQLITE_OK) {
+        qWarning() << "StreamCache: source consolidation failed:" << err;
+        sqlite3_free(err);
+    }
+
+    // Re-keying, not a schema change either: the HEAD hash used to be one value
+    // for the one catalog there was, and now every repository in kM3uSources
+    // has its own m3u_head_hash_<name>.  The old row has to become junguler's —
+    // without this the first run after the upgrade finds no hash, decides the
+    // catalog was never parsed and walks 1.2M playlist lines again.  The NOT
+    // EXISTS keeps this idempotent: once the new key exists the old row (if it
+    // survived) must not overwrite it.
+    if (sqlite3_exec(db_,
+            "UPDATE source_meta SET key = 'm3u_head_hash_junguler'"
+            " WHERE key = 'm3u_head_hash'"
+            "   AND NOT EXISTS (SELECT 1 FROM source_meta"
+            "                   WHERE key = 'm3u_head_hash_junguler')",
+            nullptr, nullptr, &err) != SQLITE_OK) {
+        qWarning() << "StreamCache: head-hash re-key failed:" << err;
+        sqlite3_free(err);
+    }
+    if (sqlite3_exec(db_, "DELETE FROM source_meta WHERE key = 'm3u_head_hash'",
+                     nullptr, nullptr, &err) != SQLITE_OK) {
+        qWarning() << "StreamCache: stale head-hash key removal failed:" << err;
         sqlite3_free(err);
     }
 }
@@ -202,6 +318,17 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
     // есть результат проверки жил бы ровно до следующего обновления базы.
     // Внутренние поля сбрасываются только когда сменился адрес: старый вердикт
     // к новому URL отношения не имеет.
+    //
+    // Станция из нескольких M3U-каталогов приходит сюда несколько раз: один
+    // и тот же URL клонируется в разные репозитории, а stationuuid считается
+    // из URL — значит ветка DO UPDATE и есть то слияние, которое не теряет
+    // поле, принесённое одним источником и пустое у другого.  «Пусто» для
+    // codec — и «?», для bitrate — 0: их печатают оба парсера, когда репозиторий
+    // ничего не сказал.  source не заменяется, а дополняется: ?23 — это
+    // «%<источник>%», и совпадение означает «этот источник уже записан»,
+    // иначе каждая повторная scan-прогон дописывал бы тег заново.  Совпадение
+    // по подстроке, поэтому имена реестра не должны быть подстроками друг
+    // друга (kM3uSources).
     const char *sql = R"(
         INSERT INTO stations
             (stationuuid, changeuuid, name, url, url_resolved,
@@ -212,22 +339,39 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
                 ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
         ON CONFLICT(stationuuid) DO UPDATE SET
-            changeuuid  = excluded.changeuuid,
-            name        = excluded.name,
+            changeuuid  = CASE WHEN excluded.changeuuid  = '' THEN stations.changeuuid  ELSE excluded.changeuuid END,
+            name        = CASE WHEN excluded.name        = '' THEN stations.name        ELSE excluded.name END,
             url         = excluded.url,
             url_resolved = excluded.url_resolved,
-            homepage    = excluded.homepage,
-            favicon     = excluded.favicon,
-            tags        = excluded.tags,
-            countrycode = excluded.countrycode,
-            language    = excluded.language,
-            codec       = excluded.codec,
-            bitrate     = excluded.bitrate,
+            homepage    = CASE WHEN excluded.homepage    = '' THEN stations.homepage    ELSE excluded.homepage END,
+            favicon     = CASE WHEN excluded.favicon     = '' THEN stations.favicon     ELSE excluded.favicon END,
+            -- Список жанров дополняется, а не заменяется, но и не растёт на
+            -- каждом прогоне: станции одного URL дают свои теги разные каталоги
+            -- («rock» из одного, «indie» из другого), и повторный прогон приносит
+            -- тот же набор заново.  Проверка — «весь excluded.tags уже стоит в
+            -- строке целой цепочкой элементов» (запятые по краям не дают «rock»
+            -- совпасть с «petrock»); иначе вторая scan-прогон удваивала список.
+            -- Набор, который вошёл в строку лишь частично, дописывается целиком:
+            -- потерять «classic» ради чистоты списка хуже, чем повторный «rock»
+            -- (recountFacets считает жанр по одному разу на станцию).
+            tags        = CASE WHEN excluded.tags = '' THEN stations.tags
+                               WHEN stations.tags = '' THEN excluded.tags
+                               WHEN instr(',' || stations.tags || ',',
+                                          ',' || excluded.tags || ',') > 0
+                                   THEN stations.tags
+                               ELSE stations.tags || ',' || excluded.tags END,
+            countrycode = CASE WHEN excluded.countrycode = '' THEN stations.countrycode ELSE excluded.countrycode END,
+            language    = CASE WHEN excluded.language    = '' THEN stations.language    ELSE excluded.language END,
+            codec       = CASE WHEN excluded.codec = '' OR excluded.codec = '?' THEN stations.codec ELSE excluded.codec END,
+            bitrate     = CASE WHEN excluded.bitrate = 0 THEN stations.bitrate ELSE excluded.bitrate END,
             hls         = excluded.hls,
             clickcount  = excluded.clickcount,
             clicktrend  = excluded.clicktrend,
             votes       = excluded.votes,
-            source      = excluded.source,
+            source      = CASE WHEN excluded.source = '' THEN stations.source
+                               WHEN stations.source LIKE ?23 THEN stations.source
+                               WHEN stations.source = '' THEN excluded.source
+                               ELSE stations.source || ',' || excluded.source END,
             lastcheckok = CASE WHEN stations.url IS NOT excluded.url
                                THEN excluded.lastcheckok ELSE stations.lastcheckok END,
             last_check_time = CASE WHEN stations.url IS NOT excluded.url
@@ -266,6 +410,10 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
         sqlite3_bind_int(stmt,  16, s.clicktrend);
         sqlite3_bind_int(stmt,  17, s.votes);
         sqlite3_bind_text(stmt, 18, toUtf8(s.source),       -1, SQLITE_TRANSIENT);
+        // ?23 — «%<источник>%» для проверки «источник уже в списке» (см. SQL).
+        const QByteArray sourcePattern =
+            QByteArrayLiteral("%") + toUtf8(s.source) + QByteArrayLiteral("%");
+        sqlite3_bind_text(stmt, 23, sourcePattern.constData(), -1, SQLITE_TRANSIENT);
         // '' означает «никогда не проверяли».  Подставлять сюда current time
         // нельзя: выборка валидатора (StreamCache::stationsNeedingCheck) берёт
         // станцию по возрасту last_check_time, и свежая метка времени прятала
@@ -448,9 +596,6 @@ QVector<CachedStation> StreamCache::stations(const QString &kind, const QString 
         } else if (kind == QStringLiteral("language")) {
             sql += QStringLiteral(" AND LOWER(language) = LOWER(?)");
             binds.append(value);
-        } else if (kind == QStringLiteral("source")) {
-            sql += QStringLiteral(" AND source = ?");
-            binds.append(value);
         }
     }
 
@@ -534,9 +679,6 @@ QVector<CachedStation> StreamCache::searchStations(const QString &kind,
                 sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
                 binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
             }
-        } else if (kind == QStringLiteral("source")) {
-            sql += QStringLiteral(" AND source = ?");
-            binds.append(value);
         }
     }
 
@@ -571,6 +713,196 @@ std::optional<CachedStation> StreamCache::station(const QString &uuid) const
     auto out = readStationsRaw(stmt);
     sqlite3_finalize(stmt);
     return out.isEmpty() ? std::nullopt : std::make_optional(out.first());
+}
+
+// ── Saved online searches ────────────────────────────────────────────────────
+
+std::optional<int> StreamCache::saveSearch(const QString &query,
+                                           const QString &service,
+                                           const QVector<CachedStation> &results)
+{
+    if (!db_ || query.trimmed().isEmpty()) return std::nullopt;
+
+    sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr);
+
+    // Текст запроса и есть ключ: тот же текст обновляет снимок, а не заводит
+    // в дереве второй узел с тем же названием.
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, R"(
+            INSERT INTO searches (query, service) VALUES (?1, ?2)
+            ON CONFLICT(query) DO UPDATE SET
+                service = excluded.service,
+                updated_at = datetime('now'))",
+            -1, &stmt, nullptr) != SQLITE_OK) {
+        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        return std::nullopt;
+    }
+    sqlite3_bind_text(stmt, 1, toUtf8(query).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, toUtf8(service).constData(), -1, SQLITE_TRANSIENT);
+    const bool upserted = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+
+    int id = 0;
+    if (upserted && sqlite3_prepare_v2(
+            db_, "SELECT id FROM searches WHERE query = ?", -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, toUtf8(query).constData(), -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            id = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+
+    bool ok = upserted && id > 0;
+    if (ok) {
+        // Снимок заменяется целиком: станцию, которую сервис перестал выдавать,
+        // нельзя показывать как результат вчерашнего поиска.
+        if (sqlite3_prepare_v2(
+                db_, "DELETE FROM search_stations WHERE search_id = ?",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_int(stmt, 1, id);
+            ok = (sqlite3_step(stmt) == SQLITE_DONE);
+            sqlite3_finalize(stmt);
+        } else {
+            ok = false;
+        }
+    }
+
+    if (ok && !results.isEmpty()) {
+        // OR IGNORE по UNIQUE(search_id, url): один и тот же поток, выданный
+        // двумя сервисами (или дважды в одном ответе), — одна строка.
+        if (sqlite3_prepare_v2(db_, R"(
+                INSERT OR IGNORE INTO search_stations
+                    (search_id, stationuuid, name, url, url_resolved,
+                     homepage, favicon, tags, countrycode, language,
+                     codec, bitrate, hls, clickcount, source)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                        ?11, ?12, ?13, ?14, ?15))",
+                -1, &stmt, nullptr) == SQLITE_OK) {
+            for (const CachedStation &s : results) {
+                sqlite3_bind_int(stmt, 1, id);
+                sqlite3_bind_text(stmt, 2, toUtf8(s.stationuuid).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 3, toUtf8(s.name).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 4, toUtf8(s.url).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 5, toUtf8(s.urlResolved).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 6, toUtf8(s.homepage).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 7, toUtf8(s.favicon).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 8, toUtf8(s.tags).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 9, toUtf8(s.countrycode).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 10, toUtf8(s.language).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 11, toUtf8(s.codec).constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_int(stmt, 12, s.bitrate);
+                sqlite3_bind_int(stmt, 13, s.hls ? 1 : 0);
+                sqlite3_bind_int(stmt, 14, s.clickcount);
+                sqlite3_bind_text(stmt, 15, toUtf8(s.source).constData(), -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(stmt) != SQLITE_DONE)
+                    qWarning() << "StreamCache: search result skipped:" << s.url;
+                sqlite3_reset(stmt);
+                sqlite3_clear_bindings(stmt);
+            }
+        } else {
+            ok = false;
+        }
+        sqlite3_finalize(stmt);
+    }
+
+    sqlite3_exec(db_, ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
+    if (ok)
+        emit cacheUpdated();
+    return ok ? std::optional{id} : std::nullopt;
+}
+
+bool StreamCache::deleteSearch(int searchId)
+{
+    if (!db_ || searchId <= 0) return false;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM searches WHERE id = ?",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    sqlite3_bind_int(stmt, 1, searchId);
+    const bool done = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+    if (!done)
+        return false;
+
+    // Станции уходят каскадом (ON DELETE CASCADE), а он действует только при
+    // включённых внешних ключах — см. PRAGMA foreign_keys в open().
+    const bool removed = sqlite3_changes(db_) > 0;
+    if (removed)
+        emit cacheUpdated();
+    return removed;
+}
+
+int StreamCache::searchIdFor(const QString &query) const
+{
+    if (!db_ || query.isEmpty()) return 0;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT id FROM searches WHERE query = ?",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return 0;
+    sqlite3_bind_text(stmt, 1, toUtf8(query).constData(), -1, SQLITE_TRANSIENT);
+    const int id = (sqlite3_step(stmt) == SQLITE_ROW) ? sqlite3_column_int(stmt, 0) : 0;
+    sqlite3_finalize(stmt);
+    return id;
+}
+
+QVector<SavedSearch> StreamCache::listSearches() const
+{
+    QVector<SavedSearch> out;
+    if (!db_) return out;
+
+    // LEFT JOIN: поиск без результатов — узел дерева, который надо показать,
+    // а не строка, которую надо спрятать (пользователь ведь его создавал).
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, R"(
+            SELECT s.id, s.query, s.service, s.updated_at,
+                   (SELECT count(*) FROM search_stations ss
+                     WHERE ss.search_id = s.id)
+              FROM searches s
+             ORDER BY s.updated_at DESC, s.id DESC)",
+            -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        auto txt = [&](int c) -> QString {
+            const auto *p = sqlite3_column_text(stmt, c);
+            return p ? QString::fromUtf8(reinterpret_cast<const char *>(p)) : QString();
+        };
+        SavedSearch s;
+        s.id = sqlite3_column_int(stmt, 0);
+        s.query = txt(1);
+        s.service = txt(2);
+        s.updatedAt = sqlUtcToDateTime(txt(3));
+        s.stationCount = sqlite3_column_int(stmt, 4);
+        out.append(s);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+QVector<CachedStation> StreamCache::searchResults(int searchId) const
+{
+    QVector<CachedStation> out;
+    if (!db_ || searchId <= 0) return out;
+
+    // Колонки перечислены в том же порядке, что у stations: readStationsRaw
+    // читает по позиции.  В сохранённом поиске нет ни истории проверок, ни
+    // голосов — те поля, чего в снимке не было, заполняются пустотой, а не
+    // выдуманным значением.
+    const QString sql = QStringLiteral(
+        "SELECT stationuuid, '' AS changeuuid, name, url, url_resolved,"
+        " homepage, favicon, tags, countrycode, language, codec, bitrate, hls,"
+        " 0 AS lastcheckok, clickcount, 0 AS clicktrend, 0 AS votes, source,"
+        " '' AS last_check_time, '' AS last_ok_time,"
+        " 0 AS consecutive_failures, 0 AS dead"
+        " FROM search_stations WHERE search_id = ?1 ORDER BY clickcount DESC");
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    sqlite3_bind_int(stmt, 1, searchId);
+    out = readStationsRaw(stmt);
+    sqlite3_finalize(stmt);
+    return out;
 }
 
 QVector<CachedStation> StreamCache::stationsNeedingCheck(int minAgeSec,
@@ -704,20 +1036,9 @@ CacheStats StreamCache::stats() const
         sqlite3_finalize(stmt);
     }
 
-    // By source
-    struct { int *ptr; const char *src; } sources[] = {
-        { &st.stationsBySource[0], "radio-browser" },
-        { &st.stationsBySource[1], "junguler" },
-        { &st.stationsBySource[2], "radioparadise" },
-    };
-    for (const auto &s : sources) {
-        const QString sql = QStringLiteral("SELECT COUNT(*) FROM stations WHERE source = ?");
-        if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) == SQLITE_OK) {
-            sqlite3_bind_text(stmt, 1, s.src, -1, SQLITE_STATIC);
-            if (sqlite3_step(stmt) == SQLITE_ROW) *s.ptr = sqlite3_column_int(stmt, 0);
-            sqlite3_finalize(stmt);
-        }
-    }
+    // No per-source counters: a station that several catalogs know carries a
+    // list in `source`, so counting rows by equality on that column has no
+    // meaning — and nothing displayed the numbers anyway.
 
     // Facet counts
     struct { int *ptr; const char *k; } kinds[] = {
@@ -866,6 +1187,11 @@ void StreamCache::recountFacets(sqlite3 *db)
                 "SELECT LOWER(tags) FROM stations"
                 " WHERE dead=0 AND tags != ''",
                 -1, &stmt, nullptr) == SQLITE_OK) {
+            // One station, one vote per genre: the merge in upsertStations
+            // concatenates the tag lists of every catalog that knows the URL,
+            // so "rock" can be written twice by two clones.  Counting both
+            // would make the tree promise more stations than the list shows.
+            QSet<QString> counted;
             while (sqlite3_step(stmt) == SQLITE_ROW) {
                 const auto *val = sqlite3_column_text(stmt, 0);
                 if (val) {
@@ -873,10 +1199,13 @@ void StreamCache::recountFacets(sqlite3 *db)
                         reinterpret_cast<const char*>(val));
                     const auto parts = tags.split(QStringLiteral(","),
                                                   Qt::SkipEmptyParts);
+                    counted.clear();
                     for (const auto &tag : parts) {
                         const QString t = tag.trimmed();
-                        if (!t.isEmpty())
-                            counts[t]++;
+                        if (t.isEmpty() || counted.contains(t))
+                            continue;
+                        counted.insert(t);
+                        counts[t]++;
                     }
                 }
             }
@@ -936,6 +1265,12 @@ void StreamCache::clearAll(sqlite3 *db)
 
     // DROP TABLE is orders of magnitude faster than DELETE for large tables
     // (DDL vs DML — no per-row MVCC, no index maintenance).
+    // Сохранённые поиски — тоже кэш: «очистить базу» значит остаться без них,
+    // иначе в дереве висели бы запросы, ссылающиеся на удалённые строки.
+    // Дочерняя таблица первой — при включённых внешних ключях родителю с
+    // потомками DROP пришлось бы делать каскадный DELETE.
+    sqlite3_exec(db, "DROP TABLE IF EXISTS search_stations", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DROP TABLE IF EXISTS searches", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "DROP TABLE IF EXISTS stations", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "DROP TABLE IF EXISTS facets", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "DROP TABLE IF EXISTS source_meta", nullptr, nullptr, nullptr);
@@ -943,6 +1278,10 @@ void StreamCache::clearAll(sqlite3 *db)
 
     // Recreate schema
     sqlite3_exec(db, kSchemaV1, nullptr, nullptr, nullptr);
+    sqlite3_exec(db, kSchemaV2, nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "DELETE FROM schema_version;"
+                     "INSERT INTO schema_version (version) VALUES (2);",
+                 nullptr, nullptr, nullptr);
 
     // Flush WAL
     sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);

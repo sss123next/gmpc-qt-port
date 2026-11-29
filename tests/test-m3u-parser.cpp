@@ -7,9 +7,12 @@
  */
 
 #include "streams/local-m3u-catalog.h"   // RawStation, parseContent
+#include "streams/stream-constants.h"    // kM3uSources
 
 #include <QByteArray>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QVector>
 
@@ -28,6 +31,25 @@ static RawStation firstStation(const QByteArray &content) {
     auto v = LocalM3uCatalog::parseContent(content);
     if (v.isEmpty()) return {};
     return v.first();
+}
+
+/// One registry source as @p cat resolves its directory right now.
+static LocalM3uCatalog::Clone cloneOf(LocalM3uCatalog &cat, const QString &name) {
+    for (const LocalM3uCatalog::Clone &c : cat.clones())
+        if (c.name == name)
+            return c;
+    REQUIRE_MESSAGE(false, "registry source not found: " << name);
+    return {};
+}
+
+/// Creates a file with @p content, along with the directories above it — the
+/// tests own the trees they inspect.
+static void writeFile(const QString &path, const QByteArray &content) {
+    QDir().mkpath(QFileInfo(path).path());
+    QFile f(path);
+    REQUIRE_MESSAGE(f.open(QIODevice::WriteOnly), path);
+    f.write(content);
+    f.close();
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -98,16 +120,20 @@ TEST_CASE("parseContent: codec detection") {
     }
 }
 
-TEST_CASE("parseContent: source detection") {
+TEST_CASE("parseContent: the parser names no source, the clone does") {
+    // radioparadise used to be a source of its own, then the parser stamped
+    // every local station "junguler".  With a registry of repositories the tag
+    // is whichever clone a playlist lives in, which parseContent has no way to
+    // know — it leaves the field empty and the scan fills it in.
     auto v = LocalM3uCatalog::parseContent(
         "http://radioparadise.com/listen.mp3\n");
     REQUIRE(v.size() == 1);
-    CHECK(v[0].source == "radioparadise");
+    CHECK(v[0].source.isEmpty());
 
     v = LocalM3uCatalog::parseContent(
         "http://other-station.com/stream.ogg\n");
     REQUIRE(v.size() == 1);
-    CHECK(v[0].source == "junguler");
+    CHECK(v[0].source.isEmpty());
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -495,19 +521,138 @@ TEST_CASE("isCloned: only a checked-out working tree counts") {
     REQUIRE(dir.isValid());
 
     LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path() + QStringLiteral("/missing"));
+    CHECK_FALSE(cat.isCloned(cloneOf(cat, QStringLiteral("junguler"))));
 
-    cat.setRootDir({});
-    CHECK_FALSE(cat.isCloned());
+    cat.setBaseDir(dir.path());
+    QDir().mkpath(cloneOf(cat, QStringLiteral("junguler")).dir);
+    CHECK_FALSE(cat.isCloned(cloneOf(cat, QStringLiteral("junguler"))));  // empty, but exists
 
-    cat.setRootDir(dir.path() + QStringLiteral("/missing"));
-    CHECK_FALSE(cat.isCloned());
+    writeFile(cloneOf(cat, QStringLiteral("junguler")).dir + QStringLiteral("/README.md"),
+              QByteArray("# m3u-radio-music-playlists\n"));
+    CHECK(cat.isCloned(cloneOf(cat, QStringLiteral("junguler"))));
+}
 
-    cat.setRootDir(dir.path());
-    CHECK_FALSE(cat.isCloned());                     // empty, but exists
+TEST_CASE("clones(): the layout that predates the registry keeps its clone") {
+    // There used to be one repository, cloned into the base directory itself.
+    // Moving gigabytes for a tidier tree is not on offer: that working tree
+    // stays where it is and is still junguler's, while the sources the registry
+    // added get a directory of their own.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
 
-    QFile readme(dir.path() + QStringLiteral("/README.md"));
-    REQUIRE(readme.open(QIODevice::WriteOnly));
-    readme.write("# m3u-radio-music-playlists\n");
-    readme.close();
-    CHECK(cat.isCloned());
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    writeFile(dir.path() + QStringLiteral("/README.md"), QByteArray("# junguler\n"));
+
+    const auto clones = cat.clones();
+    REQUIRE(clones.size() == static_cast<int>(kM3uSources.size()));
+    CHECK(clones[0].name == QLatin1String(kM3uSources[0].name));
+    CHECK(clones[0].dir == dir.path());
+    CHECK(cat.isCloned(clones[0]));
+
+    CHECK(clones[1].dir == dir.path() + QStringLiteral("/%1").arg(clones[1].name));
+    CHECK_FALSE(cat.isCloned(clones[1]));
+}
+
+TEST_CASE("clones(): a source switched off drops out of every consumer") {
+    // Refresh, pre-flight and the services panel all walk clones(), which is
+    // what makes one checkbox enough for all three.  So a disabled source must
+    // be unreachable here — and the survivors must still resolve to their own
+    // directories rather than the base one.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    CHECK(cat.isSourceEnabled(QLatin1String(kM3uSources[0].name)));
+
+    cat.setDisabledSources({QString::fromLatin1(kM3uSources[0].name)});
+    const auto clones = cat.clones();
+    REQUIRE(clones.size() == static_cast<int>(kM3uSources.size()) - 1);
+    CHECK_FALSE(cat.isSourceEnabled(QLatin1String(kM3uSources[0].name)));
+    for (const LocalM3uCatalog::Clone &c : clones)
+        CHECK_FALSE(c.name == QLatin1String(kM3uSources[0].name));
+    CHECK(clones.first().dir
+          == dir.path() + QStringLiteral("/%1").arg(clones.first().name));
+
+    cat.setDisabledSources({});
+    CHECK(cat.clones().size() == static_cast<int>(kM3uSources.size()));
+}
+
+TEST_CASE("scanRootGenreFiles: genre from the stem, source from the clone") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    QDir().mkpath(cloneOf(cat, QStringLiteral("pulham")).dir);
+    writeFile(cloneOf(cat, QStringLiteral("pulham")).dir + QStringLiteral("/README.md"),
+              QByteArray("# Internet-Radio-HQ-URL-playlists\n"));
+    writeFile(cloneOf(cat, QStringLiteral("pulham")).dir + QStringLiteral("/Rock.m3u"),
+              QByteArray("#EXTINF:-1,Wave Radio\nhttp://a.example/1.mp3\n"));
+    // A roll-up among the root files names no genre of its own; the deep scan
+    // reads it for stations.
+    writeFile(cloneOf(cat, QStringLiteral("pulham")).dir + QStringLiteral("/all-stations.m3u"),
+              QByteArray("http://a.example/1.mp3\nhttp://b.example/2.mp3\n"));
+
+    const M3uParseResult res =
+        cat.scanRootGenreFiles(cloneOf(cat, QStringLiteral("pulham")));
+    REQUIRE(res.stations.size() == 1);
+    CHECK(res.stations[0].url == "http://a.example/1.mp3");
+    CHECK(res.stations[0].genre == "rock");
+    CHECK(res.stations[0].source == "pulham");
+}
+
+TEST_CASE("collectDeepScanFiles: never walks into a sibling clone") {
+    // The pre-registry layout keeps the first working tree in the very directory
+    // the later ones are created in, so a recursive walk there would tag another
+    // repository's stations as the first one's.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    writeFile(dir.path() + QStringLiteral("/README.md"), QByteArray("# junguler\n"));
+    writeFile(dir.path() + QStringLiteral("/playlists/one.m3u"),
+              QByteArray("http://a.example/1.mp3\n"));
+    writeFile(dir.path() + QStringLiteral("/pulham/README.md"), QByteArray("# pulham\n"));
+    writeFile(dir.path() + QStringLiteral("/pulham/Radio Stations.m3u"),
+              QByteArray("http://b.example/2.mp3\n"));
+
+    const QStringList files = cat.collectDeepScanFiles(cloneOf(cat, QStringLiteral("junguler")));
+    CHECK(files.contains(dir.path() + QStringLiteral("/playlists/one.m3u")));
+    CHECK_FALSE(files.contains(dir.path() + QStringLiteral("/pulham/Radio Stations.m3u")));
+}
+
+TEST_CASE("collectDeepScanFiles: hidden directories are not a genre") {
+    // A clone carries its whole history as .git/objects and a couple of hooks;
+    // walking it is a few hundred thousand stats for nothing, and any playlist
+    // a repository hides on purpose would be published to the tree anyway.
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    writeFile(dir.path() + QStringLiteral("/pulham/README.md"), QByteArray("# pulham\n"));
+    writeFile(dir.path() + QStringLiteral("/pulham/rock/deep.m3u"),
+              QByteArray("http://a.example/1.mp3\n"));
+    writeFile(dir.path() + QStringLiteral("/pulham/.git/hooks/evil.m3u"),
+              QByteArray("http://hidden.example/2.mp3\n"));
+    writeFile(dir.path() + QStringLiteral("/pulham/.hidden/secret.m3u8"),
+              QByteArray("http://hidden.example/3.mp3\n"));
+
+    const QStringList files = cat.collectDeepScanFiles(cloneOf(cat, QStringLiteral("pulham")));
+    CHECK(files.contains(dir.path() + QStringLiteral("/pulham/rock/deep.m3u")));
+    CHECK_FALSE(files.contains(dir.path() + QStringLiteral("/pulham/.git/hooks/evil.m3u")));
+    CHECK_FALSE(files.contains(dir.path() + QStringLiteral("/pulham/.hidden/secret.m3u8")));
+}
+
+TEST_CASE("isRollUpPlaylist: a roll-up never names a genre") {
+    CHECK(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/---everything-full-repo.m3u")));
+    CHECK(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/+broken.m3u")));
+    CHECK(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/all-stations.m3u")));
+    CHECK(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/All-Stations.m3u8")));
+    CHECK_FALSE(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/Rock.m3u")));
+    CHECK_FALSE(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/Radio Stations.m3u")));
 }

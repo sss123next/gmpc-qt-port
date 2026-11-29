@@ -85,27 +85,6 @@ static int countStations(const QString &path)
     return n;
 }
 
-/// Count stations with a given source.
-static int countStationsBySource(const QString &path, const QString &source)
-{
-    sqlite3 *db = openDb(path);
-    if (!db) return -1;
-    int n = 0;
-    sqlite3_stmt *stmt = nullptr;
-    const QString sql = QStringLiteral(
-        "SELECT COUNT(*) FROM stations WHERE source = ?");
-    if (sqlite3_prepare_v2(db, sql.toUtf8().constData(),
-                           -1, &stmt, nullptr) == SQLITE_OK) {
-        const QByteArray src = source.toUtf8();
-        sqlite3_bind_text(stmt, 1, src.constData(), -1, SQLITE_TRANSIENT);
-        if (sqlite3_step(stmt) == SQLITE_ROW)
-            n = sqlite3_column_int(stmt, 0);
-        sqlite3_finalize(stmt);
-    }
-    sqlite3_close(db);
-    return n;
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Concurrent writers ───────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
@@ -595,4 +574,336 @@ TEST_CASE("large concurrent stress — 4 writers × 2000 stations each") {
     }
     sqlite3_close(db);
     CHECK(dupCount == 0);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Merge of one URL found in two M3U catalogs ───────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+/// One column of the single station row — what a merge left behind.  @p column
+/// is a literal in every call below; this is a test, not a query builder.
+static QString textOf(const QString &path, const QString &column)
+{
+    sqlite3 *db = openDb(path);
+    if (!db) return {};
+    QString out;
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral("SELECT %1 FROM stations").arg(column);
+    if (sqlite3_prepare_v2(db, sql.toUtf8().constData(), -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            const unsigned char *txt = sqlite3_column_text(stmt, 0);
+            out = QString::fromUtf8(reinterpret_cast<const char *>(txt));
+        }
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return out;
+}
+
+TEST_CASE("upsert merges one URL that two catalogs both list") {
+    // stationuuid is md5(url), so the same stream in two repositories collides
+    // on the primary key and the DO UPDATE branch is the merge.  Neither source
+    // may win outright: what one knows and the other left blank is knowledge,
+    // not a correction, and `source` records that the station is in both.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/merge.db");
+    {
+        StreamCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+
+    CachedStation junguler;
+    junguler.stationuuid = QStringLiteral("m3u-0001");
+    junguler.name        = QStringLiteral("Wave Radio");
+    junguler.url         = QStringLiteral("http://w.example/1");
+    junguler.urlResolved = junguler.url;
+    junguler.tags        = QStringLiteral("rock");
+    junguler.countrycode = QStringLiteral("us");
+    junguler.codec       = QStringLiteral("MP3");
+    junguler.bitrate     = 128;
+    junguler.source      = QStringLiteral("junguler");
+    StreamCache::upsertStations(db, {junguler});
+
+    CachedStation pulham = junguler;
+    pulham.name        = QStringLiteral("Wave Radio HD");
+    pulham.tags        = QStringLiteral("indie");
+    pulham.countrycode = QString();      // silent on the country
+    pulham.codec       = QStringLiteral("?");  // the parser's "I don't know"
+    pulham.bitrate     = 0;              // …same thing, numeric
+    pulham.source      = QStringLiteral("pulham");
+    StreamCache::upsertStations(db, {pulham});
+
+    CHECK(countStations(dbPath) == 1);
+    CHECK(textOf(dbPath, QStringLiteral("name")) == QStringLiteral("Wave Radio HD"));
+    CHECK(textOf(dbPath, QStringLiteral("tags")) == QStringLiteral("rock,indie"));
+    CHECK(textOf(dbPath, QStringLiteral("countrycode")) == QStringLiteral("us"));
+    CHECK(textOf(dbPath, QStringLiteral("codec")) == QStringLiteral("MP3"));
+    CHECK(textOf(dbPath, QStringLiteral("bitrate")) == QStringLiteral("128"));
+    CHECK(textOf(dbPath, QStringLiteral("source")) == QStringLiteral("junguler,pulham"));
+
+    // Re-scanning one catalog must not append its own tag a second time, or the
+    // facet tree and the source column would grow on every refresh.
+    StreamCache::upsertStations(db, {junguler});
+    StreamCache::upsertStations(db, {pulham});
+    sqlite3_close(db);
+    CHECK(textOf(dbPath, QStringLiteral("source")) == QStringLiteral("junguler,pulham"));
+    CHECK(textOf(dbPath, QStringLiteral("tags")) == QStringLiteral("rock,indie"));
+}
+
+TEST_CASE("a validator verdict survives a merge from another catalog") {
+    // The refresh says nothing about liveness, so a station that was checked
+    // dead must stay dead after a second catalog mentions it — or every refresh
+    // would send the validator walking the whole catalog again.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/merge-check.db");
+    {
+        StreamCache cache;
+        REQUIRE(cache.open(dbPath));
+    }
+
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+
+    CachedStation s;
+    s.stationuuid = QStringLiteral("m3u-0002");
+    s.name        = QStringLiteral("Dead Wave");
+    s.url         = QStringLiteral("http://d.example/1");
+    s.urlResolved = s.url;
+    s.source      = QStringLiteral("junguler");
+    s.dead        = true;
+    s.consecutiveFailures = 3;
+    s.lastCheckTime = QDateTime::currentDateTime();
+    StreamCache::upsertStations(db, {s});
+
+    CachedStation again = s;
+    again.source = QStringLiteral("pulham");
+    again.name   = QStringLiteral("Dead Wave FM");
+    again.dead   = false;
+    again.consecutiveFailures = 0;
+    StreamCache::upsertStations(db, {again});
+    sqlite3_close(db);
+
+    CHECK(textOf(dbPath, QStringLiteral("name")) == QStringLiteral("Dead Wave FM"));
+    CHECK(textOf(dbPath, QStringLiteral("dead")) == QStringLiteral("1"));
+    CHECK(textOf(dbPath, QStringLiteral("consecutive_failures")) == QStringLiteral("3"));
+}
+
+TEST_CASE("the single head-hash key becomes junguler's") {
+    // The catalog knew one repository, so one hash was enough.  With a registry
+    // the key is per source, and the old row has to move rather than make every
+    // installation re-parse 2.4 GB of playlists it has already parsed.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/headhash.db");
+    {
+        StreamCache cache;
+        REQUIRE(cache.open(dbPath));
+        REQUIRE(cache.meta(m3uHeadHashKey(QStringLiteral("junguler"))).isEmpty());
+    }
+
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+    REQUIRE(sqlite3_exec(db,
+        "INSERT INTO source_meta (key, val) VALUES ('m3u_head_hash', 'deadbeef')",
+        nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+
+    StreamCache again;
+    REQUIRE(again.open(dbPath));
+    CHECK(again.meta(m3uHeadHashKey(QStringLiteral("junguler"))) == QStringLiteral("deadbeef"));
+    CHECK(again.meta(QStringLiteral("m3u_head_hash")).isEmpty());
+    // The other sources still have no hash of their own — they parse once.
+    CHECK(again.meta(m3uHeadHashKey(QStringLiteral("pulham"))).isEmpty());
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Saved online searches ────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+/// Rows in one table — what the UNIQUE constraint and the cascade left behind.
+static int countRows(const QString &path, const QString &table)
+{
+    sqlite3 *db = openDb(path);
+    if (!db) return -1;
+    int n = -1;
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral("SELECT count(*) FROM %1").arg(table);
+    if (sqlite3_prepare_v2(db, sql.toUtf8().constData(), -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            n = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+    return n;
+}
+
+/// One answer of an online service.  @p url overrides the generated one to
+/// stage the same stream arriving twice inside a single search.
+static CachedStation makeResult(int i, const QString &url = {})
+{
+    CachedStation s;
+    s.stationuuid = QStringLiteral("api-uuid-%1").arg(i);
+    s.name        = QStringLiteral("Result %1").arg(i);
+    s.url         = url.isEmpty()
+        ? QStringLiteral("http://online.example/%1").arg(i) : url;
+    s.urlResolved = s.url;
+    s.tags        = QStringLiteral("rock");
+    s.clickcount  = 100 - i;
+    s.source      = QStringLiteral("radio-browser");
+    return s;
+}
+
+TEST_CASE("saveSearch stores a snapshot a restart can read back") {
+    // The whole point of the tables: a query asked once keeps its stations, so
+    // the node under Online still lists them tomorrow and without the network.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/search.db");
+
+    int firstId = 0;
+    {
+        StreamCache cache;
+        REQUIRE(cache.open(dbPath));
+
+        const auto id = cache.saveSearch(QStringLiteral("lofi"), QStringLiteral("all"),
+                                        {makeResult(1), makeResult(2)});
+        REQUIRE(id.has_value());
+        firstId = *id;
+        CHECK(cache.searchIdFor(QStringLiteral("lofi")) == firstId);
+        CHECK(cache.searchResults(firstId).size() == 2);
+
+        // Repeating the query is one node rewritten, not a second node beside
+        // it — and the stream the service stopped handing out must be gone.
+        const auto again = cache.saveSearch(QStringLiteral("lofi"), QStringLiteral("all"),
+                                           {makeResult(3)});
+        REQUIRE(again.has_value());
+        CHECK(*again == firstId);
+        CHECK(countRows(dbPath, QStringLiteral("searches")) == 1);
+        CHECK(countRows(dbPath, QStringLiteral("search_stations")) == 1);
+
+        const auto rows = cache.searchResults(firstId);
+        REQUIRE(rows.size() == 1);
+        CHECK(rows.first().name == QStringLiteral("Result 3"));
+        CHECK(rows.first().url == QStringLiteral("http://online.example/3"));
+        CHECK(rows.first().source == QStringLiteral("radio-browser"));
+    }
+
+    StreamCache reboot;
+    REQUIRE(reboot.open(dbPath));
+    const auto all = reboot.listSearches();
+    REQUIRE(all.size() == 1);
+    CHECK(all.first().id == firstId);
+    CHECK(all.first().query == QStringLiteral("lofi"));
+    CHECK(all.first().service == QStringLiteral("all"));
+    CHECK(all.first().stationCount == 1);
+    CHECK(all.first().updatedAt.isValid());
+    // A search that was never asked of a service still shows its node, at zero.
+    CHECK(reboot.saveSearch(QStringLiteral("nothing"), QStringLiteral("all"), {}).has_value());
+    CHECK(reboot.listSearches().size() == 2);
+    CHECK(reboot.searchResults(reboot.searchIdFor(QStringLiteral("nothing"))).isEmpty());
+}
+
+TEST_CASE("one stream handed out twice by the services is one row") {
+    // Dedup happens by URL, not by stationuuid: two directories give the same
+    // stream two different identities, and the tree would show it twice.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/dedup.db");
+
+    StreamCache cache;
+    REQUIRE(cache.open(dbPath));
+    const auto id = cache.saveSearch(QStringLiteral("dup"), QStringLiteral("all"), {
+        makeResult(1),
+        makeResult(2, QStringLiteral("http://online.example/1")),  // same stream
+        makeResult(2),                                             // same row twice
+    });
+    REQUIRE(id.has_value());
+    CHECK(cache.searchResults(*id).size() == 2);
+    CHECK(countRows(dbPath, QStringLiteral("search_stations")) == 2);
+}
+
+TEST_CASE("deleting a search takes its snapshot with it") {
+    // The rows go by ON DELETE CASCADE, which SQLite only honours on a
+    // connection that asked for foreign keys — so a leak here means the PRAGMA
+    // went missing, not that the DELETE was written wrong.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/delete.db");
+
+    StreamCache cache;
+    REQUIRE(cache.open(dbPath));
+    const auto id = cache.saveSearch(QStringLiteral("wave"), QStringLiteral("all"),
+                                    {makeResult(1), makeResult(2), makeResult(3)});
+    REQUIRE(id.has_value());
+    REQUIRE(countRows(dbPath, QStringLiteral("search_stations")) == 3);
+
+    CHECK(cache.deleteSearch(*id));
+    CHECK(countRows(dbPath, QStringLiteral("searches")) == 0);
+    CHECK(countRows(dbPath, QStringLiteral("search_stations")) == 0);
+    CHECK(cache.listSearches().isEmpty());
+    CHECK(cache.searchResults(*id).isEmpty());
+    CHECK_FALSE(cache.deleteSearch(*id));   // there is no second such id
+}
+
+TEST_CASE("clearing the cache drops the searches and keeps the schema") {
+    // ✕ Clear drops the search tables too; they have to come back, or the next
+    // online search has nowhere to write and says so with a bare "failed".
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/clear.db");
+    {
+        StreamCache cache;
+        REQUIRE(cache.open(dbPath));
+        REQUIRE(cache.saveSearch(QStringLiteral("rock"), QStringLiteral("all"),
+                                {makeResult(1), makeResult(2)}).has_value());
+    }
+
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+    StreamCache::clearAll(db);
+    sqlite3_close(db);
+
+    StreamCache after;
+    REQUIRE(after.open(dbPath));
+    CHECK(after.listSearches().isEmpty());
+    CHECK(countRows(dbPath, QStringLiteral("searches")) == 0);
+    CHECK(countRows(dbPath, QStringLiteral("search_stations")) == 0);
+    CHECK(after.saveSearch(QStringLiteral("jazz"), QStringLiteral("all"),
+                          {makeResult(1)}).has_value());
+}
+
+TEST_CASE("a version 1 database gains the search tables and keeps its stations") {
+    // The databases our users already have were built without them, and the
+    // migration runs on a live cache: losing stations or facets to gain a
+    // feature is not a migration.
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString dbPath = tmp.path() + QStringLiteral("/v1.db");
+
+    sqlite3 *db = openDb(dbPath);
+    REQUIRE(db);
+    REQUIRE(sqlite3_exec(db,
+        "CREATE TABLE schema_version (version INTEGER NOT NULL);"
+        "INSERT INTO schema_version (version) VALUES (1);"
+        "CREATE TABLE stations (stationuuid TEXT PRIMARY KEY,"
+        "                      name TEXT NOT NULL DEFAULT '');"
+        "INSERT INTO stations (stationuuid, name) VALUES ('keep-1', 'Kept FM');"
+        "CREATE TABLE source_meta (key TEXT PRIMARY KEY, val TEXT NOT NULL DEFAULT '');",
+        nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+
+    StreamCache cache;
+    REQUIRE(cache.open(dbPath));
+
+    CHECK(countRows(dbPath, QStringLiteral("stations")) == 1);
+    CHECK(countRows(dbPath, QStringLiteral("searches")) == 0);
+    CHECK(cache.saveSearch(QStringLiteral("post-punk"), QStringLiteral("all"),
+                          {makeResult(1), makeResult(2)}).has_value());
+    CHECK(cache.listSearches().size() == 1);
+    CHECK(countRows(dbPath, QStringLiteral("stations")) == 1);
 }

@@ -218,6 +218,11 @@ QString Config::streamM3uPath() const
     { return s_.value("streams/m3uPath", QString()).toString(); }
 void Config::setStreamM3uPath(const QString &path)
     { s_.setValue("streams/m3uPath", path); }
+QStringList Config::streamM3uDisabledSources() const
+    { return s_.value("streams/m3uDisabledSources", QString()).toString()
+                 .split(QLatin1Char(','), Qt::SkipEmptyParts); }
+void Config::setStreamM3uDisabledSources(const QStringList &names)
+    { s_.setValue("streams/m3uDisabledSources", names.join(QLatin1Char(','))); }
 
 // ── Tray ──────────────────────────────────────────────────────────────────
 bool Config::trayEnabled() const

@@ -43,6 +43,7 @@
 #include "streams/radio-browser-api.h"
 #include "streams/local-m3u-catalog.h"
 #include "streams/stream-browser.h"
+#include "streams/stream-services-panel.h"
 
 #include "tools/mem.h"
 
@@ -594,13 +595,19 @@ void MainWindow::setupCentralArea()
     radioBrowserApi_ = new RadioBrowserApi(this);
 
     localM3uCatalog_ = new LocalM3uCatalog(this);
-    const QString m3uRoot = Config::instance().streamM3uPath();
-    localM3uCatalog_->setRootDir(m3uRoot.isEmpty()
-                                     ? LocalM3uCatalog::defaultRootDir()
-                                     : m3uRoot);
+    // Empty means the default base directory; every registry source then gets
+    // its own subdirectory of it (see LocalM3uCatalog::clones()).
+    localM3uCatalog_->setBaseDir(Config::instance().streamM3uPath());
+    localM3uCatalog_->setDisabledSources(Config::instance().streamM3uDisabledSources());
 
     streamBrowser_ = new StreamBrowser(conn_, cmds_, streamCache_,
                                      radioBrowserApi_, localM3uCatalog_, this);
+
+    // Вкладка источников: отчёт предпроверки показывается один раз перед
+    // обновлением и исчезает, а спросить «жив ли radio-browser» будут и потом.
+    servicesPanel_ = new StreamServicesPanel(radioBrowserApi_, localM3uCatalog_, this);
+    connect(streamBrowser_, &StreamBrowser::preflightFinished,
+            servicesPanel_, &StreamServicesPanel::reportFindings);
 
     // Apply search-as-you-type config.
     const bool searchLive = Config::instance().searchAsType();
@@ -618,6 +625,7 @@ void MainWindow::setupCentralArea()
     browserStack_->addBrowser(searchBrowser_);
     browserStack_->addBrowser(playlistEditor_);
     browserStack_->addBrowser(streamBrowser_);
+    browserStack_->addBrowser(servicesPanel_);
 
     // Browsers start disabled; onConnected() hands them the connection.
     browserStack_->setConnected(conn_->isConnected());
@@ -695,6 +703,7 @@ void MainWindow::setupBrowserTabs()
     tabBar_->addTab(tr("Search"));
     tabBar_->addTab(tr("Playlist Editor"));
     tabBar_->addTab(tr("Streams"));
+    tabBar_->addTab(tr("Services"));
     tabBar_->setExpanding(false);
 
     connect(tabBar_, &QTabBar::currentChanged, this, [this](int idx) {
@@ -1084,6 +1093,12 @@ void MainWindow::showPreferences()
     }
 
     dlg.exec();
+
+    // Набор M3U-источников применяется сразу: он лишь решает, какие узлы
+    // реестра участвуют в следующем обновлении, и запущенный прогон не
+    // трогает. Путь каталога — как всегда, со следующего запуска: клоны
+    // посреди прогона не переезжают.
+    localM3uCatalog_->setDisabledSources(Config::instance().streamM3uDisabledSources());
 }
 
 void MainWindow::showServerInfo()

@@ -116,16 +116,21 @@ public:
     }
 };
 
-/// Отвечает ли git-репозиторий каталога.  Смысла без git нет — регистр и не
-/// станет запускать.
+/// Отвечает ли git-репозиторий одного каталога.  Смысла без git нет — регистр
+/// и не станет запускать.  Проверок по одной на реестровый источник: репозитории
+/// живут на GitHub рядом, но отвечают независимо (удалённый/переименованный
+/// форк, лимит на адрес, кривой зеркальный зеркало).
 class M3uRepoCheck final : public PreflightCheck
 {
     Q_OBJECT
 public:
-    explicit M3uRepoCheck(bool clonePresent) : clonePresent_(clonePresent) {}
+    M3uRepoCheck(QString name, QString repo, bool clonePresent)
+        : name_(std::move(name)), repo_(std::move(repo)), clonePresent_(clonePresent)
+    {
+    }
 
-    QString name() const override { return QString::fromLatin1(kCheckM3uRepo); }
-    QString label() const override { return tr("M3U catalog (GitHub)"); }
+    QString name() const override { return m3uRepoCheckName(name_); }
+    QString label() const override { return tr("M3U catalog (%1)").arg(name_); }
     QStringList needs() const override
     {
         return { QString::fromLatin1(kCheckGit) };
@@ -133,7 +138,7 @@ public:
 
     void run(std::function<void(PreflightFinding)> reply) override
     {
-        const QString repo = QString::fromLatin1(kStreamM3uDefaultRepo);
+        const QString repo = repo_;
         auto *proc = new QProcess(this);
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         // Ни терминального запроса, ни askpass: спросит пароль — висит до
@@ -207,23 +212,55 @@ public:
     }
 
 private:
+    QString name_;
+    QString repo_;
     bool clonePresent_;
 };
 
 } // namespace
 
 void addStreamRefreshChecks(PreflightRunner &runner, const QString &apiBaseUrl,
-                           LocalM3uCatalog *m3u, bool clonePresent)
+                           LocalM3uCatalog *m3u, const QStringList &only)
 {
     // Текст для проверки, не успевшей ответить, переводит вызывающий: каркас
     // пользовательских строк не пишет.
     static const QString kTimeoutText =
         QCoreApplication::translate("StreamPreflight", "no answer in time — skipped");
     runner.setTimeoutText(kTimeoutText);
-    runner.add(std::make_unique<GitToolCheck>());
-    runner.add(std::make_unique<RadioBrowserCheck>(apiBaseUrl));
+
+    QVector<LocalM3uCatalog::Clone> clones;
     if (m3u)
-        runner.add(std::make_unique<M3uRepoCheck>(clonePresent));
+        clones = m3u->clones();
+
+    // Пустой only — «всё», как раньше; непустой — выборочный прогон панели
+    // сервисов, где пользователь жмёт Test на одном источнике.
+    const bool all = only.isEmpty();
+    const auto wanted = [&only, all](const QString &name) {
+        return all || only.contains(name);
+    };
+
+    // git ставится всегда: он синхронный, а репозитории на него завязаны —
+    // без него регистр пропустил бы каждую проверку молча.
+    runner.add(std::make_unique<GitToolCheck>());
+    if (wanted(QString::fromLatin1(kCheckRadioBrowserApi)))
+        runner.add(std::make_unique<RadioBrowserCheck>(apiBaseUrl));
+
+    int repos = 0;
+    for (const LocalM3uCatalog::Clone &c : clones) {
+        if (!wanted(m3uRepoCheckName(c.name)))
+            continue;
+        runner.add(std::make_unique<M3uRepoCheck>(c.name, c.gitUrl, m3u->isCloned(c)));
+        ++repos;
+    }
+
+    // Запас на весь прогон, а не на проверку: регистр идёт последовательно, и
+    // его watchdog снимает с себя прогон целиком.  Каждая ls-remote убивается
+    // своим таймером, поэтому худший прогон — это API плюс каждый репозиторий
+    // по максимуму; плюс секунда на поиск git по PATH и запуск процесса.
+    // Без этого три репозитория в подвешенной сети ловили бы Skipped на
+    // последних, не успев даже попытаться.
+    runner.setTimeoutMs(kStreamPreflightApiTimeoutMs
+                        + kStreamPreflightGitTimeoutMs * (repos + 1) + 1000);
 }
 
 #include "stream-preflight.moc"

@@ -1,6 +1,7 @@
 #include "preferences-dialog.h"
 #include "core/config.h"
 #include "core/mpd-commands.h"
+#include "streams/stream-constants.h"
 
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -413,6 +414,25 @@ void PreferencesDialog::setupUi()
             streamM3uPath_->setText(dir);
     });
 
+    // ── M3U repositories ──────────────────────────────────────────────
+    // Строки берутся из реестра, а не из текста этого окна: источник,
+    // приписанный в kM3uSources, появится здесь сам и будет включён, пока
+    // пользователь не скажет обратного. Выключить — не удалить: файлы остаются
+    // на диске, перестают только клонироваться, сканироваться и проверяться.
+    auto *sourcesBox = new QWidget(this);
+    auto *sourcesLay = new QVBoxLayout(sourcesBox);
+    sourcesLay->setContentsMargins(0, 0, 0, 0);
+    sourcesLay->setSpacing(2);
+    for (const M3uSource &src : kM3uSources) {
+        auto *box = new QCheckBox(QString::fromLatin1(src.name), this);
+        // В реестре у источника есть только имя и удалённый репозиторий — его и
+        // показываем: «откуда это клонируется» полезнее выдуманного описания.
+        box->setToolTip(QString::fromLatin1(src.gitUrl));
+        sourcesLay->addWidget(box);
+        streamM3uSources_.append(box);
+    }
+    streamForm->addRow(tr("M3U sources:"), sourcesBox);
+
     innerLay->addWidget(streamGroup);
 
     // ── Metadata group ──────────────────────────────────────────────
@@ -720,6 +740,14 @@ void PreferencesDialog::loadFromConfig()
     streamValidateInterval_->setValue(cfg.streamValidateIntervalHours());
     streamCachePurgeDays_->setValue(cfg.streamCachePurgeDays());
     streamM3uPath_->setText(cfg.streamM3uPath());
+    // Чекбоксы источников заведены в порядке реестра, индексы общие.
+    {
+        const QStringList m3uOff = cfg.streamM3uDisabledSources();
+        for (int i = 0; i < static_cast<int>(kM3uSources.size())
+                          && i < streamM3uSources_.size(); ++i)
+            if (auto *box = streamM3uSources_[i])
+                box->setChecked(!m3uOff.contains(QLatin1String(kM3uSources[i].name)));
+    }
 
     // Metadata
     const QString mFont = cfg.metadataFont();
@@ -833,6 +861,16 @@ void PreferencesDialog::accept()
     cfg.setStreamValidateIntervalHours(streamValidateInterval_->value());
     cfg.setStreamCachePurgeDays(streamCachePurgeDays_->value());
     cfg.setStreamM3uPath(streamM3uPath_->text());
+    {
+        // Пишется множество выключенных: новый источник реестра по умолчанию
+        // участвует, и старый файл настроек не может его выключить молчанием.
+        QStringList m3uOff;
+        for (int i = 0; i < static_cast<int>(kM3uSources.size())
+                          && i < streamM3uSources_.size(); ++i)
+            if (auto *box = streamM3uSources_[i]; box && !box->isChecked())
+                m3uOff << QString::fromLatin1(kM3uSources[i].name);
+        cfg.setStreamM3uDisabledSources(m3uOff);
+    }
 
     // Metadata
     {

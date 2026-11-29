@@ -630,6 +630,61 @@ target_link_libraries(test-stream-preflight PRIVATE testcore
 target_include_directories(test-stream-preflight PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-stream-preflight COMMAND test-stream-preflight)
 
+# ── Онлайн-поиск стримов: кэш вместо повторного запроса, фильтр снимка ────────
+# Источники те же, что у пробы предпроверки: браузер без модуля стримов не
+# собирается. Сервер — локальный сокет, поэтому «во внешнюю сеть не ходим»
+# здесь не надежда, а свойство конструкции (см. комментарий в самом файле).
+
+add_executable(test-stream-online-search test-stream-online-search.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/preflight.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser-station-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache-validator.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
+)
+target_link_libraries(test-stream-online-search PRIVATE testcore
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Test
+    PkgConfig::SQLITE3 doctest::doctest)
+target_include_directories(test-stream-online-search PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-online-search COMMAND test-stream-online-search)
+
+# ── Вкладка источников стримов ───────────────────────────────────────────────
+# Строки, приговоры и кольцо лога. Кнопок Test / Check all тест не касается:
+# они зовут git ls-remote и radio-browser, а это уже не юнит.
+
+add_executable(test-stream-services-panel test-stream-services-panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/preflight.cpp
+    # browser-widget.h сюда не перечислять: он с Q_OBJECT, и его moc уже лежит в
+    # testcore — вторая копия дала бы «повторное определение staticMetaObject».
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-services-panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
+)
+target_link_libraries(test-stream-services-panel PRIVATE testcore
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Concurrent
+    PkgConfig::SQLITE3 doctest::doctest)
+target_include_directories(test-stream-services-panel PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-services-panel COMMAND test-stream-services-panel)
+
+# ── Дерево потоков: кто чем окрашен и когда считается устаревшим ─────────────
+# Кэш линкуется настоящий: возраст сохранённого запроса сдвигается SQL'ом, тем же
+# datetime('now'), что пишет его saveSearch, — подделанный TreeNode проверил бы
+# только арифметику, а не то, как время приходит из базы.
+
+add_executable(test-stream-browser-model test-stream-browser-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp)
+target_link_libraries(test-stream-browser-model PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Concurrent
+    PkgConfig::SQLITE3 doctest::doctest)
+target_include_directories(test-stream-browser-model PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-browser-model COMMAND test-stream-browser-model)
+
 # ── StatusBar / ControlBar: различие файла и потока в интерфейсе ─────────────
 # Оба теста про виджеты, но без сети и MPD: состояние подаётся готовым Status.
 

@@ -22,7 +22,7 @@ RadioBrowserApi::RadioBrowserApi(QObject *parent)
     , rateTimer_(new QTimer(this))
 {
     rateTimer_->setSingleShot(true);
-    rateTimer_->setInterval(kRadioApiMinDelayMs);
+    rateTimer_->setInterval(kStreamApiMinDelayMs);
     connect(rateTimer_, &QTimer::timeout, this, &RadioBrowserApi::processQueue);
 }
 
@@ -121,7 +121,11 @@ void RadioBrowserApi::searchStations(const SearchParams &params,
         query.addQueryItem(QStringLiteral("language"), params.language);
     if (!params.name.isEmpty())
         query.addQueryItem(QStringLiteral("name"), params.name);
-    query.addQueryItem(QStringLiteral("limit"), QString::number(params.limit));
+    // kStreamApiNoLimit: не слать `limit` вовсе.  Сервер сам решает, сколько
+    // отдать (radio-browser — 10000 строк), и это потолок ответа; слать свой
+    // потолок здесь означало бы молча резать снимок сохранённого поиска.
+    if (params.limit >= 0)
+        query.addQueryItem(QStringLiteral("limit"), QString::number(params.limit));
     query.addQueryItem(QStringLiteral("offset"), QString::number(params.offset));
     if (params.hidebroken)
         query.addQueryItem(QStringLiteral("hidebroken"), QStringLiteral("true"));

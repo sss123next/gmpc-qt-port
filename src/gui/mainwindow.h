@@ -62,6 +62,7 @@ class StreamCache;
 class RadioBrowserApi;
 class LocalM3uCatalog;
 class StreamBrowser;
+class StreamServicesPanel;
 
 /// Top-level window composing all UI panels.
 class MainWindow : public QMainWindow {
@@ -183,6 +184,8 @@ private:
     PlaylistEditor *playlistEditor_ = nullptr;
     NowPlaying *nowPlaying_ = nullptr;   ///< Страница «Now Playing»: крупная обложка и лирика.
     StreamBrowser *streamBrowser_ = nullptr;  ///< Streams tab.
+    /// Вкладка источников стримов: состояние radio-browser и каждого M3U-репозитория.
+    StreamServicesPanel *servicesPanel_ = nullptr;
     QPointer<ServerInfoDialog> serverInfo_;  ///< Окно статистики; живёт само (WA_DeleteOnClose).
 
     // Bars

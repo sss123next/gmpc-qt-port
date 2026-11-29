@@ -202,6 +202,13 @@ public:
     /** @brief Override the local M3U clone directory. Empty = default (CacheLocation/streams/m3u). */
     QString streamM3uPath() const;
     void setStreamM3uPath(const QString &path);
+    /** @brief Registry M3U sources the user switched off. Empty = all of them are used.
+     *
+     *  The *off* set is stored rather than the on set: a source that joins the
+     *  registry later is in use by default, and a settings file written before
+     *  it existed cannot switch it off by omission. */
+    QStringList streamM3uDisabledSources() const;
+    void setStreamM3uDisabledSources(const QStringList &names);
 
     // ── Tray ─────────────────────────────────────────────────────────
     bool trayEnabled() const;

@@ -7,13 +7,23 @@
  * @file stream-browser.h
  * @brief Streams tab — browse, search, and queue internet radio stations.
  *
- * Facet tree (genres / countries / languages) on the left, station table on
- * the right, search bar and refresh/validate buttons in the toolbar.
+ * Facet tree (online searches / genres / countries / languages) on the left,
+ * station table on the right, search bar and refresh/validate buttons in the
+ * toolbar.
  *
- * M3U scanning is two-phase:
- *   1. Root genre files (fast, sync, ~16 ms) — 25K stations with genre
- *   2. All other .m3u files (background, via QtConcurrent::run) — deduped
- * Git HEAD hash is stored in SQLite to skip re-parse when unchanged.
+ * The Online branch holds the user's saved searches: a query is asked of every
+ * service in kOnlineServices, the answers are deduplicated by URL and stored as
+ * a snapshot (searches / search_stations), so the node still has its stations
+ * after a restart and without the network.  The other three branches are facets
+ * computed from whatever is in the cache.
+ *
+ * M3U scanning covers every repository in the registry (stream-constants.h),
+ * one after another, and is two-phase per repository that had moved:
+ *   1. Root genre files (fast, sync, ~16 ms) — the pass that knows genres
+ *   2. Everything else (background, via QtConcurrent::run) — stations only
+ * Each repository's git HEAD is stored as m3u_head_hash_<name>, so one that had
+ * not moved is not re-parsed; the same URL found in two of them merges its
+ * fields instead of the first parse winning.
  *
  * All SQLite writes and file I/O are offloaded to QThreadPool; the main
  * thread is never blocked during refresh.
@@ -22,7 +32,11 @@
 #include "browsers/browser-widget.h"
 #include "browsers/browser-intent.h"
 #include "core/connection.h"
+#include "core/preflight.h"   // PreflightFinding — в сигнале preflightFinished
+#include "streams/local-m3u-catalog.h"
 
+#include <QHash>
+#include <QPoint>
 #include <QVector>
 #include <functional>
 #include <atomic>
@@ -30,7 +44,6 @@
 class MpdCommands;
 class StreamCache;
 class RadioBrowserApi;
-class LocalM3uCatalog;
 class StreamCacheValidator;
 class StreamBrowserModel;
 class StreamBrowserStationModel;
@@ -41,12 +54,27 @@ struct CachedStation;
 class QTreeView;
 class QTableView;
 class QLineEdit;
-class QComboBox;
 class QPushButton;
 class QSplitter;
 class QLabel;
 class QSortFilterProxyModel;
 class QTimer;
+
+/// What the pre-flight allowed for one M3U repository during this refresh.
+/// The answer is per source on purpose: one repository being down costs that
+/// repository, not the whole update.
+struct M3uSourceGate {
+    LocalM3uCatalog::Clone clone;
+    /// There is something to scan: a working tree on disk, or a repository
+    /// that answered and can be cloned.
+    bool scan = true;
+    /// The remote answered, so the clone may be brought up to date.
+    bool git = true;
+    /// Download the repository when it is not on disk yet.  Asked for on its
+    /// own: agreeing to refresh is not agreeing to pull 2.4 GB per source, so
+    /// confirmRefresh() puts the answer here and startM3uSources() obeys it.
+    bool download = true;
+};
 
 /// Streams tab.
 class StreamBrowser : public BrowserWidget {
@@ -90,17 +118,26 @@ signals:
     /// Transient message for the window status bar, so refresh progress is
     /// visible while another tab is showing.
     void statusMessage(const QString &msg, int timeoutMs);
+    /// Находки предпроверки перед обновлением — для вкладки Services: диалог
+    /// предпроверки закрывается вместе с обновлением, а спрашивать «что с
+    /// источниками?» будут и потом.
+    void preflightFinished(const QVector<PreflightFinding> &findings);
 
 private slots:
     void onFacetSelected(const QModelIndex &proxyIndex);
     void onStationDoubleClicked(const QModelIndex &index);
     void onSearchTextChanged(const QString &text);
+    /// Поле фильтра снимка: режет то, что уже лежит в таблице.  Запросом в
+    /// сервис это не оплачивается — строка запроса живёт отдельно.
+    void onSnapshotFilterChanged(const QString &text);
     void onRefreshClicked();
     void onClearClicked();
     void onValidateClicked();
     void onValidationProgress(int checked, int total);
     void onValidationFinished(int checked, int total, bool ranToCompletion);
-    void onSourceFilterChanged(int index);
+    /// Контекстное меню дерева: ⟳ / ✕ над узлом сохранённого поиска,
+    /// «Обновить все» над корнем Online.
+    void onTreeContextMenu(const QPoint &pos);
 
 private:
     void setupUi();
@@ -113,8 +150,8 @@ private:
     /// флаги apiAllowed_/m3uScanAllowed_/m3uGitAllowed_.
     void confirmRefresh(const PreflightReport &report);
     void refreshCacheFromAllSources();
-    /// Каталог M3U на диске (там же, где его заведёт cloneAsync).
-    QString m3uRootDir() const;
+    /// Base directory the clones live in (where cloneAsync would put them).
+    QString m3uBaseDir() const;
     /// Set the tab label and mirror the line into the window status bar.
     void announce(const QString &text, int timeoutMs = 6000);
     /// Lock/unlock the toolbar actions that must not overlap a refresh.
@@ -125,18 +162,72 @@ private:
     /// Re-query cache with facet + name filter for cross-5000-search.
     void reloadStationsWithFilter(const QString &query);
 
-    // ── M3U scanning phases ─────────────────────────────────────────
-    void startM3uScan(std::function<void()> onTaskDone);
+    // ── Online search (the Online branch) ─────────────────────────────
+    /// Whether an online search may spend a request on it.
+    enum class SearchMode {
+        /// Тот же текст, что уже спрашивали, поднимается из SQLite; в сеть
+        /// не ходим, пока снимка нет.
+        CacheFirst,
+        /// Спросить сервисы в любом случае: узел обновляют по ⟳ или «Update all».
+        Network,
+    };
 
-    /// Parse root genre files (Phase 1, sync, fast).
-    /// Schedule background deep scan (Phase 2).
-    void startM3uDeepScan();
+    /** @brief Asks every service in the registry for @p query and stores the
+     *         answer as that query's snapshot.
+     *  @param done  Called on the main thread once the answer is in: whether a
+     *               snapshot was written and which search it belongs to.  When
+     *               no service answered nothing is written at all, so a failed
+     *               refresh leaves the previous snapshot alone.
+     *  @param mode  CacheFirst serves an existing snapshot straight from SQLite
+     *               and asks nothing of the network; Network always re-asks and
+     *               replaces the snapshot. */
+    void runOnlineSearch(const QString &query,
+                         std::function<void(bool saved, int searchId)> done = {},
+                         SearchMode mode = SearchMode::CacheFirst);
+    /// Puts the snapshot of @p searchId into the station table.
+    void loadSearchResults(int searchId);
+    /// Writes the «n of m» line for the snapshot now in the table, counting the
+    /// rows the filter left.  Recomputes nothing from the database.
+    void announceSearchStatus();
+    /// Re-runs the query behind a saved search, replacing its snapshot.
+    void refreshSearch(int searchId);
+    /// Re-runs every saved search, one after another, paced by the API queue.
+    void refreshAllSearches();
+    /// Drops a saved search and its snapshot.
+    void removeSearch(int searchId);
+    /// The query text behind a saved search; empty when there is no such id.
+    QString savedSearchQuery(int searchId) const;
+    /** @brief Expands the Online root and selects the node of @p searchId.
+     *  @return false when there was no node to select — the caller then has to
+     *          put the snapshot into the table itself, selection being the only
+     *          thing that normally does it. */
+    bool selectSearchNode(int searchId);
+
+    // ── M3U scanning phases ─────────────────────────────────────────
+    /// git per allowed source (clone or pull), then one parse wave over all of
+    /// them: the same URL in two catalogs is merged by the upsert, not by a
+    /// first-write-wins rule here.
+    void startM3uSources(std::function<void()> onTaskDone);
+
+    /// Root genre files of @p clones (sync, fast), then the deep scan.
+    void startM3uScan(const QVector<LocalM3uCatalog::Clone> &clones,
+                      std::function<void()> onTaskDone);
+
+    /// Parse what each of @p clones contributes below its root genre files.
+    void startM3uDeepScan(const QVector<LocalM3uCatalog::Clone> &clones);
 
     /// Launch the producer-consumer deep scan with N parser threads + 1 writer.
+    /// @p sourceOf maps a playlist path to the repository tag its stations get.
     void startM3uDeepScanPhase2(const QVector<QStringList> &groups,
                                 int nGroups,
                                 const QString &dbPath,
-                                int totalStations);
+                                int totalStations,
+                                const QHash<QString, QByteArray> &sourceOf);
+
+    /// Writes the HEADs a finished scan promised into m3u_head_hash_<source>.
+    /// Deferred to the end of the deep scan so an interrupted one does not leave
+    /// a source looking parsed when it is only half parsed.
+    void flushM3uHeadHashes();
 
     /// Convert RawStation → CachedStation.
     static CachedStation rawToCached(const RawStation &rs);
@@ -161,7 +252,9 @@ private:
     // Toolbar
     QLineEdit *treeSearch_ = nullptr;     ///< Filter facet names (left panel)
     QLineEdit *stationSearch_ = nullptr;  ///< Search stations (right panel)
-    QComboBox *sourceCombo_ = nullptr;
+    /// Режет уже загруженный снимок; виден только под узлом сохранённого поиска,
+    /// потому что строка запроса после снятия лимита содержит запрос, а не фильтр.
+    QLineEdit *snapshotFilter_ = nullptr;
     QPushButton *refreshBtn_ = nullptr;
     QPushButton *clearBtn_ = nullptr;   ///< Clear all stream cache data
     QPushButton *validateBtn_ = nullptr;
@@ -176,23 +269,30 @@ private:
     // Refresh state
     bool refreshing_ = false;
     bool deepScanPending_ = false;   ///< Phase 2 deep scan is running in background
-    bool m3uCloneApproved_ = false;  ///< This refresh was confirmed with the clone in view
     /// Разрешение на источник по итогам предпроверки этого обновления.
     /// Отказ по источнику, не по всему обновлению: жив один — обновляем его.
     bool apiAllowed_ = true;
-    bool m3uScanAllowed_ = true;
-    bool m3uGitAllowed_ = true;
+    QVector<M3uSourceGate> m3uGates_;
+    /// HEAD a scan reached, per source, kept until the deep scan is over —
+    /// empty value means git could not be asked and the source will parse again.
+    QHash<QString, QString> pendingHeadHash_;
     qint64 apiTotalExpected_ = 0;    ///< Server's station count, 0 when unknown
     int apiRetries_ = 0;             ///< Requests retried by the API client
     bool apiFetchFailed_ = false;    ///< A request gave up — cache is partial
-
-    // Source filter values
-    QStringList sourceFilterValues_;
 
     // Current facet selection (for DB-level search)
     QString currentFacetKind_;
     QString currentFacetValue_;
     int currentFacetTotal_ = 0;
+
+    // Online search state
+    bool onlineSearching_ = false;      ///< one query in flight at a time
+    bool onlineServiceFailed_ = false;  ///< a service gave up while it was running
+    int activeSearchId_ = 0;            ///< whose snapshot the table is showing
+    /// Строк в этом снимке до фильтра — знаменатель «n из m», чтобы не перечитывать
+    /// БД на каждое нажатие клавиши в поле фильтра.
+    int activeSearchTotal_ = 0;
+    QVector<int> searchQueue_;          ///< «Обновить все»: ids still to refresh
 
     // Search-as-you-type connection tracking
     QMetaObject::Connection searchTextChangedConn_;

@@ -20,6 +20,7 @@
 #include <functional>
 
 #include "stream-cache.h"  // CachedFacet
+#include "stream-constants.h"  // kRadioBrowserDefaultBase, kStreamApiMaxRetries, kStreamApiNoLimit
 
 /// HTTP client for radio-browser.info (v1 API).
 class RadioBrowserApi : public QObject {
@@ -52,7 +53,10 @@ public:
         QString countrycode;
         QString language;
         QString name;       ///< substring match
-        int limit = 200;
+        /// Rows to ask for.  kStreamApiNoLimit omits the parameter entirely and
+        /// takes the server's own page, which is the widest answer there is;
+        /// paged walks set a real page size and are unaffected.
+        int limit = kStreamApiNoLimit;
         int offset = 0;
         bool hidebroken = true;
         QString order = QStringLiteral("clickcount");
@@ -114,7 +118,7 @@ private:
     struct PendingRequest {
         QNetworkRequest request;
         std::function<void(QJsonDocument)> callback;
-        int retriesLeft = 2;
+        int retriesLeft = kStreamApiMaxRetries;
     };
 
     void enqueue(const QNetworkRequest &req,
@@ -122,12 +126,10 @@ private:
     void processQueue();
     QJsonDocument parseReply(const QByteArray &data, bool &ok);
 
-    QString baseUrl_ = QStringLiteral("https://de1.api.radio-browser.info");
+    QString baseUrl_ = QString::fromLatin1(kRadioBrowserDefaultBase);
     QNetworkAccessManager *nam_ = nullptr;
     QTimer *rateTimer_ = nullptr;
     QQueue<PendingRequest> queue_;
     bool processing_ = false;
     bool draining_ = false;  ///< true when clearing — skip callback forwarding
-
-    static constexpr int kMinDelayMs = 200;
 };

@@ -37,7 +37,7 @@ struct CachedStation {
     int clickcount = 0;
     int clicktrend = 0;
     int votes = 0;
-    QString source;           ///< "radio-browser" / "junguler" / "radioparadise"
+    QString source;           ///< "radio-browser" / "junguler"
 
     // Cache-internal fields
     QDateTime lastCheckTime;
@@ -53,11 +53,19 @@ struct CachedFacet {
     int stationCount = 0;
 };
 
+/// A saved online search and what it costs the tree to show it.
+struct SavedSearch {
+    int id = 0;
+    QString query;
+    QString service;         ///< "all" | one service name
+    QDateTime updatedAt;
+    int stationCount = 0;
+};
+
 /// Persistent cache statistics.
 struct CacheStats {
     int totalStations = 0;
     int deadStations = 0;
-    int stationsBySource[3] = {};  ///< radio-browser, junguler, radioparadise
     int facetCount[3] = {};        ///< genres, countries, languages
 };
 
@@ -135,6 +143,26 @@ public:
 
     /// Single station by UUID.
     std::optional<CachedStation> station(const QString &uuid) const;
+
+    // -- Saved online searches ----------------------------------------------
+    /** @brief Stores a search and its results, replacing what the same query
+     *         held before.
+     *
+     *  A search is a snapshot, not a merge: repeating a query rewrites its
+     *  rows, so a result that the service dropped stops showing up.  Rows are
+     *  deduplicated by URL by the UNIQUE(search_id, url) constraint — the same
+     *  stream listed by two services is one row.
+     *  @returns the id of the stored search, or nullopt if nothing was written. */
+    std::optional<int> saveSearch(const QString &query, const QString &service,
+                                  const QVector<CachedStation> &results);
+    /// Deletes a search; its results go with it (ON DELETE CASCADE).
+    bool deleteSearch(int searchId);
+    /// All saved searches, newest update first.
+    QVector<SavedSearch> listSearches() const;
+    /// Stations of one saved search, best known first.
+    QVector<CachedStation> searchResults(int searchId) const;
+    /// Id of the stored search with this exact query, 0 when there is none.
+    int searchIdFor(const QString &query) const;
 
     /// Stations that need checking (lastCheckTime older than minAgeSec).
     QVector<CachedStation> stationsNeedingCheck(int minAgeSec,

@@ -28,8 +28,8 @@
     （播放/添加/替换/打开文件夹…）在两侧面板皆可工作
   - **搜索** — 全文搜索，带历史记录（Ctrl+↑/↓），实时搜索（回车或随输入即时搜索），结果窗口与排序
   - **播放列表编辑** — 管理已保存的播放列表（新建/重命名/删除，拖拽排序，双击播放）
-  - **流媒体（Streams）** — 流媒体管理器：本地 SQLite 电台目录、分面导航、搜索、
-    刷新与存活校验。详见「流媒体管理器」一节
+  - **流媒体（Streams）** — 流媒体管理器：本地 SQLite 电台目录、分面导航、可保存的
+    在线搜索、多个 M3U 来源、刷新与存活校验。详见「流媒体管理器」一节
   - **正在播放** — 独立页面，大尺寸封面，元数据标签页（信息/艺术家/专辑/技术信息）和歌词
 
 ### 流媒体管理器
@@ -37,25 +37,57 @@
 **Streams** 标签页是建立在 MPD 之上的本地 SQLite 电台目录：客户端只负责查找电台
 并把 URL 交给服务器，声音由 MPD 播放和解码，本程序不做任何代理转发。
 
-- **左侧分面树** — 流派、国家、语言三类分面，带电台计数、分面名称过滤与按名称排序。
+- **左侧树** — 四个根：**Online**（已保存的在线搜索）与三类分面（流派、国家、语言），
+  依旧带节点名称过滤与按名称排序。根和已保存的搜索都有 freedesktop 主题图标
+  （`applications-internet`、`audio-x-generic`、`flag`、`preferences-desktop-locale`、
+  `edit-find`），而不是 emoji：emoji 会落进节点文本里，树就不再跟随主题了。整个在线
+  分支用 `QPalette::Link` 着色 —— 它的内容来自网络并且会过期，躺在缓存里的分面不会；
+  超过 `kStreamSearchStaleHours`（24 小时）没刷新的已保存搜索会变灰，工具提示说明原因。
   计数是写入完成后由电台表重新统计出来的（`recountFacets`），而不是从网络单独请求。
   电台数少于 5 的分面，以及「纯音乐」黑名单里的流派（talk、news、sports、
   religion…）都不会进入树中。
 - **右侧电台表** — Name / Codec / Bitrate / Country / Language / Clicks /
   Status（`ok` / `?` / `dead`，带图标）。任意列可排序，支持多选，工具提示显示主页与
   标签；只有名称列自适应拉伸，其余列宽手动调整。
-- **电台搜索** — 在选中分面内按名称做 `LIKE` 查询，范围是整个分面，而不只是已加载到
-  屏幕上的那 5000 行。回车触发，也可开启边输入边搜索。超过约 5000 家电台的分面以
-  随机抽样显示：若按 `clickcount` 排序，只会偏向少数在线电台 —— 本地 M3U 电台的点击
-  计数永远为零。
+- **电台搜索** — 行为取决于光标位置。在分面下：按名称做 `LIKE` 查询，范围是整个分面，
+  而不只是已加载到屏幕上的那 5000 行；回车触发，也可开启边输入边搜索。超过约 5000 家
+  电台的分面以随机抽样显示：若按 `clickcount` 排序，只会偏向少数在线电台 —— 本地 M3U
+  电台的点击计数永远为零。在 `Online` 根下：这行只负责把请求发往网络，且只在回车时触发 ——
+  输入的文本是查询而不是过滤器，用它切快照没有意义。
+- **快照过滤框** — 在已保存搜索的节点下会多出另一个独立输入框（“Filter these results…”）：
+  只在客户端切分已经载入表格的内容，一个请求也不发。输入方式与其他输入框共用
+  search-as-you-type 设置，回车永远有效。状态栏显示「n / m」；离开节点即清空。
+- **在线搜索与已保存的搜索** — `Online > <查询>` 节点不是「输入历史」，而是数据库里的
+  一行：radio-browser.info 应答的快照存放在 `searches` / `search_stations` 两张表里，带
+  `ON DELETE CASCADE`，所以搜索跨重启保留、离线也能打开。请求根本不带 `limit`
+  （`kStreamApiNoLimit`），快照就是服务器单次应答能给出的全部（radio-browser 为 10000
+  行）。对问过的文本再按回车只会从 SQLite 读快照，一个请求也不花；要上网的只有节点上的
+  `↻ Update` 与根上的 `↻ Update all`，别无其他。
+  重复查询整体替换快照，同一次应答里重复的 URL 会被合并。
+  节点的右键菜单是「↻ Update」和「✕ Delete」（级联，连同快照一起）；`Online` 根上还有
+  「↻ Update all」，各请求按 `kStreamApiMinDelayMs`（200 毫秒）间隔顺序发出，预检得到的
+  API 结论整轮复用，不会每个搜索都重新问一次。服务不可用时既不新建节点也不动旧快照：
+  刷新不会让情况比原来更糟。
 - **播放** — 双击某一行激活 `url_resolved`（没有解析结果时退回 `url`）；右键菜单
   与其他浏览器共用（Play / Add to Queue / Replace Queue）。
 - **↻ 刷新** — 重建缓存：分页拉取 radio-browser.info 的完整电台索引（每页 5000，上限
-  200000，请求间隔 200 毫秒 —— 服务器自己要求的），并重新扫描本地 M3U 目录
-  （`git clone --depth=1` / `pull --ff-only`，约 2.4 GB）。git HEAD 哈希存进数据库，
-  仓库没变就完全不重新解析。全部在后台线程完成（解析在 `QThreadPool`，写入按批次放进
+  200000，请求间隔 200 毫秒 —— 服务器自己要求的），并重新扫描本地 M3U 目录，每个仓库
+  各自 `git clone --depth=1` / `pull --ff-only`（仅 `junguler` 就约 2.4 GB）。每个来源的
+  git HEAD 哈希各存一份（`m3u_head_hash_<名字>`），仓库没变就完全不重新解析。全部在
+  后台线程完成（解析在 `QThreadPool`，写入按批次放进
   单个事务），因此下载要跑几分钟而界面绝不卡死；进度与错误同时显示在标签页状态行和
-  主窗口状态栏。首次克隆会明确征求同意 —— 悄悄吃掉 2.4 GB 磁盘实在失礼。
+  主窗口状态栏。每个来源的首次克隆都会明确征求同意 —— 悄悄吃掉几 GB 磁盘实在失礼。
+- **刷新前的预检**（独立的检查清单对话框）：API 是否还活着（GET `/json/stats`，上限 5
+  秒）、`PATH` 里有没有 `git`、以及**每个**来源的远程仓库是否应答（`git ls-remote`，上限
+  20 秒）。某个来源失败只把它自己从本轮剔除，其余照常刷新；「仓库不可达」也不等于「没有
+  目录」—— 磁盘上有什么就扫什么。结论整轮复用，不在每一步重新请求。
+- **M3U 来源** — 三个播放列表仓库：`junguler`、`pulham`、`deroverda`（注册表
+  `kM3uSources`，位于 `src/streams/stream-constants.h`；来源名既是克隆的子目录名，也是
+  `source` 列里的值）。不同来源的电台按 URL **合并**，而不是「先到先得」：标签拼接，
+  `source` 用逗号列出，空字段从任何非空的来源补齐。来源可以在偏好设置 → Streams 里用
+  勾选框关掉（每个注册表来源一个勾选框，工具提示是仓库地址）：关掉后既不克隆也不解析，
+  也不参与合并，已写入的行保留。顺带一提，存下来的是**被关闭的**那个集合 —— 否则新增
+  一个来源就得去改每一份已有配置。
 - **✓ 校验** — 用 HEAD 探测检查缓存地址是否还活着（最多 5 个并发，一轮最多 500 家
   电台），且只挑超过时限的那些。连续 3 次 HTTP 失败即标记为 dead，dead 电台到期后
   清除。405/501 会用 GET 重发一次 —— 拒绝该方法的服务器并不等于电台已死（此前连续三
@@ -73,13 +105,24 @@
 - **低内存模式** — 切到其他标签页时会释放电台表：最多 5000 行连同各自的 QString 是
   本页唯一的大块内存。选中的分面与搜索词都会保留，回到页面时从 SQLite 重新读取，
   只需几毫秒。
-- **存放位置与设置**：缓存位于 `~/.cache/gmpc-qt/streams/streams.db`，M3U 克隆位于
-  `~/.cache/gmpc-qt/streams/m3u`。真正生效的设置只有 `streams/m3uPath`（偏好设置 →
-  Streams，留空即用默认路径）；校验器的阈值 —— 复检间隔 6 小时、失败 3 次、每批 500
+- **Services 标签页** — 同一浏览器栈里的相邻页面：分区「Online services」「M3U
+  repositories」「Local tools」，每个来源一行，外加 `git`（它不是来源，是工具：没有它
+  所有仓库都活不了，所以它的判决要和这些来源列在一起）。每行有结论图标（`✓` / `·` /
+  `✗`）、地址或「on disk / not cloned yet」，以及「Test」按钮。「Check all」跑整套预检，
+  行内「Test」只跑该来源的检查。下面是请求/应答日志，环形保留 `kStreamServicesLogLines`
+  （500）行：成功写得很短，失败带技术细节 —— 没有响应码或 git 输出，光看日志无从判断
+  该修什么。
+- **存放位置与设置**：缓存位于 `~/.cache/gmpc-qt/streams/streams.db`，每个来源的克隆位于
+  `~/.cache/gmpc-qt/streams/m3u/<来源>`。真正生效的设置是 `streams/m3uPath`（偏好设置 →
+  Streams，留空即用默认路径）以及启用的 M3U 来源列表；校验器的阈值 —— 复检间隔 6 小时、
+  失败 3 次、每批 500
   台、dead 电台 30 天后清除 —— 是 `src/streams/stream-constants.h` 里的常量，
   偏好设置中的「Validate interval」和「Purge dead after」目前对它们没有任何影响。
-- **这里刻意不写的部分** — 目录的数据来源：有几个、分别是什么、如何选择、过滤与
-  合并。这部分即将重构，现在把它写进 README，等于保证一周之后这里就是错的。
+- **关于来源清单**：以前这里写着「来源即将重构，现在写死等于保证一周后就是错的」——
+  重构已经结束，清单写在上面了。留下的是另一条提醒：从 `kM3uSources` 里**删除**一个来源
+  是一次迁移，而不是一行编辑。来源名既是克隆子目录的名字，也是 `stations.source` 里的
+  值，所以删掉的来源会把自己的行留在库里（改名则会重解析并留下旧行）—— `kM3uSources`
+  上的注释说的是同一件事。
 
 ### 播放控制
 
@@ -170,7 +213,7 @@ nix build
 ## 测试
 
 ```bash
-# 全部测试（无需服务器，37 个套件）
+# 全部测试（无需服务器，53 个套件）
 cd build-tests && ctest
 
 # 单个套件
@@ -183,12 +226,18 @@ GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest
 GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
 ```
 
-2026-11 状态：**37 个测试套件，无需服务器 —— 全部通过**。
+2026-11 状态：**53 个测试套件，无需服务器 —— 全部通过**（`ctest`，
+`QT_QPA_PLATFORM=offscreen`）。套件数目请以 `tests/CMakeLists.txt` 里的 `add_test` 为准，
+别凭记忆数。
 集成测试（激活、队列、浏览器）在真实 MPD 上通过 `GMPC_QT_TEST_MPD` 运行；变异部分仅在一次性服务器上执行（会添加和删除曲目）。
 
-流媒体模块共 5 个套件（`test-stream-meta`、`test-m3u-parser`、`test-stream-cache-leak`、
-`test-stream-cache-sync`、`test-stream-cache-validator`），全部不依赖真实网络：校验器
-对着本地 `QTcpServer` 跑。
+流媒体模块共 8 个套件（`test-stream-meta`、`test-m3u-parser`、`test-stream-cache-leak`、
+`test-stream-cache-sync`、`test-stream-cache-validator`、`test-stream-preflight`、
+`test-stream-services-panel`、`test-stream-browser-model`），全部不依赖真实网络：校验器
+对着本地 `QTcpServer` 跑，git 对着旁边一个货真价实的裸仓库跑（`tests/git-seed.h`：一个
+提交，再用 `url.…insteadOf` 和 `GIT_ALLOW_PROTOCOL=file` 把注册表里的地址改写成
+`file://`），于是 `clone`/`pull`/`ls-remote` 走的是真流程而一个包也不会发出去。来源面板
+与树形模型则完全不碰网络。
 
 ## 架构
 
@@ -213,7 +262,8 @@ src/
 ├── metadata/      # MetadataManager, CoverProvider, CacheSqlite, TagReader
 ├── providers/     # LastFM, Discogs, Deezer, LrcLib, LyricsOvh, MusicBrainz
 ├── streams/       # StreamCache, StreamCacheValidator, RadioBrowserApi,
-│                  # LocalM3uCatalog, StreamBrowser + 分面树与电台表模型
+│                  # LocalM3uCatalog, StreamBrowser + 分面树与电台表模型,
+│                  # StreamServicesPanel（来源面板）
 ├── mpris/         # MprisPlayer, MetadataMap
 └── tools/         # AsyncDownload, IpcServer, Log
 ```

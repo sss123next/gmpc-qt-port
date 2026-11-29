@@ -145,6 +145,8 @@ private:
     QSpinBox  *streamCachePurgeDays_ = nullptr;
     QLineEdit *streamM3uPath_ = nullptr;
     QPushButton *streamM3uBrowse_ = nullptr;
+    /// Один чекбокс на источник реестра, в порядке реестра.
+    QList<QCheckBox*> streamM3uSources_;
 
     QDialogButtonBox *buttons_ = nullptr;
 };

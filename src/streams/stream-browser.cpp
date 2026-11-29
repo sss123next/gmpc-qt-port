@@ -32,10 +32,11 @@
 #include <QTableView>
 #include <QHeaderView>
 #include <QLineEdit>
-#include <QComboBox>
 #include <QPushButton>
 #include <QLabel>
 #include <QMenu>
+#include <QAction>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QMessageBox>
 #include <QApplication>
@@ -153,6 +154,32 @@ CachedStation StreamBrowser::rawToCached(const RawStation &rs)
     return s;
 }
 
+/// Answer of an online service → cache row, tagged with the service that gave it.
+static CachedStation apiStationToCached(const RadioBrowserApi::RawStation &rs,
+                                        const QString &service)
+{
+    CachedStation s;
+    s.stationuuid  = rs.stationuuid;
+    s.changeuuid   = rs.changeuuid;
+    s.name         = rs.name;
+    s.url          = rs.url;
+    s.urlResolved  = rs.urlResolved;
+    s.homepage     = rs.homepage;
+    s.favicon      = rs.favicon;
+    s.tags         = rs.tags;
+    s.countrycode  = rs.countrycode;
+    s.language     = rs.language;
+    s.codec        = rs.codec;
+    s.bitrate      = rs.bitrate;
+    s.hls          = rs.hls;
+    s.lastcheckok  = rs.lastcheckok;
+    s.clickcount   = rs.clickcount;
+    s.clicktrend   = rs.clicktrend;
+    s.votes        = rs.votes;
+    s.source       = service;
+    return s;
+}
+
 // ── Construction ─────────────────────────────────────────────────────────────
 
 StreamBrowser::StreamBrowser(Connection *conn, MpdCommands *cmds,
@@ -199,6 +226,16 @@ void StreamBrowser::setupUi()
     stationSearch_->setClearButtonEnabled(true);
     // textChanged toggled by setSearchAsType(); returnPressed always works.
     connect(stationSearch_, &QLineEdit::returnPressed, this, [this]() {
+        // Enter под Online — это настоящий онлайн-поиск, а набор текста под ним
+        // остаётся фильтром по уже загруженному снимку: на каждое нажатие
+        // клавиши слать запрос в сервисы нельзя.
+        if (currentFacetKind_ == QLatin1String("online")
+            || currentFacetKind_ == QLatin1String("search")) {
+            const QString query = stationSearch_->text().trimmed();
+            if (!query.isEmpty())
+                runOnlineSearch(query);
+            return;
+        }
         onSearchTextChanged(stationSearch_->text());
     });
     connect(stationSearch_, &QLineEdit::textChanged, this, [this](const QString &text) {
@@ -206,16 +243,21 @@ void StreamBrowser::setupUi()
     });
     toolbar->addWidget(stationSearch_, 1);
 
-    sourceCombo_ = new QComboBox(this);
-    sourceCombo_->addItem(tr("All Sources"));
-    sourceCombo_->addItem(QStringLiteral("Radio-Browser"));
-    sourceCombo_->addItem(QStringLiteral("Local M3U"));
-    sourceFilterValues_.clear();
-    sourceFilterValues_ << QString{} << QStringLiteral("radio-browser")
-                        << QStringLiteral("junguler");
-    connect(sourceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &StreamBrowser::onSourceFilterChanged);
-    toolbar->addWidget(sourceCombo_);
+    // Второе поле режет уже загруженный снимок.  Отдельное оно потому, что
+    // строка выше содержит сам запрос: резать по нему ответ — потерять половину
+    // станций, чьё имя слова запроса не содержит.  Нужно ровно одному узлу.
+    snapshotFilter_ = new QLineEdit(this);
+    snapshotFilter_->setPlaceholderText(tr("Filter these results…"));
+    snapshotFilter_->setClearButtonEnabled(true);
+    snapshotFilter_->setVisible(false);
+    // Как и строка запроса: Enter работает всегда, реакция на каждое нажатие
+    // включается глобальной настройкой search-as-you-type (setSearchAsType).
+    connect(snapshotFilter_, &QLineEdit::returnPressed, this, [this]() {
+        onSnapshotFilterChanged(snapshotFilter_->text());
+    });
+    connect(snapshotFilter_, &QLineEdit::textChanged, this,
+            &StreamBrowser::onSnapshotFilterChanged);
+    toolbar->addWidget(snapshotFilter_, 1);
 
     refreshBtn_ = new QPushButton(tr("↻ Refresh"), this);
     connect(refreshBtn_, &QPushButton::clicked,
@@ -260,6 +302,11 @@ void StreamBrowser::setupUi()
     treeView_->sortByColumn(StreamBrowserModel::kName, Qt::AscendingOrder);
     connect(treeView_->selectionModel(), &QItemSelectionModel::currentChanged,
             this, &StreamBrowser::onFacetSelected);
+    // Сохранённый поиск хочется обновить или выкинуть, не трогая остальное
+    // дерево — отсюда меню на самом узле.
+    treeView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(treeView_, &QTreeView::customContextMenuRequested,
+            this, &StreamBrowser::onTreeContextMenu);
     splitter_->addWidget(treeView_);
 
     stationView_ = new QTableView(this);
@@ -316,6 +363,11 @@ void StreamBrowser::setupUi()
     if (api_) {
         connect(api_, &RadioBrowserApi::apiError, this, [this](const QString &msg) {
             apiFetchFailed_ = true;
+            // Пустой ответ от searchStations означает и «совпадений нет», и
+            // «сервис сдался»: различить их можно только по этому сигналу, а он
+            // звучит лишь на последней попытке.  Онлайн-поиск иначе соврёт про
+            // «No results».
+            onlineServiceFailed_ = true;
             qWarning() << "Streams refresh:" << msg;
             announce(tr("Radio-Browser error: %1").arg(msg), 8000);
             if (!refreshing_)
@@ -390,7 +442,9 @@ void StreamBrowser::onActivate()
     if (Config::instance().lowMemoryMode() && stationModel_->rowCount({}) == 0
         && !currentFacetKind_.isEmpty() && !currentFacetValue_.isEmpty()) {
         const QString query = stationSearch_->text().trimmed();
-        if (query.isEmpty())
+        if (currentFacetKind_ == QLatin1String("search"))
+            loadSearchResults(activeSearchId_);
+        else if (query.isEmpty())
             loadStationsForFacet(currentFacetKind_, currentFacetValue_,
                                  currentFacetTotal_);
         else
@@ -447,32 +501,60 @@ void StreamBrowser::onFacetSelected(const QModelIndex &proxyIndex)
     if (!proxyIndex.isValid()) return;
 
     const auto srcIdx = treeProxy_->mapToSource(proxyIndex);
-    const auto kind = treeModel_->facetValue(srcIdx);
+    const QString kind = treeModel_->facetKind(srcIdx);
+    const QString value = treeModel_->facetValue(srcIdx);
+
+    // Genres / Countries / Languages — только контейнеры: станций у самого узла
+    // нет, так что таблица остаётся прежней, как и до появления Online.
     if (kind.isEmpty()) return;
 
-    QString facetKind;
-    const auto parentIdx = treeModel_->parent(srcIdx);
-    const int parentId = parentIdx.isValid()
-        ? static_cast<int>(parentIdx.internalId()) : -1;
-
-    switch (parentId) {
-    case 0: facetKind = QStringLiteral("genre"); break;
-    case 1: facetKind = QStringLiteral("country"); break;
-    case 2: facetKind = QStringLiteral("language"); break;
-    default: return;
-    }
-
-    // Track current facet for search
-    currentFacetKind_ = facetKind;
-    currentFacetValue_ = kind;
+    currentFacetKind_ = kind;
+    currentFacetValue_ = value;
     currentFacetTotal_ = treeModel_->facetStationCount(srcIdx);
 
-    // If there's an active search query, reload with filter
+    // Под Online и под его узлом строка обещает спросить сервисы, под фасетом —
+    // спросить кэш.  Обещать резать готовый снимок ей незачем: для этого есть
+    // второе поле, которое появляется ровно там, где резать есть чего.
+    if (kind == QLatin1String("online") || kind == QLatin1String("search"))
+        stationSearch_->setPlaceholderText(tr("Search the online directories…"));
+    else
+        stationSearch_->setPlaceholderText(tr("Search stations…"));
+
+    snapshotFilter_->setVisible(kind == QLatin1String("search"));
+    if (kind != QLatin1String("search"))
+        snapshotFilter_->clear();   // текст от чужого снимка съел бы строки этому
+
     const QString query = stationSearch_->text().trimmed();
+
+    if (kind == QLatin1String("online")) {
+        // Корень Online — режим, а не список станций: показывать под ним нечего,
+        // пока пользователь не ввёл запрос.
+        activeSearchId_ = 0;
+        stationModel_->setStations({});
+        stationProxy_->setFilterFixedString({});
+        statusLabel_->setText(
+            tr("Type a query and press Enter — the result is saved under Online"));
+        return;
+    }
+
+    if (kind == QLatin1String("search")) {
+        activeSearchId_ = treeModel_->searchId(srcIdx);
+        // Снимок уже лежит в БД: поле фильтра режет его на клиенте, иначе каждое
+        // нажатие клавиши стоило бы запроса в онлайн-сервис.  Ставится явно, а не
+        // «как-нибудь после clear()»: при выключенном search-as-you-type сигнал
+        // textChanged никуда не подключён и фильтр остался бы от прежнего узла.
+        stationProxy_->setFilterFixedString(snapshotFilter_->text());
+        loadSearchResults(activeSearchId_);
+        return;
+    }
+
+    activeSearchId_ = 0;
+
+    // If there's an active search query, reload with filter
     if (!query.isEmpty()) {
         reloadStationsWithFilter(query);
     } else {
-        loadStationsForFacet(facetKind, kind, currentFacetTotal_);
+        loadStationsForFacet(kind, value, currentFacetTotal_);
     }
 }
 
@@ -495,6 +577,13 @@ void StreamBrowser::onSearchTextChanged(const QString &text)
 
     const QString query = text.trimmed();
 
+    // Под Online эта строка — сам запрос, а не фильтр: по клавишам она не режет
+    // ничего (готовый снимок режет snapshotFilter_), а по Enter уходит в сервисы
+    // (returnPressed в setupUi), где уже работает порядок «сначала кэш».
+    if (currentFacetKind_ == QLatin1String("online")
+        || currentFacetKind_ == QLatin1String("search"))
+        return;
+
     // If a facet is selected, reload from DB with the search filter.
     // This searches across ALL stations in the facet, not just the 5k pre-loaded.
     if (!currentFacetKind_.isEmpty() && !currentFacetValue_.isEmpty()) {
@@ -509,6 +598,18 @@ void StreamBrowser::onSearchTextChanged(const QString &text)
 
     // No facet — fall back to client-side proxy filter on whatever is loaded.
     stationProxy_->setFilterFixedString(text);
+}
+
+/** @brief Cuts the snapshot already in the table down to @p text.
+ *
+ *  Двигается только прокси: строки достали из SQLite, когда открывали узел, а
+ *  переспрашивать сервис на каждое нажатие — и медленно, и невежливо.  Снимок
+ *  при этом остаётся целым: фильтр ничего не пишет и не удаляет. */
+void StreamBrowser::onSnapshotFilterChanged(const QString &text)
+{
+    stationProxy_->setFilterFixedString(text);
+    if (activeSearchId_ > 0)
+        announceSearchStatus();
 }
 
 /** @brief Re-query the cache with facet filter + name LIKE, replace station model.
@@ -532,15 +633,339 @@ void StreamBrowser::reloadStationsWithFilter(const QString &query)
     stationProxy_->setFilterFixedString({});
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Online search (the Online branch) ────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+void StreamBrowser::runOnlineSearch(const QString &query,
+                                    std::function<void(bool, int)> done,
+                                    SearchMode mode)
+{
+    const QString want = query.trimmed();
+    if (want.isEmpty()) {
+        if (done) done(false, 0);
+        return;
+    }
+    if (!cache_ || !cache_->isOpen()) {
+        statusLabel_->setText(tr("No cache — cannot store an online search"));
+        if (done) done(false, 0);
+        return;
+    }
+
+    // Тот же текст уже спрашивали — снимок лежит в SQLite, и платить за него
+    // запросом незачем: с ответом до 10000 строк это самый дорогой запрос в
+    // модуле.  В сеть ходят по ⟳ над узлом и по «Update all» (SearchMode::Network).
+    // Проверяется до onlineSearching_: поднято читается из локальной базы, а
+    // чужой поиск в этот момент мешает ровно столько же, сколько чтение.
+    if (mode == SearchMode::CacheFirst) {
+        const int known = cache_->searchIdFor(want);
+        if (known > 0) {
+            if (!treeModel_->indexForSearchId(known).isValid())
+                treeModel_->reloadSearches();  // база помнит узел, а модель — ещё нет
+            if (!selectSearchNode(known))
+                loadSearchResults(known);      // узел под фильтром дерева — просто показываем
+            announce(tr("\u201c%1\u201d — %2 stations, kept from the last update. "
+                        "Choose \u21bb Update over the node to ask the services again")
+                         .arg(want).arg(activeSearchTotal_), 9000);
+            if (done) done(true, known);
+            return;
+        }
+    }
+
+    if (onlineSearching_) {
+        // Очередь API считает ответом на каждый запрос; второй поиск поверх
+        // первого перемешал бы их результаты в один снимок.
+        statusLabel_->setText(tr("A search is already running"));
+        if (done) done(false, 0);
+        return;
+    }
+
+    struct SearchCtx {
+        QVector<CachedStation> merged;
+        QSet<QString> seen;   ///< дедуп по URL: один поток из двух каталогов — одна строка
+        int pending = 0;
+        int answered = 0;
+    };
+    auto ctx = std::make_shared<SearchCtx>();
+
+    auto finish = [this, want, done](const QVector<CachedStation> &rows,
+                                     bool anyAnswered) {
+        onlineSearching_ = false;
+        if (!anyAnswered) {
+            // Ни один сервис не ответил.  Старый снимок остаётся как лежал, узел
+            // в дерево не добавляется — иначе «обновилось» выглядит успешнее,
+            // чем было на самом деле.
+            announce(tr("Online search failed — no service answered"), 8000);
+            if (done) done(false, 0);
+            return;
+        }
+        if (rows.isEmpty()) {
+            // Пустого узла раньше не было — заводить его незачем.  Был — снимок
+            // всё равно перечитали, значит показать «0» честнее, чем вчерашние
+            // строки под запросом, который больше ничего не даёт.
+            const int known = cache_->searchIdFor(want);
+            if (known > 0) {
+                cache_->saveSearch(want, QStringLiteral("all"), {});
+                treeModel_->reloadSearches();
+                if (activeSearchId_ == known) {
+                    activeSearchTotal_ = 0;
+                    snapshotFilter_->clear();
+                    stationModel_->setStations({});
+                    stationProxy_->setFilterFixedString({});
+                }
+            }
+            statusLabel_->setText(tr("No results for \u201c%1\u201d").arg(want));
+            if (done) done(false, known);
+            return;
+        }
+
+        const auto id = cache_->saveSearch(want, QStringLiteral("all"), rows);
+        treeModel_->reloadSearches();
+        if (!id) {
+            statusLabel_->setText(tr("Could not store the search results"));
+            if (done) done(false, 0);
+            return;
+        }
+        activeSearchId_ = *id;
+        activeSearchTotal_ = rows.size();
+        // Новый ответ — новый снимок: фильтр, оставшийся от прежнего, вырезал бы
+        // из него строки, которых он не касается.  Прокси обнуляется явно: при
+        // выключенном search-as-you-type clear() сигнал не раздаёт.
+        snapshotFilter_->clear();
+        stationProxy_->setFilterFixedString({});
+        stationModel_->setStations(rows);
+        statusLabel_->setText(
+            tr("Online: %1 — %2 stations").arg(want).arg(rows.size()));
+        selectSearchNode(*id);
+        if (done) done(true, *id);
+    };
+
+    onlineSearching_ = true;
+    onlineServiceFailed_ = false;
+    statusLabel_->setText(tr("Searching \u201c%1\u201d\u2026").arg(want));
+
+    int asked = 0;
+    for (const OnlineService &svc : kOnlineServices) {
+        const QString service = QString::fromLatin1(svc.name);
+        // Спрашивать пока умеем только radio-browser.  Прочих из реестра звать
+        // «упавшими» нельзя: ответа нет, но и запроса не было — это не отказ
+        // сервиса, и на решение «сохранять или нет» влиять не должен.
+        if (service != QLatin1String("radio-browser") || !api_)
+            continue;
+        ++asked;
+
+        RadioBrowserApi::SearchParams params;
+        params.name = want;
+        // params.limit остаётся kStreamApiNoLimit: в снимок идёт весь ответ, а
+        // лишнее отсекает поле фильтра — локально, без второго запроса.
+        params.order = QStringLiteral("clickcount");
+        params.reverse = true;
+        // params.hidebroken stays true: a station that will not open is not a
+        // result, it is a dead entry in the snapshot.
+
+        ++ctx->pending;
+        api_->searchStations(params,
+            [this, ctx, finish, service](QVector<RadioBrowserApi::RawStation> rows) {
+                for (const auto &rs : rows) {
+                    const QString key = rs.url.isEmpty() ? rs.stationuuid : rs.url;
+                    if (key.isEmpty() || ctx->seen.contains(key))
+                        continue;
+                    ctx->seen.insert(key);
+                    ctx->merged.append(apiStationToCached(rs, service));
+                }
+                ++ctx->answered;
+                if (ctx->answered < ctx->pending)
+                    return;
+                // Сервис «ответил» и пустым списком, и ничем: различает их
+                // только onlineServiceFailed_, который ставит apiError.
+                finish(ctx->merged, !onlineServiceFailed_);
+            });
+    }
+
+    if (asked == 0) {
+        onlineSearching_ = false;
+        statusLabel_->setText(tr("No online service is available"));
+        if (done) done(false, 0);
+    }
+}
+
+QString StreamBrowser::savedSearchQuery(int searchId) const
+{
+    if (!cache_ || !cache_->isOpen() || searchId <= 0)
+        return {};
+    for (const SavedSearch &s : cache_->listSearches()) {
+        if (s.id == searchId)
+            return s.query;
+    }
+    return {};
+}
+
+void StreamBrowser::loadSearchResults(int searchId)
+{
+    activeSearchId_ = searchId;
+    if (!cache_ || !cache_->isOpen() || searchId <= 0) {
+        activeSearchTotal_ = 0;
+        stationModel_->setStations({});
+        return;
+    }
+
+    const auto rows = cache_->searchResults(searchId);
+    stationModel_->setStations(rows);
+    activeSearchTotal_ = rows.size();
+    announceSearchStatus();
+}
+
+/** @brief Status line for the snapshot the table is showing: «n of m».
+ *
+ *  Знаменатель берётся из последнего прочитанного снимка, числитель — из
+ *  прокси.  Перечитывать базу ради строки состояния означало бы поднимать
+ *  10000 строк на каждую букву, набранную в поле фильтра. */
+void StreamBrowser::announceSearchStatus()
+{
+    const QString want = savedSearchQuery(activeSearchId_);
+    const int shown = stationProxy_->rowCount({});
+    statusLabel_->setText(want.isEmpty()
+        ? tr("Saved search — %1 stations").arg(shown)
+        : (shown < activeSearchTotal_
+              ? tr("Online: %1 — %2 of %3 stations")
+                    .arg(want).arg(shown).arg(activeSearchTotal_)
+              : tr("Online: %1 — %2 stations").arg(want).arg(shown)));
+}
+
+void StreamBrowser::refreshSearch(int searchId)
+{
+    const QString want = savedSearchQuery(searchId);
+    if (want.isEmpty()) {
+        statusLabel_->setText(tr("That saved search is gone"));
+        treeModel_->reloadSearches();
+        return;
+    }
+    // ⟳ над узлом — это и есть «спроси снова»: лежать в кэше здесь не аргумент.
+    runOnlineSearch(want, {}, SearchMode::Network);
+}
+
+void StreamBrowser::refreshAllSearches()
+{
+    if (!cache_ || !cache_->isOpen())
+        return;
+    if (onlineSearching_ || !searchQueue_.isEmpty()) {
+        statusLabel_->setText(tr("Saved searches are already being updated"));
+        return;
+    }
+    for (const SavedSearch &s : cache_->listSearches())
+        searchQueue_.append(s.id);
+    if (searchQueue_.isEmpty()) {
+        statusLabel_->setText(tr("No saved searches to update"));
+        return;
+    }
+
+    // По одному и по очереди: параллельные обновления дрались бы за снимок, а
+    // пауза между запросами уже лежит в радиусе действия очереди API.
+    auto next = std::make_shared<std::function<void()>>();
+    *next = [this, next]() {
+        if (searchQueue_.isEmpty()) {
+            announce(tr("Saved searches updated"), 4000);
+            return;
+        }
+        const int id = searchQueue_.takeFirst();
+        const QString want = savedSearchQuery(id);
+        statusLabel_->setText(
+            tr("Updating saved searches… %1 left").arg(searchQueue_.size() + 1));
+        if (want.isEmpty()) {
+            (*next)();   // узел успели удалить — идём дальше, цепочка не встанет
+            return;
+        }
+        // Неудача одного запроса не останавливает остальные: done() зовётся и
+        // когда сервис не ответил.  Network, а не кэш: «Update all» и значит
+        // «переспроси», иначе цепочка молча перечитала бы старые снимки.
+        runOnlineSearch(want, [next](bool, int) { (*next)(); },
+                        SearchMode::Network);
+    };
+    (*next)();
+}
+
+void StreamBrowser::removeSearch(int searchId)
+{
+    if (!cache_ || searchId <= 0)
+        return;
+    if (!cache_->deleteSearch(searchId)) {
+        statusLabel_->setText(tr("That saved search is gone"));
+    } else if (activeSearchId_ == searchId) {
+        activeSearchId_ = 0;
+        currentFacetKind_.clear();
+        currentFacetValue_.clear();
+        stationModel_->setStations({});
+        stationProxy_->setFilterFixedString({});
+        statusLabel_->setText(tr("Saved search removed"));
+    } else {
+        statusLabel_->setText(tr("Saved search removed"));
+    }
+    treeModel_->reloadSearches();
+}
+
+bool StreamBrowser::selectSearchNode(int searchId)
+{
+    const QModelIndex src = treeModel_->indexForSearchId(searchId);
+    if (!src.isValid())
+        return false;
+    const QModelIndex proxy = treeProxy_->mapFromSource(src);
+    if (!proxy.isValid())
+        return false;   // фильтр дерева сейчас режет этот узел — показывать нечего
+    treeView_->expand(treeProxy_->mapFromSource(treeModel_->index(0, 0)));
+    treeView_->setCurrentIndex(proxy);
+    treeView_->scrollTo(proxy);
+    // Узел был выбран и раньше — currentChanged не родится, но его снимок в
+    // таблице уже лежит, так что на этот true можно положиться.
+    return true;
+}
+
+void StreamBrowser::onTreeContextMenu(const QPoint &pos)
+{
+    const QModelIndex proxy = treeView_->indexAt(pos);
+    if (!proxy.isValid())
+        return;
+    const QModelIndex src = treeProxy_->mapToSource(proxy);
+    const QString kind = treeModel_->facetKind(src);
+
+    QMenu menu(treeView_);
+    QAction *choose = nullptr;
+    QAction *remove = nullptr;
+    QAction *all = nullptr;
+
+    if (kind == QLatin1String("search")) {
+        choose = menu.addAction(tr("\u21bb Update"));
+        remove = menu.addAction(tr("\u2715 Delete"));
+    } else if (kind == QLatin1String("online")) {
+        all = menu.addAction(tr("\u21bb Update all"));
+    } else {
+        return;   // фасеты меню не просят
+    }
+
+    QAction *picked = menu.exec(treeView_->viewport()->mapToGlobal(pos));
+    if (!picked)
+        return;
+    if (picked == choose)
+        refreshSearch(treeModel_->searchId(src));
+    else if (picked == remove)
+        removeSearch(treeModel_->searchId(src));
+    else if (picked == all)
+        refreshAllSearches();
+}
+
 void StreamBrowser::setSearchAsType(bool on)
 {
     // searchTextChangedConn_ was set in setupUi(); disconnect/reconnect
     // to toggle live filtering.  returnPressed always works regardless.
+    // Обе строки подчиняются одной настройке: «искать по мере ввода» — это про
+    // ввод, а не про то, какая из двух полей сейчас на виду.
     disconnect(stationSearch_, &QLineEdit::textChanged, this, nullptr);
+    disconnect(snapshotFilter_, &QLineEdit::textChanged, this, nullptr);
     if (on) {
         connect(stationSearch_, &QLineEdit::textChanged, this, [this](const QString &text) {
             onSearchTextChanged(text);
         });
+        connect(snapshotFilter_, &QLineEdit::textChanged, this,
+                &StreamBrowser::onSnapshotFilterChanged);
     }
 }
 
@@ -558,17 +983,33 @@ void StreamBrowser::onRefreshClicked()
 void StreamBrowser::runRefreshPreflight()
 {
     auto *runner = new PreflightRunner(this);
-    const QString m3uRoot = m3u_ && !m3u_->rootDir().isEmpty()
-        ? m3u_->rootDir() : LocalM3uCatalog::defaultRootDir();
-    addStreamRefreshChecks(*runner, api_ ? api_->baseUrl() : QString(),
-                           m3u_, m3u_ && m3u_->isCloned());
+    addStreamRefreshChecks(*runner, api_ ? api_->baseUrl() : QString(), m3u_);
     connect(runner, &PreflightRunner::finished, this, [this, runner]() {
+        // Отчёт уходит на вкладку Services до решения о продолжении: отказ
+        // тоже новость, и её должно быть видно, даже когда обновление не
+        // началось.
+        emit preflightFinished(runner->report().findings());
         confirmRefresh(runner->report());
         runner->deleteLater();
     });
     refreshBtn_->setText(tr("\u22ef Checking\u2026"));
     runner->start();
 }
+
+namespace {
+
+/// Имена источников, попадающих под @p pred — для строк «пропущено: …».
+template <typename Pred>
+QStringList gateNames(const QVector<M3uSourceGate> &gates, Pred pred)
+{
+    QStringList out;
+    for (const M3uSourceGate &g : gates)
+        if (pred(g))
+            out << g.clone.name;
+    return out;
+}
+
+} // namespace
 
 void StreamBrowser::confirmRefresh(const PreflightReport &report)
 {
@@ -582,7 +1023,6 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
     // в сеть не лезем.
     const auto apiVerdict = report.verdictOf(kCheckRadioBrowserApi);
     const auto gitVerdict = report.verdictOf(kCheckGit);
-    const auto m3uVerdict = report.verdictOf(kCheckM3uRepo);
 
     // В диалог идёт перевод, в лог — сырая деталь (URL → код ответа, путь
     // git, вывод команды): именно её приносят, когда «что-то не обновилось».
@@ -597,51 +1037,77 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
 
     apiAllowed_ = api_ && apiVerdict != PreflightVerdict::Fatal
                   && apiVerdict != PreflightVerdict::Skipped;
-    // Сканировать есть что, когда клон уже лежит на диске: git нужен только
-    // чтобы подтянуть его, а не чтобы прочитать.  Без клона источник живёт
-    // ровно до недоступности репозитория — клонять нечем.
-    const bool cloneOnDisk = m3u_ && m3u_->isCloned();
-    m3uScanAllowed_ = !m3u_ || cloneOnDisk
-                      || (m3uVerdict != PreflightVerdict::Fatal
-                          && m3uVerdict != PreflightVerdict::Skipped);
-    // Подтягивание из GitHub — только когда репозиторий отвечал.  При Degraded
-    // он как раз не отвечал: обещать в диалоге «сканируем, как лежит», и всё
-    // равно лезть за свежаком значит врать дважды и ждать тайм-аут вдвойне.
-    m3uGitAllowed_ = !m3u_ || (gitVerdict == PreflightVerdict::Ok
-                               && m3uVerdict == PreflightVerdict::Ok);
+
+    // То же решение, только по каждому репозиторию каталога.
+    m3uGates_.clear();
+    if (m3u_) {
+        for (const LocalM3uCatalog::Clone &c : m3u_->clones()) {
+            const auto verdict = report.verdictOf(m3uRepoCheckName(c.name));
+            M3uSourceGate gate;
+            gate.clone = c;
+            // Сканировать есть что, когда клон уже лежит на диске: git нужен
+            // только чтобы подтянуть его, а не чтобы прочитать.  Без клона
+            // источник живёт ровно до недоступности репозитория — клонять нечем.
+            gate.scan = m3u_->isCloned(c)
+                        || (verdict != PreflightVerdict::Fatal
+                            && verdict != PreflightVerdict::Skipped);
+            // Подтягивание из GitHub — только когда репозиторий отвечал.  При
+            // Degraded он как раз не отвечал: обещать в диалоге «сканируем, как
+            // лежит», и всё равно лезть за свежаком значит врать дважды и ждать
+            // тайм-аут вдвойне.
+            gate.git = gitVerdict == PreflightVerdict::Ok
+                       && verdict == PreflightVerdict::Ok;
+            m3uGates_.append(gate);
+        }
+    }
 
     const QStringList problems = report.problemLines();
+    const QStringList scannable =
+        gateNames(m3uGates_, [](const M3uSourceGate &g) { return g.scan; });
+    const QStringList stale =
+        gateNames(m3uGates_, [](const M3uSourceGate &g) { return g.scan && !g.git; });
+    // Клоны, которых нет и которые собираемся клонировать: об объёме загрузки
+    // надо сказать до согласия, а не после — гигабайты не качаются молча.
+    QStringList missing;
+    int toClone = 0;
+    for (const M3uSourceGate &g : m3uGates_) {
+        if (g.scan && g.git && m3u_ && !m3u_->isCloned(g.clone)) {
+            missing << g.clone.name;
+            ++toClone;
+        }
+    }
 
     // Нет решительно нечего обновлять — предлагать нечего.
-    if (!apiAllowed_ && !m3uScanAllowed_) {
+    if (!apiAllowed_ && scannable.isEmpty()) {
         QMessageBox::warning(this, tr("Refresh Stream Database"),
                              tr("Nothing can be refreshed:\n\n%1")
                                  .arg(problems.join(QStringLiteral("\n"))));
         return;
     }
 
-    const bool m3uMissing = m3u_ && !m3u_->isCloned();
     QString msg;
     if (!problems.isEmpty()) {
         // Часть источников лежит — говорим о этом в том же окне, где просим
         // согласие: одно решение вместо двух, и видно, от чего отказываемся.
         msg = tr("Some sources are unavailable:\n\n%1\n\n").arg(problems.join(QStringLiteral("\n")));
-        if (apiAllowed_ && m3uScanAllowed_)
+        if (apiAllowed_ && !scannable.isEmpty())
             msg += tr("Refreshing anyway will update both remaining sources.");
         else if (apiAllowed_)
             msg += tr("Refreshing anyway will update radio-browser.info only.");
         else
             msg += tr("Refreshing anyway will re-scan the local M3U catalog only.");
-        msg += tr("\n\nContinue?");
     } else {
         msg = tr("Refresh will re-fetch all stations and facets from\n"
                  "radio-browser.info and re-scan local M3U files.\n\n"
-                 "Existing data will be replaced. Continue?");
-        if (m3uMissing)
-            msg += tr("\n\nThe M3U catalog is missing. Cloning it into\n%1\n"
-                      "downloads about 2.4 GB and takes several minutes.")
-                       .arg(m3uRootDir());
+                 "Existing data will be replaced.");
     }
+    // Предупреждение о размере нужно обоим ответам: разрешённый реестром
+    // источник будет клонирован по этому «да» — в какой бы ветке он ни спрашивался.
+    if (!missing.isEmpty())
+        msg += tr("\n\nThe M3U catalog is missing for %1. Cloning it into\n%2\n"
+                  "downloads about 2.4 GB and takes several minutes.")
+                   .arg(missing.join(QStringLiteral(", ")), m3uBaseDir());
+    msg += tr("\n\nContinue?");
 
     const auto btn = QMessageBox::question(
         this, tr("Refresh Stream Database"), msg,
@@ -649,7 +1115,27 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
     if (btn != QMessageBox::Yes)
         return;
 
-    m3uCloneApproved_ = m3uMissing && m3uGitAllowed_;
+    if (toClone > 0) {
+        // Скачивание спрашивается отдельно и после «да»: согласия на гигабайты
+        // в общем «обновить?» нет, а отказ качать не отменяет обновления — то,
+        // что уже лежит, сканируется в любом случае.
+        const auto cloneBtn = QMessageBox::question(
+            this, tr("Refresh Stream Database"),
+            tr("Download the M3U catalog for %1?\n\n"
+               "It is not on disk yet; cloning it into\n%2\n"
+               "downloads about %3 GB and takes several minutes.")
+                .arg(missing.join(QStringLiteral(", ")),
+                     m3uBaseDir(),
+                     QString::number(toClone * 2.4, 'f', 1)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        const bool want = cloneBtn == QMessageBox::Yes;
+        for (M3uSourceGate &g : m3uGates_)
+            g.download = want;
+        if (!want)
+            announce(tr("M3U catalogs will not be downloaded — scanning what is on disk"),
+                     8000);
+    }
+
     apiTotalExpected_ = 0;
     apiRetries_ = 0;
     apiFetchFailed_ = false;
@@ -665,20 +1151,23 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
     QStringList skipped;
     if (!apiAllowed_)
         skipped << tr("radio-browser");
-    if (!m3uScanAllowed_)
-        skipped << tr("M3U catalog");
-    else if (!m3uGitAllowed_)
-        skipped << tr("M3U update");
+    const QStringList unscannable =
+        gateNames(m3uGates_, [](const M3uSourceGate &g) { return !g.scan; });
+    if (!unscannable.isEmpty())
+        skipped << tr("M3U catalog (%1)").arg(unscannable.join(QStringLiteral(", ")));
+    else if (!stale.isEmpty())
+        skipped << tr("M3U update (%1)").arg(stale.join(QStringLiteral(", ")));
     announce(skipped.isEmpty() ? tr("Refreshing stream database…")
         : tr("Refreshing stream database… skipped: %1").arg(skipped.join(QStringLiteral(", "))));
 
     refreshCacheFromAllSources();
 }
 
-QString StreamBrowser::m3uRootDir() const
+QString StreamBrowser::m3uBaseDir() const
 {
-    return m3u_ && !m3u_->rootDir().isEmpty()
-        ? m3u_->rootDir() : LocalM3uCatalog::defaultRootDir();
+    // The directory the clones live in — what cloneAsync would use if left alone.
+    return m3u_ && !m3u_->baseDir().isEmpty()
+        ? m3u_->baseDir() : LocalM3uCatalog::defaultBaseDir();
 }
 
 void StreamBrowser::onClearClicked()
@@ -687,8 +1176,9 @@ void StreamBrowser::onClearClicked()
 
     const auto btn = QMessageBox::question(
         this, tr("Clear Stream Database"),
-        tr("Delete all cached stations, facets, and metadata?\n"
-           "Data will be re-fetched on the next refresh."),
+        tr("Delete all cached stations, facets, metadata, and saved online "
+           "searches?\nStations will be re-fetched on the next refresh; saved "
+           "searches will not."),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (btn != QMessageBox::Yes)
@@ -696,6 +1186,12 @@ void StreamBrowser::onClearClicked()
 
     // Show clearing state before the background thread starts.
     stationModel_->setStations({});
+    // clearAll() роняет и таблицу поисков: узлы, которые дерево пока показывает,
+    // уже ничего не держат.
+    activeSearchId_ = 0;
+    searchQueue_.clear();
+    currentFacetKind_.clear();
+    currentFacetValue_.clear();
     statusLabel_->setText(tr("Clearing database\u2026"));
     refreshBtn_->setEnabled(false);
     clearBtn_->setEnabled(false);
@@ -771,11 +1267,6 @@ void StreamBrowser::onValidationFinished(int checked, int total, bool ranToCompl
                                   .arg(checked).arg(total).arg(dead));
     }
     QTimer::singleShot(8000, this, [this]() { updateStatusText(); });
-}
-
-void StreamBrowser::onSourceFilterChanged(int /*index*/)
-{
-    updateStatusText();
 }
 
 // ── Private helpers ─────────────────────────────────────────────────────────
@@ -893,28 +1384,8 @@ void StreamBrowser::refreshCacheFromAllSources()
             // Convert to CachedStation on main thread (fast, no I/O).
             QVector<CachedStation> batch;
             batch.reserve(collected->size());
-            for (const auto &rs : *collected) {
-                CachedStation s;
-                s.stationuuid  = rs.stationuuid;
-                s.changeuuid   = rs.changeuuid;
-                s.name         = rs.name;
-                s.url          = rs.url;
-                s.urlResolved  = rs.urlResolved;
-                s.homepage     = rs.homepage;
-                s.favicon      = rs.favicon;
-                s.tags         = rs.tags;
-                s.countrycode  = rs.countrycode;
-                s.language     = rs.language;
-                s.codec        = rs.codec;
-                s.bitrate      = rs.bitrate;
-                s.hls          = rs.hls;
-                s.lastcheckok  = rs.lastcheckok;
-                s.clickcount   = rs.clickcount;
-                s.clicktrend   = rs.clicktrend;
-                s.votes        = rs.votes;
-                s.source       = QStringLiteral("radio-browser");
-                batch.append(s);
-            }
+            for (const auto &rs : *collected)
+                batch.append(apiStationToCached(rs, QStringLiteral("radio-browser")));
             collected->clear();
 
             // The bulk upsert is the one pause nobody can explain: tens of
@@ -936,47 +1407,15 @@ void StreamBrowser::refreshCacheFromAllSources()
             });
     }
 
-    // ── M3U: git first (nothing else in the app ever created the clone),
-    // then the file scan (Phases 1+2). ───────────────────────────────────────
+    // ── M3U: git first for every source the pre-flight allowed (nothing else
+    // in the app ever created those clones), then one parse wave over all of
+    // them.  startM3uSources owns the whole M3U slot of the task counter. ────
     if (m3u_) {
-        if (!m3uScanAllowed_) {
-            announce(tr("M3U catalog source unavailable — skipped"));
-            onTaskDone();
-            return;
-        }
-        if (!m3u_->isCloned()) {
-            if (!m3uCloneApproved_) {
-                announce(tr("M3U catalog missing — skipped"));
-                onTaskDone();
-                return;
-            }
-            announce(tr("Cloning M3U catalog (2.4 GB)…"));
-            m3u_->cloneAsync([this, onTaskDone](bool ok, const QString &) {
-                if (!ok)
-                    announce(tr("M3U clone failed — check network"), 10000);
-                startM3uScan(onTaskDone);
-            });
-            return;
-        }
-
-        if (!m3uGitAllowed_) {
-            // Git не ответил — но на диске уже лежит клон, и он годится
-            // ровно так, как есть.  Притворяться, что подтянули свежачок,
-            // не будем: об этом скажет итоговая строка.
-            announce(tr("M3U catalog not updated — scanning what is on disk"));
-            startM3uScan(onTaskDone);
-            return;
-        }
-
-        statusLabel_->setText(tr("Updating M3U catalog…"));
-        m3u_->pullAsync([this, onTaskDone](bool, const QString &) {
-            // A failed pull still scans what is already on disk.
-            startM3uScan(onTaskDone);
-        });
+        startM3uSources(onTaskDone);
         return;
     }
 
-    startM3uScan(onTaskDone);
+    startM3uScan({}, onTaskDone);
 }
 
 void StreamBrowser::onRefreshComplete()
@@ -995,10 +1434,18 @@ void StreamBrowser::onRefreshComplete()
     // полным результатом.
     if (api_ && !apiAllowed_)
         caveat += tr(" \u00b7 radio-browser skipped");
-    if (m3u_ && !m3uScanAllowed_)
-        caveat += tr(" \u00b7 M3U skipped");
-    else if (m3u_ && !m3uGitAllowed_)
-        caveat += tr(" \u00b7 M3U not updated");
+    if (m3u_ && !m3uGates_.isEmpty()) {
+        const QStringList unscannable =
+            gateNames(m3uGates_, [](const M3uSourceGate &g) { return !g.scan; });
+        if (!unscannable.isEmpty()) {
+            caveat += tr(" \u00b7 M3U skipped (%1)").arg(unscannable.join(QStringLiteral(", ")));
+        } else {
+            const QStringList stale =
+                gateNames(m3uGates_, [](const M3uSourceGate &g) { return !g.git; });
+            if (!stale.isEmpty())
+                caveat += tr(" \u00b7 M3U not updated (%1)").arg(stale.join(QStringLiteral(", ")));
+        }
+    }
 
     treeModel_->refresh();
 
@@ -1045,74 +1492,182 @@ void StreamBrowser::onRefreshComplete()
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── M3U: Phase 1 — Root genre files ─────────────────────────────────────────
+// ── M3U: sources — git per repository, then one parse wave over all of them ─
 // ══════════════════════════════════════════════════════════════════════════════
 
-void StreamBrowser::startM3uScan(std::function<void()> onTaskDone)
+/** @brief Bring every M3U repository the pre-flight allowed up to date.
+ *
+ *  One at a time, on purpose: a single LocalM3uCatalog reports the clone
+ *  progress of whichever git is running, and three 2.4 GB downloads arriving at
+ *  once would report as mush — to say nothing of the bandwidth they'd fight
+ *  over.  A repository that fails costs only itself: whatever lies on disk is
+ *  still scanned by startM3uScan(), which decides per source by HEAD.
+ *
+ *  Calls @p onTaskDone exactly once — this whole walk is one refresh task.
+ */
+void StreamBrowser::startM3uSources(std::function<void()> onTaskDone)
 {
-    if (!m3u_ || !cache_) {
+    struct Walk {
+        QVector<LocalM3uCatalog::Clone> git;   ///< remotes that answered
+        QVector<LocalM3uCatalog::Clone> scan;  ///< something to read from disk
+        int i = 0;
+    };
+    auto walk = std::make_shared<Walk>();
+    QStringList declined;
+    for (const M3uSourceGate &g : m3uGates_) {
+        if (g.scan)
+            walk->scan.append(g.clone);
+        if (!g.git)
+            continue;
+        // Качать — только по отдельному согласию, и спрашивается оно ровно там,
+        // где клона ещё нет: подтягивание того, что лежит, никуда не денется.
+        if (m3u_->isCloned(g.clone) || g.download)
+            walk->git.append(g.clone);
+        else
+            declined << g.clone.name;
+    }
+
+    // Repositories that lie on disk but did not answer are scanned as they
+    // stand.  Say so once for the lot: a refresh that never reached the network
+    // must not look like one that did.
+    const QStringList staleOnDisk = gateNames(m3uGates_,
+        [](const M3uSourceGate &g) { return g.scan && !g.git; });
+    if (!staleOnDisk.isEmpty())
+        announce(tr("M3U catalog (%1) not updated — scanning what is on disk")
+                     .arg(staleOnDisk.join(QStringLiteral(", "))));
+    if (!declined.isEmpty())
+        announce(tr("M3U catalog (%1) not downloaded — cloning was declined")
+                     .arg(declined.join(QStringLiteral(", "))));
+
+    auto step = std::make_shared<std::function<void()>>();
+    *step = [this, walk, step, onTaskDone]() {
+        if (walk->i >= walk->git.size()) {
+            startM3uScan(walk->scan, onTaskDone);
+            return;
+        }
+
+        const LocalM3uCatalog::Clone c = walk->git[walk->i];
+        ++(walk->i);
+
+        const bool present = m3u_->isCloned(c);
+        if (present)
+            statusLabel_->setText(tr("Updating the %1 catalog…").arg(c.name));
+        else
+            announce(tr("Cloning the %1 catalog…").arg(c.name));
+
+        const auto after = [this, step, c](bool ok, const QString &msg) {
+            if (!ok)
+                announce(tr("%1 catalog: git failed — %2").arg(c.name, msg), 10000);
+            else if (!m3u_->isCloned(c))
+                // A pull in a directory that is not a working tree — an
+                // interrupted clone leaves exactly that — reports success and
+                // changes nothing.  Say so instead of claiming an update.
+                announce(tr("%1 catalog is not a working tree — will re-clone next time")
+                             .arg(c.name), 10000);
+            (*step)();
+        };
+        if (present)
+            m3u_->pullAsync(c, after);
+        else
+            m3u_->cloneAsync(c, after);
+    };
+
+    (*step)();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ── M3U: Phase 1 — root genre files of every source that moved ──────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+void StreamBrowser::startM3uScan(const QVector<LocalM3uCatalog::Clone> &clones,
+                                 std::function<void()> onTaskDone)
+{
+    if (!m3u_ || !cache_ || clones.isEmpty()) {
         if (onTaskDone) onTaskDone();
         return;
     }
 
-    // ── Git hash check ─────────────────────────────────────────────
-    const QString headHash = m3u_->getHeadHash();
-    const QString storedHash = cache_->meta(QStringLiteral("m3u_head_hash"));
-    if (!headHash.isEmpty() && headHash == storedHash && cache_->hasData()) {
-        qInfo() << "M3U: git HEAD unchanged — skipping re-parse";
+    // ── Per-source git HEAD check ──────────────────────────────────
+    // A repository whose HEAD had not moved since its last parse has nothing
+    // new to offer, and with three of them that is the usual case; re-parsing
+    // 1.2M playlist lines for nothing made a refresh twice as long as the
+    // network part of it.  An unknown HEAD (no git, no clone) parses.
+    QVector<LocalM3uCatalog::Clone> changed;
+    for (const LocalM3uCatalog::Clone &c : clones) {
+        const QString head = m3u_->headHash(c);
+        if (!head.isEmpty() && head == cache_->meta(m3uHeadHashKey(c.name))
+            && cache_->hasData()) {
+            qInfo() << "M3U:" << c.name << "git HEAD unchanged — not re-parsed";
+            continue;
+        }
+        if (head.isEmpty())
+            qInfo() << "M3U:" << c.name << "git HEAD unknown — parsing";
+        changed.append(c);
+        pendingHeadHash_.insert(c.name, head);
+    }
+
+    if (changed.isEmpty()) {
         if (onTaskDone) onTaskDone();
         return;
     }
+    qInfo() << "M3U: re-parsing" << changed.size() << "of" << clones.size() << "source(s)";
 
-    // ── Phase 1: Root genre files (~16 ms, fast enough for main thread) ──
+    // ── Phase 1: root genre files (~16 ms each, main thread) ───────
+    // The only pass that knows genres: below the root the playlists are named
+    // after countries and languages, not after what they sound like.
     statusLabel_->setText(tr("Parsing genre files…"));
-    auto rootResult = m3u_->scanRootGenreFiles();
-    qInfo() << "M3U: root genre files ->" << rootResult.stations.size() << "stations";
-
-    // Convert to CachedStation on main thread.
     QVector<CachedStation> batch;
-    if (!rootResult.stations.isEmpty()) {
-        batch.reserve(rootResult.stations.size());
-        for (const auto &rs : rootResult.stations)
+    for (const LocalM3uCatalog::Clone &c : changed) {
+        M3uParseResult res = m3u_->scanRootGenreFiles(c);
+        qInfo() << "M3U:" << c.name << "root genre files ->"
+                << res.stations.size() << "stations";
+        batch.reserve(batch.size() + res.stations.size());
+        for (const RawStation &rs : res.stations)
             batch.append(rawToCached(rs));
     }
 
-    // Write to SQLite and start deep scan on background thread.
+    // Write to SQLite and start deep scan on background thread.  The HEADs are
+    // deliberately NOT recorded here: they go in only when the deep scan has
+    // finished, or a quit mid-scan would leave the next refresh believing the
+    // catalog is fully parsed when it holds nothing but the root files.
     const QString dbPath = cache_->dbPath();
-    const QString headCopy = headHash;
-    QSet<QByteArray> seenUrls = std::move(rootResult.seenUrls);
-
-    QtConcurrent::run([dbPath, batch = std::move(batch), headCopy]() {
+    QtConcurrent::run([dbPath, batch = std::move(batch)]() {
         sqlite3 *db = openWorkerDb(dbPath);
         if (!db) return;
         if (!batch.isEmpty())
             StreamCache::upsertStations(db, batch);
-        if (!headCopy.isEmpty())
-            StreamCache::setMeta(db, QStringLiteral("m3u_head_hash"), headCopy);
         sqlite3_close(db);
-    }).then(this, [this, onTaskDone, seenUrls = std::move(seenUrls)]() {
+    }).then(this, [this, onTaskDone, changed]() {
         statusLabel_->setText(
-            tr("Genre stations loaded — scanning subdirectories in background…"));
+            tr("Genre stations loaded — scanning playlists in background…"));
 
         // Phase 2: Deep scan (background thread, not counted in tasks).
-        startM3uDeepScan();
+        startM3uDeepScan(changed);
 
         // Phase 1 done — signal the refresh orchestrator.
         if (onTaskDone) onTaskDone();
     });
 }
 
+/// Records the HEADs a completed scan promised, so the next refresh may skip
+/// those sources.  Empty hashes (git silent) record nothing: that source parses
+/// again next time, which is the price of not being able to ask what changed.
+void StreamBrowser::flushM3uHeadHashes()
+{
+    if (!cache_ || pendingHeadHash_.isEmpty()) {
+        pendingHeadHash_.clear();
+        return;
+    }
+    for (auto it = pendingHeadHash_.cbegin(); it != pendingHeadHash_.cend(); ++it) {
+        if (!it.value().isEmpty())
+            cache_->setMeta(m3uHeadHashKey(it.key()), it.value());
+    }
+    pendingHeadHash_.clear();
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // ── M3U: Phase 2 — Deep scan (streaming, background, any file count/size) ──
 // ══════════════════════════════════════════════════════════════════════════════
-
-/// Known aggregate-file basenames (checked by hasAggregateFiles).
-static const char *kAggregateFiles[] = {
-    "---everything-full-repo.m3u",
-    "---everything-full-repo2.m3u",
-    "---everything-lite-repo.m3u",
-    "---everything-checked-repo.m3u",
-};
 
 // ── Producer-consumer shared types ──────────────────────────────────────────
 
@@ -1182,9 +1737,13 @@ static QByteArray extractUrlFileName(const QByteArray &url)
  *
  *  Takes @p work (producer-consumer shared state), fills batches of
  *  CachedStation, and enqueues them.  The writer thread pops batches
- *  and writes them to SQLite sequentially, eliminating lock contention. */
+ *  and writes them to SQLite sequentially, eliminating lock contention.
+ *
+ *  @p sourceOf says which repository each playlist came from — the tag every
+ *  station from that file carries.  Reads only, so all parsers share one map. */
 static void processM3uFileGroup(const QStringList &filePaths,
-                                 M3uWork *work)
+                                 M3uWork *work,
+                                 const QHash<QString, QByteArray> &sourceOf)
 {
     constexpr int kBatchSize = 50000;
     QVector<CachedStation> batch;
@@ -1205,10 +1764,12 @@ static void processM3uFileGroup(const QStringList &filePaths,
     };
 
     for (const QString &fp : filePaths) {
+        const QByteArray source = sourceOf.value(fp);
+        // A roll-up holds stations of every genre, so it names none of them;
+        // genre files below the root are named after what they hold.
+        const bool skipBase = LocalM3uCatalog::isRollUpPlaylist(fp);
         const QByteArray baseName =
-            QFileInfo(fp).completeBaseName().toUtf8().toLower();
-        const bool skipBase = baseName.startsWith("---")
-                           || baseName.startsWith("+");
+            skipBase ? QByteArray() : QFileInfo(fp).completeBaseName().toUtf8().toLower();
 
         // ── Streaming path for aggregate files (---*.m3u) ──────────────
         // These are the memory hogs (200+ MB each).  Read line-by-line
@@ -1256,11 +1817,6 @@ static void processM3uFileGroup(const QStringList &filePaths,
                 const QByteArray url = line;
                 if (url.isEmpty()) continue;
 
-                // source detection
-                const bool isRp = url.contains("radioparadise.com");
-                const QByteArray source = isRp ? QByteArrayLiteral("radioparadise")
-                                               : QByteArrayLiteral("junguler");
-
                 const QByteArray urlHash = QCryptographicHash::hash(
                     url, QCryptographicHash::Md5);
                 CachedStation s;
@@ -1306,8 +1862,7 @@ static void processM3uFileGroup(const QStringList &filePaths,
                     return;
                 seenInFile.insert(rs.url);
 
-                if (!skipBase)
-                    rs.genre = baseName;
+                rs.genre = baseName;
 
                 const QByteArray urlHash = QCryptographicHash::hash(
                     rs.url, QCryptographicHash::Md5);
@@ -1320,7 +1875,9 @@ static void processM3uFileGroup(const QStringList &filePaths,
                 s.tags        = QString::fromUtf8(rs.genre);
                 s.codec       = QString::fromUtf8(rs.codec);
                 s.bitrate     = rs.bitrate;
-                s.source      = QString::fromUtf8(rs.source);
+                // Which repository a station came from is a property of the
+                // clone it was parsed out of, not of the playlist line.
+                s.source      = QString::fromUtf8(source);
                 batch.append(s);
 
                 if (batch.size() >= kBatchSize)
@@ -1434,9 +1991,10 @@ static void m3uWriterThread(const QString &dbPath,
     }, Qt::QueuedConnection);
 }
 
-void StreamBrowser::startM3uDeepScan()
+void StreamBrowser::startM3uDeepScan(const QVector<LocalM3uCatalog::Clone> &clones)
 {
-    if (!m3u_ || !cache_ || m3u_->rootDir().isEmpty() || !QDir(m3u_->rootDir()).exists()) {
+    if (!m3u_ || !cache_ || clones.isEmpty()) {
+        flushM3uHeadHashes();
         deepScanPending_ = false;
         return;
     }
@@ -1444,38 +2002,29 @@ void StreamBrowser::startM3uDeepScan()
     deepScanPending_ = true;
     statusLabel_->setText(tr("Scanning M3U files\u2026"));
 
-    const QString rootDir = m3u_->rootDir();
     const QString dbPath = cache_->dbPath();
 
-    // ── Build file list ────────────────────────────────────────────
+    // ── File list, and which repository each file belongs to ───────
+    // One source per file: a station's tag is decided by the clone its playlist
+    // lives in, and the same URL found in two of them is merged by the upsert
+    // rather than dropped as a duplicate of the first one parsed.
+    QHash<QString, QByteArray> sourceOf;
     QStringList files;
-
-    if (m3u_->hasAggregateFiles()) {
-        for (const char *name : kAggregateFiles) {
-            const QString path = rootDir + QLatin1Char('/')
-                               + QString::fromLatin1(name);
-            if (QFileInfo::exists(path))
-                files.append(path);
-        }
-        qInfo() << "M3U deep scan:" << files.size() << "aggregate file(s)";
-    } else {
-        QDirIterator it(rootDir, {QStringLiteral("*.m3u")},
-                        QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QString fp = it.next();
-            const QFileInfo fi(fp);
-            if (fi.absolutePath() == QDir(rootDir).absolutePath())
+    for (const LocalM3uCatalog::Clone &c : clones) {
+        const QStringList mine = m3u_->collectDeepScanFiles(c);
+        const QByteArray tag = c.name.toUtf8();
+        for (const QString &fp : mine) {
+            if (sourceOf.contains(fp))
                 continue;
-            const QString baseName = fi.completeBaseName();
-            if (baseName.startsWith(QStringLiteral("---")) ||
-                baseName.startsWith(QLatin1Char('+')))
-                continue;
+            sourceOf.insert(fp, tag);
             files.append(fp);
         }
+        qInfo() << "M3U deep scan:" << c.name << mine.size() << "file(s)";
     }
 
     if (files.isEmpty()) {
         qInfo() << "M3U deep scan: no files to process";
+        flushM3uHeadHashes();
         deepScanPending_ = false;
         return;
     }
@@ -1502,15 +2051,15 @@ void StreamBrowser::startM3uDeepScan()
     for (int i = 0; i < nGroups; ++i) {
         const QStringList group = groups[i];
         QtConcurrent::run([group, countRemaining, countTotal,
-                           this, dbPath, groups, nGroups]() {
+                           this, dbPath, groups, nGroups, sourceOf]() {
             const int n = countM3uLines(group);
             countTotal->fetch_add(n, std::memory_order_relaxed);
 
             if (--(*countRemaining) == 0) {
                 const int total = countTotal->load();
                 QMetaObject::invokeMethod(this, [this, dbPath, groups,
-                                                 nGroups, total]() {
-                    startM3uDeepScanPhase2(groups, nGroups, dbPath, total);
+                                                 nGroups, total, sourceOf]() {
+                    startM3uDeepScanPhase2(groups, nGroups, dbPath, total, sourceOf);
                 }, Qt::QueuedConnection);
             }
         });
@@ -1521,7 +2070,8 @@ void StreamBrowser::startM3uDeepScanPhase2(
     const QVector<QStringList> &groups,
     int nGroups,
     const QString &dbPath,
-    int totalStations)
+    int totalStations,
+    const QHash<QString, QByteArray> &sourceOf)
 {
     if (!cache_) return;
 
@@ -1564,8 +2114,8 @@ void StreamBrowser::startM3uDeepScanPhase2(
     // ── Start parser threads ────────────────────────────────────
     for (int i = 0; i < nGroups; ++i) {
         const QStringList group = groups[i];
-        const auto parserFut = QtConcurrent::run([group, work]() {
-            processM3uFileGroup(group, work.get());
+        const auto parserFut = QtConcurrent::run([group, work, sourceOf]() {
+            processM3uFileGroup(group, work.get(), sourceOf);
 
             // Signal this parser is done
             if (--work->parsersRemaining == 0) {
@@ -1583,6 +2133,9 @@ void StreamBrowser::onM3uDeepScanDone(qint64 stationsWritten)
 {
     if (!cache_) return;
     qInfo() << "M3U deep scan: done," << stationsWritten << "stations written";
+
+    // Only now may the sources be marked as parsed: the catalog is complete.
+    flushM3uHeadHashes();
 
     deepScanPending_ = false;
     // Force the main-thread SQLite connection to see latest data.

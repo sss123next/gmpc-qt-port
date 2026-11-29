@@ -1,11 +1,14 @@
 /**
  * @file local-m3u-catalog.cpp
- * @brief Parser for local M3U playlists.
+ * @brief Parser and git management for the local M3U repositories.
  *
- * Three-phase scanning architecture:
- *   1. Aggregate files (---everything-full-repo*.m3u) — raw parser, ~600 ms
- *   2. Root genre files (rock.m3u, pop.m3u, …) — raw parser, ~16 ms
- *   3. Deep scan subdirectories — background, chunked, deduped
+ * Two-pass scanning architecture, per clone:
+ *   1. Root genre files (rock.m3u, pop.m3u, …) — raw parser, ~16 ms
+ *   2. Deep scan (aggregate roll-ups or subdirectory playlists) — background,
+ *      chunked, in the caller's pipeline
+ * Parsing is raw QByteArray/char* to avoid QString allocations.  Git runs
+ * through the event loop: a depth-one clone of the first repository is 2.4 GB
+ * and the GUI must not park while it arrives.
  */
 
 #include "local-m3u-catalog.h"
@@ -16,16 +19,15 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
-#include <QTextStream>
-#include <QRegularExpression>
 #include <QTimer>
 #include <QDebug>
 
 #include <memory>
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── Construction ─────────────────────────────────────────────────────────────
+// ── Construction and directories ─────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
 LocalM3uCatalog::LocalM3uCatalog(QObject *parent)
@@ -33,81 +35,92 @@ LocalM3uCatalog::LocalM3uCatalog(QObject *parent)
 {
 }
 
-QString LocalM3uCatalog::defaultRootDir()
+QString LocalM3uCatalog::defaultBaseDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + QStringLiteral("/streams/m3u");
 }
 
-void LocalM3uCatalog::setRootDir(const QString &path)
+void LocalM3uCatalog::setBaseDir(const QString &path)
 {
-    rootDir_ = path;
+    baseDir_ = path;
+}
+
+QString LocalM3uCatalog::dirFor(const QString &name, const QString &) const
+{
+    const QString base = baseDir_.isEmpty() ? defaultBaseDir() : baseDir_;
+    const QString subdir = base + QLatin1Char('/') + name;
+    if (QFileInfo::exists(subdir))
+        return subdir;
+    // The first entry of the registry is the repository this catalog knew
+    // before the registry existed, and it was cloned into the base directory
+    // itself.  As long as that working tree is there it stays: gigabytes do not
+    // move for the sake of a tidier layout.
+    if (name == QLatin1String(kM3uSources[0].name)) {
+        QDir baseDir(base);
+        if (baseDir.exists() && baseDir.exists(QStringLiteral("README.md")))
+            return base;
+    }
+    return subdir;
+}
+
+QVector<LocalM3uCatalog::Clone> LocalM3uCatalog::clones() const
+{
+    QVector<Clone> out;
+    out.reserve(static_cast<int>(kM3uSources.size()));
+    for (const M3uSource &src : kM3uSources) {
+        // Имя сверяется до разрешения пути: выключенный источник не должен
+        // ни склонироваться, ни попасть в чужой каталог.
+        if (disabled_.contains(QLatin1String(src.name)))
+            continue;
+        Clone c;
+        c.name = QString::fromLatin1(src.name);
+        c.gitUrl = QString::fromLatin1(src.gitUrl);
+        c.dir = dirFor(c.name, c.gitUrl);
+        out.append(c);
+    }
+    return out;
+}
+
+void LocalM3uCatalog::setDisabledSources(const QStringList &names)
+{
+    disabled_ = names;
+}
+
+bool LocalM3uCatalog::isSourceEnabled(const QString &name) const
+{
+    return !disabled_.contains(name);
+}
+
+bool LocalM3uCatalog::isCloned(const Clone &c) const
+{
+    if (c.dir.isEmpty())
+        return false;
+    QDir dir(c.dir);
+    return dir.exists() && dir.exists(QStringLiteral("README.md"));
+}
+
+QString LocalM3uCatalog::headHash(const Clone &c) const
+{
+    if (!isCloned(c))
+        return {};
+
+    QProcess git;
+    git.setProcessChannelMode(QProcess::MergedChannels);
+    git.start(QStringLiteral("git"), {
+        QStringLiteral("-C"), c.dir,
+        QStringLiteral("rev-parse"), QStringLiteral("HEAD")
+    });
+
+    if (!git.waitForFinished(10000) || git.exitCode() != 0)
+        return {};
+
+    return QString::fromUtf8(git.readAllStandardOutput()).trimmed();
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ── Git operations ──────────────────────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
-
-bool LocalM3uCatalog::ensureClone()
-{
-    if (rootDir_.isEmpty())
-        rootDir_ = defaultRootDir();
-
-    QDir dir(rootDir_);
-    if (dir.exists() && dir.exists(QStringLiteral("README.md"))) {
-        return true;
-    }
-
-    emit progress(QStringLiteral("Cloning junguler/m3u-radio-music-playlists..."));
-
-    QProcess git;
-    git.setProcessChannelMode(QProcess::MergedChannels);
-    git.start(QStringLiteral("git"), {
-        QStringLiteral("clone"),
-        QStringLiteral("--depth=1"),
-        QString::fromLatin1(kStreamM3uDefaultRepo),
-        rootDir_
-    });
-
-    if (!git.waitForFinished(300000)) {
-        qWarning() << "M3U clone: timed out";
-        emit progress(QStringLiteral("Clone timed out"));
-        return false;
-    }
-
-    if (git.exitCode() != 0) {
-        qWarning() << "M3U clone failed:" << git.readAll();
-        emit progress(QStringLiteral("Clone failed — check network"));
-        return false;
-    }
-
-    emit progress(QStringLiteral("Clone complete"));
-    return true;
-}
-
-void LocalM3uCatalog::update()
-{
-    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
-        return;
-
-    emit progress(QStringLiteral("Updating M3U catalog..."));
-
-    QProcess git;
-    git.setProcessChannelMode(QProcess::MergedChannels);
-    git.start(QStringLiteral("git"), {
-        QStringLiteral("-C"), rootDir_,
-        QStringLiteral("pull"), QStringLiteral("--ff-only")
-    });
-
-    if (!git.waitForFinished(120000)) {
-        qWarning() << "M3U pull: timed out";
-        return;
-    }
-
-    if (git.exitCode() != 0) {
-        qWarning() << "M3U pull failed:" << git.readAll();
-    }
-}
 
 namespace {
 
@@ -183,94 +196,68 @@ void runGitAsync(QObject *parent, const QStringList &args, int timeoutMs,
 
 } // namespace
 
-bool LocalM3uCatalog::isCloned() const
+void LocalM3uCatalog::cloneAsync(const Clone &c,
+                                 std::function<void(bool ok, QString message)> done)
 {
-    if (rootDir_.isEmpty())
-        return false;
-    QDir dir(rootDir_);
-    return dir.exists() && dir.exists(QStringLiteral("README.md"));
-}
-
-void LocalM3uCatalog::cloneAsync(std::function<void(bool ok, QString message)> done)
-{
-    if (rootDir_.isEmpty())
-        rootDir_ = defaultRootDir();
-    if (isCloned()) {
-        if (done) done(true, rootDir_);
+    if (isCloned(c)) {
+        if (done) done(true, c.dir);
         return;
     }
 
-    emit progress(QStringLiteral("Cloning junguler/m3u-radio-music-playlists..."));
+    // git refuses a non-empty target, and an interrupted clone leaves exactly
+    // that: a tree with no .git, so nothing of it is recoverable.  Clearing it
+    // is what makes a retry after a dropped connection possible at all.
+    if (QFileInfo::exists(c.dir)) {
+        qWarning() << "M3U clone:" << c.dir << "is not a working tree — removing";
+        QDir(c.dir).removeRecursively();
+    }
 
-    // 30 min: the repo is 2.4 GB, so half an hour on a slow link is plausible.
-    // --progress forces the redraw even though stderr is a pipe here.
+    emit progress(QStringLiteral("Cloning %1 repository...").arg(c.name));
+
+    // 30 min: the first repository is 2.4 GB, so half an hour on a slow link is
+    // plausible.  --progress forces the redraw even though stderr is a pipe here.
     runGitAsync(this,
         {QStringLiteral("clone"), QStringLiteral("--depth=1"),
-         QStringLiteral("--progress"),
-         QString::fromLatin1(kStreamM3uDefaultRepo), rootDir_},
+         QStringLiteral("--progress"), c.gitUrl, c.dir},
         1800000,
-        [this, done](bool ok, QString message) {
+        [this, c, done](bool ok, QString message) {
             if (!ok)
-                qWarning() << "M3U clone failed:" << message;
-            emit progress(ok ? QStringLiteral("Clone complete")
-                             : QStringLiteral("Clone failed — check network"));
+                qWarning() << "M3U clone failed:" << c.name << message;
+            emit progress(ok ? QStringLiteral("%1: cloned").arg(c.name)
+                             : QStringLiteral("%1: clone failed — check network")
+                                   .arg(c.name));
             if (done)
                 done(ok, std::move(message));
         },
-        [this](const QString &line) { emit progress(line); });
+        [this, c](const QString &line) {
+            emit progress(QStringLiteral("%1: %2").arg(c.name, line));
+        });
 }
 
-void LocalM3uCatalog::pullAsync(std::function<void(bool ok, QString message)> done)
+void LocalM3uCatalog::pullAsync(const Clone &c,
+                                std::function<void(bool ok, QString message)> done)
 {
-    if (!isCloned()) {
-        if (done) done(false, QStringLiteral("no clone"));
+    if (!isCloned(c)) {
+        if (done) done(false, QStringLiteral("%1: no clone").arg(c.name));
         return;
     }
 
-    emit progress(QStringLiteral("Updating M3U catalog..."));
+    emit progress(QStringLiteral("Updating %1 repository...").arg(c.name));
 
     runGitAsync(this,
-        {QStringLiteral("-C"), rootDir_,
+        {QStringLiteral("-C"), c.dir,
          QStringLiteral("pull"), QStringLiteral("--ff-only"),
          QStringLiteral("--progress")},
         900000,
-        [this, done](bool ok, QString message) {
+        [this, c, done](bool ok, QString message) {
             if (!ok)
-                qWarning() << "M3U pull failed:" << message;
+                qWarning() << "M3U pull failed:" << c.name << message;
             if (done)
                 done(ok, std::move(message));
         },
-        [this](const QString &line) { emit progress(line); });
-}
-
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ── Git hash tracking ────────────────────────────────────────────────────────
-// ══════════════════════════════════════════════════════════════════════════════
-
-QString LocalM3uCatalog::getHeadHash() const
-{
-    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
-        return {};
-
-    QProcess git;
-    git.setProcessChannelMode(QProcess::MergedChannels);
-    git.start(QStringLiteral("git"), {
-        QStringLiteral("-C"), rootDir_,
-        QStringLiteral("rev-parse"), QStringLiteral("HEAD")
-    });
-
-    if (!git.waitForFinished(10000) || git.exitCode() != 0)
-        return {};
-
-    return QString::fromUtf8(git.readAllStandardOutput()).trimmed();
-}
-
-bool LocalM3uCatalog::hasAggregateFiles() const
-{
-    if (rootDir_.isEmpty()) return false;
-    return QFileInfo::exists(
-        rootDir_ + QStringLiteral("/---everything-full-repo.m3u"));
+        [this, c](const QString &line) {
+            emit progress(QStringLiteral("%1: %2").arg(c.name, line));
+        });
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -297,10 +284,15 @@ static QByteArray extractUrlFileName(const QByteArray &url)
 }
 
 // ── Core parsing engine (shared by vector and callback overloads) ───────────
+
 //
 // Scans @p content line by line; for each URL line encountered, builds a
 // RawStation and calls @p emitStation(RawStation &).  The EXTINF state
 // (name, bitrate) is carried across consecutive lines within one file.
+//
+// Which repository a station came from is no property of the playlist — the
+// clone it was parsed out of decides that, so the parser leaves @c source empty
+// and the scan stamps it.
 template <typename EmitFn>
 static void parseContentImpl(const QByteArray &content, EmitFn &&emitStation)
 {
@@ -375,12 +367,6 @@ static void parseContentImpl(const QByteArray &content, EmitFn &&emitStation)
                     else if (url.contains(".wma"))        rs.codec = "WMA";
                     else                                  rs.codec = "?";
 
-                    // Source detection (Radioparadise vs default)
-                    if (url.contains("radioparadise.com"))
-                        rs.source = "radioparadise";
-                    else
-                        rs.source = "junguler";
-
                     emitStation(rs);
                     hasExtinf = false;
                     currentName.clear();
@@ -411,72 +397,72 @@ void LocalM3uCatalog::parseContent(const QByteArray &content,
     parseContentImpl(content, std::move(callback));
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// ── Phase 1: Aggregate files (fast, ~600 ms, no genre) ──────────────────────
-// ══════════════════════════════════════════════════════════════════════════════
+// ── Helpers shared by both scans ────────────────────────────────────────────
 
-M3uParseResult LocalM3uCatalog::scanAggregateFiles()
+/// @c true when @p stem names a roll-up ("---everything-full-repo", "+broken",
+/// "all-stations") rather than a genre.
+static bool isRollUpStem(const QString &stem)
 {
-    M3uParseResult result;
-    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
-        return result;
-
-    const QStringList aggFiles = {
-        QStringLiteral("---everything-full-repo.m3u"),
-        QStringLiteral("---everything-full-repo2.m3u"),
-    };
-
-    QSet<QByteArray> seen;
-
-    for (const auto &filename : aggFiles) {
-        const QString path = rootDir_ + QLatin1Char('/') + filename;
-        QFile f(path);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-
-        QByteArray content = f.readAll();
-        f.close();
-
-        auto raw = parseContent(content);
-        for (auto &rs : raw) {
-            if (seen.contains(rs.url))
-                continue;
-            seen.insert(rs.url);
-            // genre left empty — unknown for aggregate files
-            result.stations.append(rs);
-        }
+    if (stem.startsWith(QLatin1String("---")) || stem.startsWith(QLatin1Char('+')))
+        return true;
+    for (const char *name : kM3uNonGenreFiles) {
+        if (stem.compare(QLatin1String(name), Qt::CaseInsensitive) == 0)
+            return true;
     }
+    return false;
+}
 
-    result.seenUrls = std::move(seen);
-    return result;
+bool LocalM3uCatalog::isRollUpPlaylist(const QString &fileName)
+{
+    return isRollUpStem(QFileInfo(fileName).completeBaseName());
+}
+
+/// Root-level playlists of @p dir, m3u and m3u8 alike.
+static QStringList rootPlaylists(const QString &dir)
+{
+    return QDir(dir).entryList({QStringLiteral("*.m3u"), QStringLiteral("*.m3u8")},
+                               QDir::Files, QDir::Name);
+}
+
+/// @c true when @p dir is one of the catalog's own working trees, so a scan
+/// that walks above it must not descend — one clone's stations belong to that
+/// clone's tag, not to the tree it happens to be nested in.
+static bool isCloneDir(const QVector<LocalM3uCatalog::Clone> &all, const QString &dir)
+{
+    const QString want = QDir::cleanPath(dir);
+    for (const LocalM3uCatalog::Clone &c : all) {
+        if (QDir::cleanPath(c.dir) == want)
+            return true;
+    }
+    return false;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── Phase 2: Root genre files (fast, ~16 ms, genre from filename) ──────────
+// ── Pass 1: Root genre files (fast, ~16 ms, genre from filename) ────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
-M3uParseResult LocalM3uCatalog::scanRootGenreFiles()
+M3uParseResult LocalM3uCatalog::scanRootGenreFiles(const Clone &c) const
 {
     M3uParseResult result;
-    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
+
+    QDir root(c.dir);
+    if (!root.exists())
         return result;
 
-    QDirIterator it(rootDir_, {QStringLiteral("*.m3u")}, QDir::Files);
+    const QByteArray tag = c.name.toUtf8();
     QSet<QByteArray> seen;
 
-    while (it.hasNext()) {
-        const QString fp = it.next();
-        const QFileInfo fi(fp);
-        const QString baseName = fi.completeBaseName();
+    for (const QString &fileName : rootPlaylists(c.dir)) {
+        const QString baseName = QFileInfo(fileName).completeBaseName();
 
-        // Skip aggregate/auxiliary files
-        if (baseName.startsWith(QLatin1String("---")) ||
-            baseName.startsWith(QLatin1Char('+')))
+        // Roll-ups carry stations of every genre and would invent a facet named
+        // after themselves; the deep scan parses them for stations instead.
+        if (isRollUpStem(baseName))
             continue;
 
         const QByteArray genre = baseName.toUtf8().toLower();
 
-        QFile f(fp);
+        QFile f(root.absoluteFilePath(fileName));
         if (!f.open(QIODevice::ReadOnly))
             continue;
         QByteArray content = f.readAll();
@@ -488,157 +474,84 @@ M3uParseResult LocalM3uCatalog::scanRootGenreFiles()
                 continue;
             seen.insert(rs.url);
             rs.genre = genre;
+            rs.source = tag;
             result.stations.append(rs);
         }
     }
 
-    result.seenUrls = std::move(seen);
     return result;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// ── Phase 3: Deep scan (file list, dedup against existing) ──────────────────
+// ── Pass 2: what one clone contributes to the deep scan ─────────────────────
 // ══════════════════════════════════════════════════════════════════════════════
 
-M3uParseResult LocalM3uCatalog::scanFiles(const QVector<QString> &filePaths,
-                                           QSet<QByteArray> &seenUrls)
+QStringList LocalM3uCatalog::collectDeepScanFiles(const Clone &c) const
 {
-    M3uParseResult result;
+    QStringList files;
+    QDir root(c.dir);
+    if (!root.exists())
+        return files;
 
-    for (const auto &fp : filePaths) {
-        QFile f(fp);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        QByteArray content = f.readAll();
-        f.close();
+    const QStringList rootFiles = rootPlaylists(c.dir);
 
-        auto raw = parseContent(content);
-        for (auto &rs : raw) {
-            if (seenUrls.contains(rs.url))
-                continue;
-            seenUrls.insert(rs.url);
-
-            // Genre from filename — for subdir files this is often
-            // the source dir name (e.g. "app_radio-fm") rather than
-            // a real genre, but keep it for searchability.
-            const QString baseName = QFileInfo(fp).completeBaseName();
-            if (!baseName.startsWith(QLatin1String("---")) &&
-                !baseName.startsWith(QLatin1Char('+')))
-                rs.genre = baseName.toUtf8().toLower();
-
-            result.stations.append(rs);
+    // junguler rolls every playlist it has up into two aggregate files, so
+    // those hold its whole catalog; the genre files are a subset of them and the
+    // "+broken" ones name streams known to be down.
+    bool hasRollUp = false;
+    for (const QString &fileName : rootFiles) {
+        const QString stem = QFileInfo(fileName).completeBaseName();
+        if (stem.startsWith(QLatin1String("---")) || stem.startsWith(QLatin1Char('+'))) {
+            files << root.absoluteFilePath(fileName);
+            hasRollUp = true;
         }
     }
+    if (hasRollUp)
+        return files;
 
-    result.seenUrls = seenUrls;  // ref back to caller's set
-    return result;
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ── Legacy scanning (slow, backwards compat) ─────────────────────────────────
-// ══════════════════════════════════════════════════════════════════════════════
-
-QVector<M3uStation> LocalM3uCatalog::scanAll()
-{
-    QVector<M3uStation> all;
-    if (rootDir_.isEmpty() || !QDir(rootDir_).exists())
-        return all;
-
-    QDirIterator it(rootDir_, {QStringLiteral("*.m3u"), QStringLiteral("*.m3u8")},
-                    QDir::Files, QDirIterator::Subdirectories);
-
-    QVector<QString> files;
-    while (it.hasNext())
-        files.append(it.next());
-
-    int done = 0;
-    for (const auto &filePath : files) {
-        const QFileInfo fi(filePath);
-        const QString baseName = fi.completeBaseName();
-        if (baseName.startsWith(QStringLiteral("---"))) {
-            ++done;
-            emit scanProgress(done, files.size());
+    // Repositories without roll-ups keep their genres below the root, so the
+    // walk goes one tree down — but never into a sibling clone: the layout that
+    // predates the registry nests the newer working trees inside the first one.
+    const QVector<Clone> all = clones();
+    const QStringList subdirs = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                                              QDir::Name);
+    for (const QString &sub : subdirs) {
+        const QString subDir = root.absoluteFilePath(sub);
+        if (isCloneDir(all, subDir))
             continue;
-        }
-
-        const auto stations = scanFile(filePath, baseName);
-        all.append(stations);
-        ++done;
-        emit scanProgress(done, files.size());
-    }
-
-    return all;
-}
-
-QVector<M3uStation> LocalM3uCatalog::scanFile(const QString &filePath,
-                                               const QString &genre) const
-{
-    QVector<M3uStation> out;
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        return out;
-
-    QTextStream stream(&file);
-    QString currentName;
-    QString currentBitrateAttr;
-    static const QRegularExpression kExtinfRe(
-        QStringLiteral(R"re(#EXTINF:\s*-?\d+\s*,?\s*(.*))re"));
-    static const QRegularExpression kBitrateRe(
-        QStringLiteral(R"re(tvg-bitrate\s*=?\s*"?(\d+)"?)re"));
-    static const QRegularExpression kRadioParadiseRe(
-        QStringLiteral(R"re(radioparadise\.com)re"));
-
-    while (!stream.atEnd()) {
-        QString line = stream.readLine().trimmed();
-
-        if (line.startsWith(QLatin1Char('#'))) {
-            auto m = kExtinfRe.match(line);
-            if (m.hasMatch()) {
-                currentName = m.captured(1).trimmed();
-                auto bm = kBitrateRe.match(line);
-                currentBitrateAttr = bm.hasMatch() ? bm.captured(1) : QString();
+        // Вручную, а не QDirIterator(Subdirectories): скрытые каталоги тот всё
+        // равно обходит целиком, а в клоне это .git — сотни тысяч объектов,
+        // которые никто не просил статить.  Здесь же их не видно и в дерево
+        // не тянется.
+        QVector<QString> dirs{subDir};
+        for (int i = 0; i < dirs.size(); ++i) {
+            QDir d(dirs[i]);
+            const QStringList playlists = d.entryList(
+                {QStringLiteral("*.m3u"), QStringLiteral("*.m3u8")},
+                QDir::Files, QDir::Name);
+            for (const QString &name : playlists) {
+                const QString path = d.absoluteFilePath(name);
+                if (isCloneDir(all, QFileInfo(path).absolutePath()))
+                    continue;
+                files << path;
             }
-            continue;
+            const QStringList below = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                                                 QDir::Name);
+            for (const QString &child : below) {
+                if (child.startsWith(QLatin1Char('.')))
+                    continue;
+                const QString childDir = d.absoluteFilePath(child);
+                if (isCloneDir(all, childDir))
+                    continue;
+                dirs.append(childDir);
+            }
         }
-
-        if (line.isEmpty())
-            continue;
-
-        M3uStation s;
-        s.url = line;
-        s.name = currentName.isEmpty()
-                    ? QFileInfo(line).fileName()
-                    : currentName;
-        s.genre = genre;
-        s.bitrate = currentBitrateAttr.toInt();
-
-        if (kRadioParadiseRe.match(line).hasMatch())
-            s.source = QStringLiteral("radioparadise");
-        else
-            s.source = QStringLiteral("junguler");
-
-        if (line.contains(QStringLiteral(".mp3"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("MP3");
-        else if (line.contains(QStringLiteral(".aac"), Qt::CaseInsensitive) ||
-                 line.contains(QStringLiteral(".m4a"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("AAC");
-        else if (line.contains(QStringLiteral(".ogg"), Qt::CaseInsensitive) ||
-                 line.contains(QStringLiteral(".vorbis"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("OGG");
-        else if (line.contains(QStringLiteral(".flac"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("FLAC");
-        else if (line.contains(QStringLiteral(".opus"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("OPUS");
-        else if (line.contains(QStringLiteral(".wma"), Qt::CaseInsensitive))
-            s.codec = QStringLiteral("WMA");
-        else
-            s.codec = QStringLiteral("?");
-
-        out.append(s);
-        currentName.clear();
-        currentBitrateAttr.clear();
     }
+    // A repository may still keep one plain playlist at its root (pulham's
+    // "Radio Stations.m3u"), which the walk above never sees.
+    for (const QString &fileName : rootFiles)
+        files << root.absoluteFilePath(fileName);
 
-    return out;
+    files.removeDuplicates();
+    return files;
 }

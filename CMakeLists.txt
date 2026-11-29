@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(gmpc-qt VERSION 0.5.0 LANGUAGES CXX)
+project(gmpc-qt VERSION 0.5.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -181,6 +181,8 @@ set(STREAM_SOURCES
     src/streams/local-m3u-catalog.h
     src/streams/stream-preflight.cpp
     src/streams/stream-preflight.h
+    src/streams/stream-services-panel.cpp
+    src/streams/stream-services-panel.h
 )
 
 set(TOOL_SOURCES
