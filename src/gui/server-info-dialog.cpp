@@ -184,6 +184,12 @@ void ServerInfoDialog::setupUi()
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     // Значение тега — единственная колонка, которую читают глазами; две остальных
     // короткие и пусть стоят по ширине текста.
+    // Флаг ниже — чтобы так оно и было: `stretchLastSection` по умолчанию включён,
+    // а свободная ширина делится между тянущимися секциями поровну — вместе с
+    // последней, чей режим при этом `ResizeToContents`. Замер пробы на 3 колонках
+    // и вьюпорте 894 px: «Share» стоит 397 px вместо 78 по своему же режиму и
+    // `resizeSection` её не берёт. Выключенный флаг отдаёт весь избыток «Value».
+    table_->horizontalHeader()->setStretchLastSection(false);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);

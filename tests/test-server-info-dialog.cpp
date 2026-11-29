@@ -24,6 +24,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
@@ -230,6 +231,19 @@ TEST_CASE("подпись времени опускает нулевые ком�
     // Ровный час — без «0 s» на хвосте: подпись должна читаться как есть.
     CHECK_EQ(formatSpan(3600), QStringLiteral("1 h"));
     CHECK_EQ(formatSpan(90061), QStringLiteral("1 d 1 h 1 m 1 s"));
+}
+
+TEST_CASE("таблица статистики: избыток ширины у «Value», последнее — по тексту")
+{
+    ServerInfoDialog dlg(nullptr);
+    auto *header = table(dlg)->horizontalHeader();
+
+    // Включённый по умолчанию `stretchLastSection` отдавал половину избытка
+    // «Share»: 397 px вместо 78 по её же ResizeToContents, и `resizeSection` её
+    // не брал — столбец выглядел неубираемым. Заполнять обязан один «Value».
+    CHECK_FALSE(header->stretchLastSection());
+    CHECK_EQ(header->sectionResizeMode(0), QHeaderView::Stretch);
+    CHECK_EQ(header->sectionResizeMode(2), QHeaderView::ResizeToContents);
 }
 
 TEST_CASE("снимок сервера заполняет все поля окна")

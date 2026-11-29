@@ -231,8 +231,17 @@ SearchBrowser::SearchBrowser(Connection *conn, MpdCommands *cmds, QWidget *paren
     // заголовку молча ничего не делал (остаток 6.5).
     view_->setSortingEnabled(true);
     view_->sortByColumn(-1, Qt::AscendingOrder);   // −1 — «как отдал сервер»
-    view_->header()->setStretchLastSection(true);
+    // Не `true`: флаг отдал бы весь избыток последней колонке («Length»), и
+    // сузить её было бы нельзя — при ResizeToContents ширина пересчитывается на
+    // каждой раскладке. Замер пробы на 5 колонках и вьюпорте 894 px ровно это и
+    // показывает: 0:54 1:54 2:54 3:54 4:678. Заполняет «Title» — как в очереди,
+    // таблице трэков БД и потоках; с ним 0:54 1:678 2:54 3:54 4:54, а Length
+    // стоит по содержимому и рукой не тянется — это ResizeToContents, как и
+    // остальные колонки кроме Title (колонки здесь не прячут, absorber один).
+    view_->header()->setStretchLastSection(false);
     view_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    view_->header()->setSectionResizeMode(SearchResultModel::ColTitle,
+                                          QHeaderView::Stretch);
 
     // ── действия по клавишам на результатах (как Insert/Ctrl+Insert в оригинале) ──
     for (const QKeySequence &seq : {QKeySequence(Qt::Key_Return),

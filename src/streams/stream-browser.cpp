@@ -266,7 +266,14 @@ void StreamBrowser::setupUi()
     stationView_->setAlternatingRowColors(true);
     stationView_->setSortingEnabled(true);
     stationView_->verticalHeader()->hide();
-    stationView_->horizontalHeader()->setStretchLastSection(true);
+    // Не `true`: `kName` уже стоит в `Stretch`, а Qt делит свободную ширину
+    // между тянущимися секциями поровну — вместе с последней, которую он при
+    // этом помечает как `Interactive`. Замер пробы на 7 колонках и вьюпорте
+    // 894 px: Name и Status получают по 197 px, а `resizeSection(kStatus, 40)`
+    // не делает ничего (значение пересчитывается на каждой раскладке), поэтому
+    // столбец и выглядел неубираемым. Без флага избыток забирает Name, Status
+    // тянется рукой, а сумма секций всё так же равна вьюпорту.
+    stationView_->horizontalHeader()->setStretchLastSection(false);
     stationView_->horizontalHeader()->setSectionResizeMode(
         StreamBrowserStationModel::kName, QHeaderView::Stretch);
     stationView_->setContextMenuPolicy(Qt::CustomContextMenu);

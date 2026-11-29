@@ -10,6 +10,7 @@
  */
 
 #include <QApplication>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollBar>
@@ -130,6 +131,25 @@ TEST_CASE("SearchResultModel safe with invalid index")
 }
 
 // ── Tests for SearchBrowser (widget) ─────────────────────────────────────────
+
+TEST_CASE("Results table stretches the title, not the last column")
+{
+    MockConnection conn;
+    SearchBrowser browser(&conn);
+    browser.resize(900, 300);
+    browser.show();
+    QCoreApplication::processEvents();
+
+    auto *header = browser.treeView()->header();
+    // `stretchLastSection(true)` отдавал весь избыток «Length»: 678 px из 894
+    // вьюпорта, и сузить её рукой было нельзя — режим ResizeToContents
+    // пересчитывал ширину на каждой раскладке.
+    CHECK_FALSE(header->stretchLastSection());
+    CHECK_EQ(header->sectionResizeMode(SearchResultModel::ColTitle),
+             QHeaderView::Stretch);
+    CHECK_GT(header->sectionSize(SearchResultModel::ColTitle), 400);
+    CHECK_LT(header->sectionSize(SearchResultModel::ColDuration), 100);
+}
 
 TEST_CASE("SearchBrowser is a BrowserWidget subclass")
 {

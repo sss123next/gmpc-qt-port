@@ -237,14 +237,19 @@ void CurrentPlaylist::applyColumnConfig()
     }
 
     // Resize modes.
-    // TitleColumn — Stretch (заполняет ширину). Остальные — Interactive,
-    // свободно перемещаются. QTableView не блокирует первую колонку.
+    // Тянущаяся секция ровно одна: TitleColumn заполняет ширину, остальные —
+    // Interactive, свободно перемещаются. QTableView не блокирует первую колонку.
+    // Запасной, когда Title скрыт в настройке колонок, — правая видимая: Stretch
+    // на скрытой секции ширину не заполняет (сумма видимых секций падает с 894 px
+    // до 316 — кейс в test-current-playlist-columns), а двух тянущихся быть не
+    // должно — Qt делит избыток между ними поровну.
     header->setStretchLastSection(false);
+    const int absorber = header->isSectionHidden(PlaylistModel::TitleColumn)
+        ? lastVisibleSection(header)
+        : PlaylistModel::TitleColumn;
     for (int c = 0; c < PlaylistModel::ColumnCount; ++c) {
-        if (c == PlaylistModel::TitleColumn)
-            header->setSectionResizeMode(c, QHeaderView::Stretch);
-        else
-            header->setSectionResizeMode(c, QHeaderView::Interactive);
+        header->setSectionResizeMode(c, c == absorber ? QHeaderView::Stretch
+                                                      : QHeaderView::Interactive);
     }
 
     // ── Ширины колонок ──────────────────────────────────────────────

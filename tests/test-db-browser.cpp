@@ -13,6 +13,7 @@
 
 #include <QApplication>
 #include <QHash>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSplitter>
@@ -475,6 +476,29 @@ TEST_CASE("живой MPD: альбомы и трэки читаются по о
 
     REQUIRE_FALSE(probe.uri.isEmpty());
     CHECK_EQ(probe.artist, group);
+}
+
+TEST_CASE("таблица трэков: видимая тянущаяся секция ровно одна")
+{
+    MockConnection conn;
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+    FakeCmds cmds(&conn);
+
+    DatabaseBrowser browser(&conn, &cmds);
+    auto *header = browser.trackView()->horizontalHeader();
+
+    // Инвариант, а не расстановка: сохранённая настройка колонок у теста чужая
+    // (Config здесь не изолирован), но секция, заполняющая ширину, обязана быть
+    // одна и не скрытая — две делят избыток поровну, скрытая не даёт ничего.
+    CHECK_FALSE(header->stretchLastSection());
+
+    int stretch = 0;
+    for (int c = 0; c < DatabaseTrackModel::ColumnCount; ++c) {
+        if (!header->isSectionHidden(c)
+            && header->sectionResizeMode(c) == QHeaderView::Stretch)
+            ++stretch;
+    }
+    CHECK_EQ(stretch, 1);
 }
 
 TEST_CASE("DatabaseBrowser is disabled without a connection")

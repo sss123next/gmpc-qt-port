@@ -460,17 +460,28 @@ void DatabaseBrowser::applyColumnConfig()
                                                : !core);
     }
 
-    header->setSectionResizeMode(DatabaseTrackModel::TitleColumn,
-                                 QHeaderView::Stretch);
+    // Тянущаяся секция ровно одна и она обязана быть видимой: «Title» снимается
+    // в Edit Columns, а Stretch на скрытой секции ширину не заполняет — в очереди
+    // с тем же механизмом сумма видимых секций падает с 894 px до 316, остальное
+    // пустота справа. Запасной — правая видимая; режимы выставляются заново каждый
+    // проход, иначе секция, пережившая смену видимости, осталась бы второй
+    // тянущейся, а Qt делит избыток между тянущимися поровну.
+    const int absorber = header->isSectionHidden(DatabaseTrackModel::TitleColumn)
+        ? lastVisibleSection(header)
+        : DatabaseTrackModel::TitleColumn;
+    for (int c = 0; c < DatabaseTrackModel::ColumnCount; ++c) {
+        header->setSectionResizeMode(c, c == absorber ? QHeaderView::Stretch
+                                                      : QHeaderView::Interactive);
+    }
     for (const int c : {DatabaseTrackModel::TimeColumn,
                         DatabaseTrackModel::TrackColumn}) {
-        if (!header->isSectionHidden(c))
+        if (!header->isSectionHidden(c) && c != absorber)
             header->setSectionResizeMode(c, QHeaderView::ResizeToContents);
     }
 
     // Восстановить сохранённые ширины: они переключают колонку на Interactive.
     for (int column = 0; column < DatabaseTrackModel::ColumnCount; ++column) {
-        if (column == DatabaseTrackModel::TitleColumn)
+        if (column == absorber)
             continue;   // Stretch не хранит ширину
         const QString key = DatabaseTrackModel::columnKey(column);
         const int w = cfg.databaseColumnWidth(key, -1);

@@ -11,6 +11,7 @@
  */
 
 #include <QAbstractItemView>
+#include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QList>
 #include <QWidget>
@@ -56,6 +57,25 @@ protected:
         if (rows.isEmpty() && view->currentIndex().isValid())
             rows << view->currentIndex();
         return rows;
+    }
+
+    /** @brief Правая видимая секция (логический номер), −1 если не осталось.
+     *
+     *  Нужна там, где тянущаяся секция обязана найтись и когда колонка, обычная
+     *  для этой роли, скрыта пользователем: `Stretch` на скрытой секции ширину
+     *  не заполняет совсем — в очереди со снятой «Title» сумма видимых секций
+     *  падает с 894 px до 316, остальное пустота справа (кейс
+     *  «затягивающаяся секция» в test-current-playlist-columns). Двух тянущихся
+     *  тоже быть не должно — Qt делит избыток между ними поровну.
+     */
+    static int lastVisibleSection(const QHeaderView *header)
+    {
+        for (int visual = header->count() - 1; visual >= 0; --visual) {
+            const int logical = header->logicalIndex(visual);
+            if (logical >= 0 && !header->isSectionHidden(logical))
+                return logical;
+        }
+        return -1;
     }
 };
 

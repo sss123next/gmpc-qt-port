@@ -86,6 +86,68 @@ TEST_CASE("applyColumnChoices записывает выбор и перестр�
     resetColumnSettings();
 }
 
+TEST_CASE("затягивающаяся секция одна и находится, даже когда Title снята")
+{
+    resetColumnSettings();
+
+    ViewFixture f;
+    f.view.resize(900, 300);
+    f.view.show();
+
+    auto *header = f.header();
+
+    // Тянущаяся секция обязана быть видимой и единственной: две поделили бы
+    // избыток поровну, а скрытая не отдала бы ничего — справа осталась бы
+    // пустота.
+    auto stretchVisible = [&] {
+        int n = 0;
+        for (int c = 0; c < PlaylistModel::ColumnCount; ++c) {
+            if (!header->isSectionHidden(c)
+                && header->sectionResizeMode(c) == QHeaderView::Stretch)
+                ++n;
+        }
+        return n;
+    };
+    auto visibleWidth = [&] {
+        int sum = 0;
+        for (int c = 0; c < PlaylistModel::ColumnCount; ++c)
+            if (!header->isSectionHidden(c))
+                sum += header->sectionSize(c);
+        return sum;
+    };
+
+    // Узкий набор: со всеми колонками стол переполнен и заполнять нечего.
+    QVector<ColumnChoice> narrow;
+    for (int c = 0; c < PlaylistModel::ColumnCount; ++c) {
+        const bool keep = c == PlaylistModel::TitleColumn
+                          || c == PlaylistModel::ArtistColumn
+                          || c == PlaylistModel::TimeColumn
+                          || c == PlaylistModel::PosColumn;
+        narrow.append({playlistColumnKey(c), QStringLiteral("c%1").arg(c), keep});
+    }
+    f.view.applyColumnChoices(narrow);
+    QCoreApplication::processEvents();
+
+    CHECK_FALSE(header->stretchLastSection());
+    CHECK_EQ(stretchVisible(), 1);
+    const int available = header->width();   // 894 px при вьюпорте 900 (рамки нет)
+    CHECK_EQ(visibleWidth(), available);
+
+    for (ColumnChoice &choice : narrow)
+        if (choice.key == playlistColumnKey(PlaylistModel::TitleColumn))
+            choice.visible = false;
+    f.view.applyColumnChoices(narrow);
+    QCoreApplication::processEvents();
+
+    REQUIRE(header->isSectionHidden(PlaylistModel::TitleColumn));
+    CHECK_EQ(stretchVisible(), 1);
+    // Избыток забрала правая видимая секция. Без запасной сумма падает с 894 px
+    // до 316 — 578 px пустоты справа (замерено с выключенным запасным).
+    CHECK_EQ(visibleWidth(), available);
+
+    resetColumnSettings();
+}
+
 int main(int argc, char *argv[])
 {
     // Свой каталог настроек на процесс: Config — синглтон над общим INI-файлом,
