@@ -43,7 +43,8 @@ public:
 
     // BrowserWidget interface
     void onActivate() override { refreshPlaylists(); }
-    void onDeactivate() override {}
+    /// Low Memory Mode: освобождает содержимое открытого сохранённого списка.
+    void onDeactivate() override;
     void onConnectionChanged(bool connected) override;
     QString title() const override { return tr("Playlists"); }
     QString iconName() const override { return QStringLiteral("media-playlist"); }

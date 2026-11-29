@@ -4,6 +4,7 @@
  */
 
 #include "database-track-model.h"
+#include "tools/mem.h"
 
 #include <QFileInfo>
 
@@ -162,7 +163,13 @@ void DatabaseTrackModel::sort(int column, Qt::SortOrder order)
 void DatabaseTrackModel::setTracks(const QVector<DbSong> &tracks)
 {
     beginResetModel();
-    tracks_ = tracks;
+    // Пустой список — это сворачивание вкладки (LMM), и вместе с ним уходит
+    // массив: Qt 6 при `clear()` и при присваивании пустого оставляет
+    // allocatedCapacity() занятым, а trim'у занятое не принадлежит (tools/mem.h).
+    if (tracks.isEmpty())
+        releaseContainer(tracks_);
+    else
+        tracks_ = tracks;
     endResetModel();
 }
 

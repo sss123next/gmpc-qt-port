@@ -7,6 +7,7 @@
 #include "core/config.h"
 #include "core/connection.h"
 #include "core/mpd-commands.h"
+#include "tools/mem.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -111,7 +112,13 @@ QVariant SearchResultModel::headerData(int section, Qt::Orientation orient,
 void SearchResultModel::setResults(const QVector<SearchResultItem> &items)
 {
     beginResetModel();
-    items_ = items;
+    // Пустой список отдаётся вместе с ёмкостью: присваивание пустого контейнера в
+    // Qt 6 оставляет массив за собой, а сворачивание вкладки на том и строится
+    // (см. tools/mem.h). Непустой — обычное присваивание, буфер переиспользуется.
+    if (items.isEmpty())
+        releaseContainer(items_);
+    else
+        items_ = items;
     endResetModel();
 }
 
@@ -408,6 +415,25 @@ void SearchBrowser::onConnectionChanged(bool connected)
     endpoint.password = conn_->password();
     endpoint.timeoutMs = conn_->timeoutMs();
     engine_->setEndpoint(endpoint);
+}
+
+void SearchBrowser::onActivate()
+{
+    if (!Config::instance().lowMemoryMode())
+        return;
+
+    // Low Memory Mode: уходя, мы сбросили строки результата, а подпись под таблицей
+    // («200 из 4381 совпадений») осталась — вид сломанной страницы, а не бережливой.
+    // Поднять прежним запросом. Смещение при этом с нуля: оно принадлежало
+    // недогруженному хвосту, которого больше нет, и просить с него значило бы
+    // показать середину результата вместо начала.
+    if (model_->rowCount({}) > 0 || !requested_.isValid())
+        return;
+
+    SearchQuery again = requested_;
+    again.offset = 0;
+    appending_ = false;
+    startRequest(again);   // движок в своей нити и сам отменяет прежний запрос
 }
 
 void SearchBrowser::onDeactivate()

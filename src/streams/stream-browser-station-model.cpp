@@ -4,6 +4,7 @@
  */
 
 #include "stream-browser-station-model.h"
+#include "tools/mem.h"
 
 #include <QIcon>
 
@@ -97,7 +98,13 @@ QVariant StreamBrowserStationModel::headerData(int section,
 void StreamBrowserStationModel::setStations(const QVector<CachedStation> &stations)
 {
     beginResetModel();
-    stations_ = stations;
+    // Пустой список — сворачивание вкладки (LMM): массив строк станций обязан
+    // уйти вместе с ним, а Qt 6 при присваивании пустого оставляет за собой
+    // ёмкость (см. tools/mem.h).
+    if (stations.isEmpty())
+        releaseContainer(stations_);
+    else
+        stations_ = stations;
     endResetModel();
 }
 

@@ -17,6 +17,7 @@
 #include "radio-browser-api.h"
 #include "local-m3u-catalog.h"
 #include "stream-constants.h"
+#include "core/config.h"
 #include "core/mpd-commands.h"
 
 #include <QVBoxLayout>
@@ -371,10 +372,34 @@ void StreamBrowser::onActivate()
         dataLoaded_ = true;
     }
     updateStatusText();
+
+    // Low Memory Mode: уходя со страницы мы сбросили строки станций (onDeactivate).
+    // Поднять их по прежнему фасету: кэш лежит в SQLite, запрос стоит миллисекунды,
+    // а пустая таблица под подписью «genre: rock — 5000 stations» выглядела бы
+    // поломкой, а не бережливостью.
+    if (Config::instance().lowMemoryMode() && stationModel_->rowCount({}) == 0
+        && !currentFacetKind_.isEmpty() && !currentFacetValue_.isEmpty()) {
+        const QString query = stationSearch_->text().trimmed();
+        if (query.isEmpty())
+            loadStationsForFacet(currentFacetKind_, currentFacetValue_,
+                                 currentFacetTotal_);
+        else
+            reloadStationsWithFilter(query);
+    }
 }
 
 void StreamBrowser::onDeactivate()
 {
+    if (!Config::instance().lowMemoryMode())
+        return;
+
+    // Правая панель — единственный большой держатель страницы: до
+    // kStreamStationQueryLimit станций, у каждой свои QString. На другой вкладке
+    // они не нужны никому: выбранный фасет и строка поиска помнятся, на возврате
+    // строки перечитаются из кэша (onActivate).
+    stationModel_->setStations({});
+    // Дерево фасетов остаётся: сотни узлов против тысяч строк, а сброс стоил бы
+    // раскрытого состояния левой панели.
 }
 
 void StreamBrowser::onConnectionChanged(bool connected)

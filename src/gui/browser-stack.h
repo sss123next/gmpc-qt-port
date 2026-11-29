@@ -47,6 +47,13 @@ public slots:
 
 private:
     void switchActiveTo(BrowserWidget *next);
+    /** @brief Закрывает активную страницу и возвращает освободившееся ядру.
+     *
+     *  Освобождает данные сама страница (`onDeactivate`), а обратно ядру их
+     *  отдаёт нить, в которой они умирали, — то есть эта. Почему именно здесь,
+     *  а не в каждой странице: см. BrowserStack::deactivateActive().
+     */
+    void deactivateActive();
 
     QStackedWidget *stack_ = nullptr;
     QList<BrowserWidget *> browsers_;

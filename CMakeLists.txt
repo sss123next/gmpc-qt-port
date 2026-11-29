@@ -180,6 +180,8 @@ set(STREAM_SOURCES
 set(TOOL_SOURCES
     src/tools/log.cpp
     src/tools/log.h
+    src/tools/mem.cpp
+    src/tools/mem.h
     src/tools/async-download.cpp
     src/tools/async-download.h
     src/tools/ipc.cpp

@@ -355,6 +355,9 @@ void NowPlaying::onDeactivate()
         hintLabel_->setText(tr("Low Memory Mode — data freed"));
         if (coverViewer_ && coverViewer_->isVisible())
             coverViewer_->clear();
+        // Растр обложки при SCALE_FACTOR=2 — до единиц МиБ, плюс текст песни и
+        // содержимое вкладок. Всё это умирает в GUI-нити, а страницы ядру отдаёт
+        // `BrowserStack::deactivateActive()` — сразу после этого вызова.
     }
     // Normal режим — ничего не делаем: ресурсы не тратим на скрытой странице.
 }

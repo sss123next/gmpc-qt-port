@@ -6,6 +6,7 @@
 #include "playlist-model.h"
 #include "core/config.h"
 #include "tools/log.h"
+#include "tools/mem.h"
 
 #include <QMimeData>
 #include <QSet>
@@ -349,7 +350,11 @@ void PlaylistModel::setSongs(const QList<SongEntry> &songs)
 void PlaylistModel::clear()
 {
     beginResetModel();
-    songs_.clear();
+    // Не `songs_.clear()` и не `songs_ = {}`: в Qt 6 и то и другое уничтожает
+    // элементы и оставляет за собой `allocatedCapacity()` (замер: capacity() 1000
+    // после обоих). Массив строк при этом занят, значит `releaseFreePages()`
+    // отдать его не может — это и есть «часть очереди не очистилась».
+    releaseContainer(songs_);
     curId_ = -1;
     curPos_ = -1;
     endResetModel();
@@ -514,7 +519,16 @@ const SongEntry *PlaylistModel::currentSong() const
         for (const auto &s : songs_)
             if (s.id == curId_)
                 return &s;
+        // Идентификатор сервер назвал, а строки с ним в копии нет: копия очереди
+        // устарела (Low Memory Mode свернул её до одной строки, или очередь вообще
+        // не читали). По позиции под этот запрос подошла бы чужая строка — сосед
+        // сверху, чей id тоже не совпал, — и вызывающий принял бы её за играющий
+        // трэк. Молчание здесь полезнее: Now Playing и мини-плеер по nullptr
+        // переспрашивают сервер (see MainWindow::onStatusChanged), а по ложной
+        // строке — продолжают показывать то, что не играет уже давно.
+        return nullptr;
     }
+    // Идентификатора нет вовсе (сервер его не сообщал) — остаётся позиция.
     if (curPos_ >= 0) {
         for (const auto &s : songs_)
             if (s.pos == curPos_)

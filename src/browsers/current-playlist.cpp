@@ -616,4 +616,11 @@ void CurrentPlaylist::onDeactivate()
     // list even after the model is cleared (~10 MB for 65k entries).
     if (queueSync_)
         queueSync_->reset();
+
+    // Строки очереди умерли в этой нити, а страницы за ними сюда вернутся из
+    // `BrowserStack::deactivateActive()` — сразу после этого вызова: замер показал,
+    // что этого хватает (26 476 КиБ из 26 480 возвращает страница, которая о trim'е
+    // вообще ничего не знает). Worker-зеркало, которое сбросил `reset()` выше,
+    // возвращается в своей нити — в `QueueSync::Worker::forget`: trim из чужой
+    // арены не вернул ядра ни байта (замер, см. tools/mem.h).
 }

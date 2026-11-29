@@ -6,6 +6,7 @@
 #include "database-browser.h"
 #include "core/config.h"
 #include "gui/column-chooser-dialog.h"
+#include "tools/mem.h"
 #include "widgets/cover-viewer.h"
 #include "widgets/cover-widget.h"
 
@@ -648,8 +649,17 @@ void DatabaseBrowser::onDeactivate()
     if (!Config::instance().lowMemoryMode())
         return;
 
-    cachedGroupKey_.clear();
-    cachedSongs_.clear();
+    // Не `clear()` и не присваивание пустого: Qt 6 оставляет за ними
+    // allocatedCapacity(), и массив песен группы пережил бы сворачивание вкладки
+    // целиком (см. tools/mem.h).
+    cachedGroupKey_ = {};
+    releaseContainer(cachedSongs_);
     model_->clear();
     trackModel_->clear();
+
+    // Обложка группы — растр на единицы МиБ, а шапка без строк врала бы:
+    // этот вызов убирает и то, и другое (cover_->clear() внутри). На возврате
+    // onActivate() перечитает группы, правая панель заполнится по клику — ровно
+    // как при первом заходе на страницу.
+    setHeaderInfo({}, {}, -1, 0, nullptr);
 }

@@ -45,6 +45,7 @@ add_library(testcore OBJECT
     # testcore, а не копируется в каждый тестовый исполняемый файл.
     ${CMAKE_SOURCE_DIR}/src/browsers/browser-intent.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/log.cpp
+    ${CMAKE_SOURCE_DIR}/src/tools/mem.cpp
     ${CMAKE_SOURCE_DIR}/src/browsers/browser-widget.h
 )
 target_include_directories(testcore PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -158,6 +159,18 @@ add_executable(test-current-playlist-columns test-current-playlist-columns.cpp
 target_link_libraries(test-current-playlist-columns PRIVATE testcore Qt6::Widgets doctest::doctest)
 target_include_directories(test-current-playlist-columns PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-current-playlist-columns COMMAND test-current-playlist-columns)
+
+# ── Low Memory Mode: lifecycle страницы очереди ───────────────────────────────
+# BrowserStack обязателен: он двигает onActivate()/onDeactivate(). Без него
+# проверка свелась бы к вызову двух слотов руками, минуя решение, когда их звать.
+
+add_executable(test-low-memory test-low-memory.cpp
+    ${CMAKE_SOURCE_DIR}/src/browsers/current-playlist.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/column-chooser-dialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/browser-stack.cpp)
+target_link_libraries(test-low-memory PRIVATE testcore Qt6::Widgets doctest::doctest)
+target_include_directories(test-low-memory PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-low-memory COMMAND test-low-memory)
 
 # ── Widget tests ──────────────────────────────────────────────────────────────
 
@@ -307,7 +320,11 @@ add_test(NAME test-track-album-resolver COMMAND test-track-album-resolver)
 
 add_executable(test-browser-stack test-browser-stack.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/browser-stack.cpp
-    ${CMAKE_SOURCE_DIR}/src/browsers/browser-widget.h)
+    ${CMAKE_SOURCE_DIR}/src/browsers/browser-widget.h
+    # Стек сворачивает страницу и возвращает ядру то, что она отпустила, — отсюда
+    # флаг Low Memory Mode (config.cpp) и сам trim (mem.cpp).
+    ${CMAKE_SOURCE_DIR}/src/core/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/tools/mem.cpp)
 target_link_libraries(test-browser-stack PRIVATE Qt6::Widgets doctest::doctest)
 target_include_directories(test-browser-stack PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-browser-stack COMMAND test-browser-stack)

@@ -43,6 +43,8 @@
 #include "streams/local-m3u-catalog.h"
 #include "streams/stream-browser.h"
 
+#include "tools/mem.h"
+
 #ifndef Q_OS_WIN
 #include "mpris/mpris-player.h"
 #endif
@@ -788,6 +790,14 @@ void MainWindow::connectSignals()
     // очереди без всякой причины — состав-то прежний.
     connect(queueSync_, &QueueSync::queueReplaced, playlistModel_,
             [this](const QList<SongEntry> &songs, quint32) {
+        // Страница очереди скрыта (Low Memory Mode): её модель и была урезана до
+        // играющей строки затем, чтобы копии очереди в GUI-потоке не было. Запоздалый
+        // ответ worker'а — не исключение: заявка на перечтение могла уйти за миг до
+        // ухода со вкладки (worker читает 65 тыс. позиций ~914 мс), и список приехал бы
+        // в уже освобождённую модель. На возврате onActivate() перечитает сам.
+        if (Config::instance().lowMemoryMode()
+            && browserStack_->activeBrowser() != currentPlaylist_)
+            return;
         playlistModel_->setSongs(songs);
     });
     connect(queueSync_, &QueueSync::tagsRefreshed, playlistModel_,
@@ -850,6 +860,8 @@ void MainWindow::onDisconnected()
     songInfo_->clear();
     nowPlaying_->setSong(nullptr);
     playlistModel_->clear();
+    // Очередь могла быть прочитана: строки освобождены в этой нити только что.
+    releaseFreePages();
 }
 
 void MainWindow::onStatusChanged(const Connection::Status &s)
@@ -871,21 +883,30 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     playlistModel_->setCurrentSong(s.songId, s.songPos);
     const SongEntry *song = playlistModel_->currentSong();
 
-    // Keep a cached copy even when the model is cleared (Low Memory Mode).
-    if (song)
-        lastSong_ = *song;
-    else if (s.state != MPD_STATE_STOP && s.state != MPD_STATE_UNKNOWN
-             && lastSong_.id >= 0)
-        song = &lastSong_;   // use cached when model is empty
-
-    // Живой `currentsong` нужен потоку дважды: MPD обновляет ICY-теги на месте,
-    // не трогая запись очереди, — revision сдвинется только если перечитать теги;
-    // и сразу после `add` копии в очереди ещё нет (Low Memory Mode), из-за чего
-    // интерфейс оставался на «ничего не играет» до первой смены заголовка.
     const bool playing = s.state != MPD_STATE_STOP
                       && s.state != MPD_STATE_UNKNOWN;
+    // Копия играющего трэка держится на случай, когда ответить нечем: в Low Memory
+    // Mode очередь стоит на одной строке (или на нуле), а виджеты что-то должны
+    // показывать. Источником истины она быть не может — теги в ней с того момента,
+    // как модель в последний раз ответила, — поэтому ниже трэк переспрашивается.
+    if (song)
+        lastSong_ = *song;
+    else if (playing && s.songId >= 0 && lastSong_.id == s.songId)
+        song = &lastSong_;   // этот трэк сервер уже назвал, мы его уже вычитали
+
+    // Живой `currentsong` нужен в двух случаях. Станция: MPD обновляет ICY-теги на
+    // месте, не трогая запись очереди, — revision сдвинется только по живым тегам.
+    // Незнакомый трэк: в Low Memory Mode очереди нет вовсе (вкладка свёрнута или её
+    // не открывали), либо трэк добавили секунду назад и копия его ещё не вида. Без
+    // этого интерфейсу оставался один трэк на всю игру: `lastSong_` не обновлялся,
+    // TrackKey не двигался, и now playing с mini-player молчали, что бы ни играло.
+    // Незнакомый трэк спрашиваем один раз на смену, а не каждый тик: теги файла
+    // сервер на месте не меняет, а команда в GUI-потоке дважды в секунду на
+    // удалённом сервере стоила бы подвешенным интерфейсом.
     bool isStream = song && StreamMeta::isStreamUri(song->uri);
-    if (playing && s.songId >= 0 && (isStream || !song)) {
+    const bool unknownSong = playing && s.songId >= 0
+                          && (!song || lastSong_.id != s.songId);
+    if (playing && s.songId >= 0 && (isStream || unknownSong)) {
         if (auto live = cmds_->currentSong()) {
             lastSong_ = *live;
             // `currentsong` не отдаёт Id — берём из status, иначе TrackKey

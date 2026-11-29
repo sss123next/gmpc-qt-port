@@ -111,7 +111,8 @@ public:
     ~SearchBrowser() override;
 
     // BrowserWidget interface
-    void onActivate() override {}
+    /// Low Memory Mode: поднимает сброшенный результат прежним запросом.
+    void onActivate() override;
     /// Уходя с экрана, бросаем незавершённый поиск: его ответ уже не нужен.
     void onDeactivate() override;
     void onConnectionChanged(bool connected) override;

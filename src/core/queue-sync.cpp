@@ -8,6 +8,7 @@
 #include "core/mpd-error.h"
 #include "core/queue-diff.h"
 #include "tools/log.h"
+#include "tools/mem.h"
 
 #include <QMetaObject>
 #include <QThread>
@@ -167,9 +168,18 @@ private:
     /// Локальная копия больше не описывает сервер: следующее обновление — полное.
     void forget()
     {
-        queue_.clear();
+        const bool hadQueue = !queue_.isEmpty();
+        // Не `queue_.clear()`: Qt 6 при этом оставляет за собой
+        // allocatedCapacity() — элементы умирают, массив строк переживает сброс, и
+        // trim'у ниже брать было бы нечего (см. tools/mem.h).
+        releaseContainer(queue_);
         version_ = 0;
         hasState_ = false;
+        // Копия очереди аллоцировалась и умерла в этой нити, а trim подчищает арену
+        // вызвавшего потока: тот же free() с trim'ом из GUI-потока не вернул ядру ни
+        // страницы, из worker'а — 6.2 МиБ на 40 тыс. строк (замер, см. tools/mem.h).
+        if (hadQueue)
+            releaseFreePages();
     }
 
     /// handle под текущую задачу; вызывается только когда прежний уже закрыт.

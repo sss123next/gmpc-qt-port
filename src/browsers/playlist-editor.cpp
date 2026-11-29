@@ -126,6 +126,19 @@ PlaylistEditor::PlaylistEditor(Connection *conn, MpdCommands *cmds, QWidget *par
 
 // ── BrowserWidget interface ─────────────────────────────────────────────────
 
+void PlaylistEditor::onDeactivate()
+{
+    if (!Config::instance().lowMemoryMode())
+        return;
+
+    // Содержимое открытого списка освобождалось и раньше, но только в
+    // refreshPlaylists() — то есть когда пользователь уже вернулся. До того
+    // момента позиции (у крупного списка десятки тысяч, каждая своим
+    // QListWidgetItem и двумя QString) жили на всех прочих вкладках. Имена
+    // списков оставляем: их десятки, а пустая левая панель выглядела бы поломкой.
+    contentsList_->clear();
+}
+
 void PlaylistEditor::onConnectionChanged(bool connected)
 {
     setEnabled(connected);
