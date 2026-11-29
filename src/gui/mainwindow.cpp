@@ -1093,7 +1093,8 @@ void MainWindow::showAbout()
     QMessageBox::about(this, tr("About gmpc-qt"),
         tr("gmpc-qt — Modern MPD client\n"
            "Port of the Gnome Music Player Client to Qt.\n\n"
-           "Based on the original gmpc (C) Qball Cow 2003-2011"));
+           "Based on the original gmpc (C) Qball Cow 2003-2011\n\n"
+           "Code generated with Qwen Code, using Qwen and DeepSeek models."));
 }
 
 // ── IPC slots ────────────────────────────────────────────────────────────────

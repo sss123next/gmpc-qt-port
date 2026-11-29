@@ -298,73 +298,73 @@
         <translation type="vanished">分组依据：</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="113"/>
+        <location filename="../src/browsers/database-browser.cpp" line="114"/>
         <source>Browse by:</source>
         <translation>浏览方式：</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="120"/>
+        <location filename="../src/browsers/database-browser.cpp" line="121"/>
         <source>Filter artists and albums…</source>
         <translation>过滤艺术家和专辑…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="227"/>
+        <location filename="../src/browsers/database-browser.cpp" line="228"/>
         <source>Filter tracks…</source>
         <translation>过滤曲目…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="269"/>
-        <location filename="../src/browsers/database-browser.cpp" line="422"/>
+        <location filename="../src/browsers/database-browser.cpp" line="270"/>
+        <location filename="../src/browsers/database-browser.cpp" line="423"/>
         <source>Select an artist or album</source>
         <translation>选择艺术家或专辑</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="279"/>
-        <location filename="../src/browsers/database-browser.cpp" line="293"/>
+        <location filename="../src/browsers/database-browser.cpp" line="280"/>
+        <location filename="../src/browsers/database-browser.cpp" line="294"/>
         <source>Artist</source>
         <translation>艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="280"/>
+        <location filename="../src/browsers/database-browser.cpp" line="281"/>
         <source>Album artist</source>
         <translation>专辑艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="281"/>
+        <location filename="../src/browsers/database-browser.cpp" line="282"/>
         <source>Genre</source>
         <translation>流派</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="282"/>
+        <location filename="../src/browsers/database-browser.cpp" line="283"/>
         <source>Year</source>
         <translation>年份</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="283"/>
+        <location filename="../src/browsers/database-browser.cpp" line="284"/>
         <source>Composer</source>
         <translation>作曲家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="388"/>
+        <location filename="../src/browsers/database-browser.cpp" line="389"/>
         <source>Group</source>
         <translation>分组</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/database-browser.cpp" line="429"/>
+        <location filename="../src/browsers/database-browser.cpp" line="430"/>
         <source>%n track(s)</source>
         <translation>
             <numerusform>%n 首音轨</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/database-browser.cpp" line="430"/>
+        <location filename="../src/browsers/database-browser.cpp" line="431"/>
         <source>%n track(s) · %1</source>
         <translation>
             <numerusform>%n 首音轨 · %1</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="513"/>
+        <location filename="../src/browsers/database-browser.cpp" line="514"/>
         <source>Edit Columns…</source>
         <translation>编辑列…</translation>
     </message>
@@ -377,32 +377,32 @@
 <context>
     <name>DatabaseTrackModel</name>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="107"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="108"/>
         <source>#</source>
         <translation>#</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="108"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="109"/>
         <source>Title</source>
         <translation>标题</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="109"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="110"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="110"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="111"/>
         <source>Artist</source>
         <translation>艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="111"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="112"/>
         <source>Album</source>
         <translation>专辑</translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-track-model.cpp" line="112"/>
+        <location filename="../src/browsers/database-track-model.cpp" line="113"/>
         <source>Disc</source>
         <translation>光盘</translation>
     </message>
@@ -590,236 +590,250 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="275"/>
-        <location filename="../src/gui/mainwindow.cpp" line="1114"/>
+        <location filename="../src/gui/mainwindow.cpp" line="277"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1136"/>
         <source>gmpc-qt</source>
         <translation>gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="402"/>
+        <location filename="../src/gui/mainwindow.cpp" line="404"/>
         <source>&amp;File</source>
         <translation>文件(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="409"/>
+        <location filename="../src/gui/mainwindow.cpp" line="411"/>
         <source>Add &amp;URL...</source>
         <translation>添加 URL(&amp;U)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="411"/>
+        <location filename="../src/gui/mainwindow.cpp" line="413"/>
         <source>Save Queue as &amp;Playlist...</source>
         <translation>将队列另存为播放列表(&amp;P)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="413"/>
+        <location filename="../src/gui/mainwindow.cpp" line="415"/>
         <source>Clear &amp;Queue</source>
         <translation>清空队列(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="430"/>
+        <location filename="../src/gui/mainwindow.cpp" line="432"/>
         <source>&amp;Preferences...</source>
         <translation>偏好设置(&amp;P)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="436"/>
+        <location filename="../src/gui/mainwindow.cpp" line="438"/>
         <source>Connection</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="476"/>
+        <location filename="../src/gui/mainwindow.cpp" line="478"/>
         <source>&amp;Quit</source>
         <translation>退出(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="478"/>
+        <location filename="../src/gui/mainwindow.cpp" line="480"/>
         <source>&amp;View</source>
         <translation>视图(&amp;V)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="479"/>
+        <location filename="../src/gui/mainwindow.cpp" line="481"/>
         <source>&amp;Mini Player</source>
         <translation>迷你播放器(&amp;M)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="500"/>
+        <location filename="../src/gui/mainwindow.cpp" line="502"/>
         <source>&amp;Server</source>
         <translation>服务器(&amp;S)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="502"/>
+        <location filename="../src/gui/mainwindow.cpp" line="504"/>
         <source>Update Database</source>
         <translation>更新数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="506"/>
+        <location filename="../src/gui/mainwindow.cpp" line="508"/>
         <source>Update failed — not connected?</source>
         <translation>更新失败——未连接？</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="508"/>
+        <location filename="../src/gui/mainwindow.cpp" line="510"/>
         <source>Database update started (job %1)</source>
         <translation>数据库更新已启动（任务 %1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="511"/>
+        <location filename="../src/gui/mainwindow.cpp" line="513"/>
         <source>Rescan Database</source>
         <translation>重新扫描数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="515"/>
+        <location filename="../src/gui/mainwindow.cpp" line="517"/>
         <source>Rescan failed — not connected?</source>
         <translation>重新扫描失败——未连接？</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="517"/>
+        <location filename="../src/gui/mainwindow.cpp" line="519"/>
         <source>Database rescan started (job %1)</source>
         <translation>数据库重新扫描已启动（任务 %1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="522"/>
+        <location filename="../src/gui/mainwindow.cpp" line="524"/>
         <source>&amp;Connect</source>
         <translation>连接(&amp;C)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="531"/>
+        <location filename="../src/gui/mainwindow.cpp" line="533"/>
         <source>&amp;Disconnect</source>
         <translation>断开(&amp;D)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="559"/>
+        <location filename="../src/gui/mainwindow.cpp" line="561"/>
         <source>Server &amp;Information...</source>
         <translation>服务器信息(&amp;I)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="561"/>
+        <location filename="../src/gui/mainwindow.cpp" line="563"/>
         <source>&amp;Help</source>
         <translation>帮助(&amp;H)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="562"/>
+        <location filename="../src/gui/mainwindow.cpp" line="564"/>
         <source>&amp;About</source>
         <translation>关于(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="687"/>
-        <location filename="../src/gui/mainwindow.cpp" line="1002"/>
+        <location filename="../src/gui/mainwindow.cpp" line="689"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1023"/>
         <source>Now Playing</source>
         <translation>正在播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="688"/>
+        <location filename="../src/gui/mainwindow.cpp" line="690"/>
         <source>Current</source>
         <translation>当前播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="689"/>
+        <location filename="../src/gui/mainwindow.cpp" line="691"/>
         <source>Database</source>
         <translation>音乐数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="690"/>
+        <location filename="../src/gui/mainwindow.cpp" line="692"/>
         <source>Files</source>
         <translation>文件浏览</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="691"/>
+        <location filename="../src/gui/mainwindow.cpp" line="693"/>
         <source>Search</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="692"/>
+        <location filename="../src/gui/mainwindow.cpp" line="694"/>
         <source>Playlist Editor</source>
         <translation>播放列表编辑</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="693"/>
+        <location filename="../src/gui/mainwindow.cpp" line="695"/>
         <source>Streams</source>
         <translation>流媒体</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="716"/>
-        <location filename="../src/gui/mainwindow.cpp" line="721"/>
+        <location filename="../src/gui/mainwindow.cpp" line="718"/>
+        <location filename="../src/gui/mainwindow.cpp" line="723"/>
         <source>MPD: %1</source>
         <translation>MPD：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="801"/>
+        <location filename="../src/gui/mainwindow.cpp" line="811"/>
         <source>Queue: %1</source>
         <translation>队列：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1049"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1070"/>
         <source>Added stream (id=%1)</source>
         <translation>已添加流媒体（id=%1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1051"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1072"/>
         <source>Playlist loaded</source>
         <translation>播放列表已加载</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1053"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1074"/>
         <source>Failed: %1</source>
         <translation>失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1072"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1093"/>
         <source>About gmpc-qt</source>
         <translation>关于 gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1073"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1094"/>
+        <source>gmpc-qt — Modern MPD client
+Port of the Gnome Music Player Client to Qt.
+
+Based on the original gmpc (C) Qball Cow 2003-2011
+
+Code generated with Qwen Code, using Qwen and DeepSeek models.</source>
+        <translation>gmpc-qt —— 现代 MPD 客户端
+Gnome Music Player Client 的 Qt 移植版本。
+
+基于原始 gmpc (C) Qball Cow 2003-2011
+
+代码由 Qwen Code 生成，使用 Qwen 与 DeepSeek 模型。</translation>
+    </message>
+    <message>
         <source>gmpc-qt — Modern MPD client
 Port of the Gnome Music Player Client to Qt.
 
 Based on the original gmpc (C) Qball Cow 2003-2011</source>
-        <translation>gmpc-qt —— 现代 MPD 客户端
+        <translation type="vanished">gmpc-qt —— 现代 MPD 客户端
 Gnome Music Player Client 的 Qt 移植版本。
 
 基于原始 gmpc (C) Qball Cow 2003-2011</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1114"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1136"/>
         <source>Playing...</source>
         <translation>正在播放…</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1308"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1330"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1310"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1332"/>
         <source>Add</source>
         <translation>添加</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1312"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1334"/>
         <source>Replace</source>
         <translation>替换</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1320"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1342"/>
         <source>Info</source>
         <translation>信息</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1342"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1364"/>
         <source>Add to Playlist</source>
         <translation>添加到播放列表</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1348"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1370"/>
         <source>(no playlists)</source>
         <translation>（无播放列表）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1362"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1384"/>
         <source>Added to playlist &quot;%1&quot;</source>
         <translation>已添加到播放列表“%1”</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1384"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1406"/>
         <source>Path copied to clipboard</source>
         <translation>路径已复制到剪贴板</translation>
     </message>
@@ -919,237 +933,237 @@ Gnome Music Player Client 的 Qt 移植版本。
     </message>
     <message>
         <location filename="../src/browsers/now-playing.cpp" line="238"/>
-        <location filename="../src/browsers/now-playing.cpp" line="367"/>
+        <location filename="../src/browsers/now-playing.cpp" line="370"/>
         <source>No lyrics</source>
         <translation>无歌词</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="370"/>
+        <location filename="../src/browsers/now-playing.cpp" line="373"/>
         <source>Loading lyrics…</source>
         <translation>正在加载歌词…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="391"/>
+        <location filename="../src/browsers/now-playing.cpp" line="394"/>
         <source>Details</source>
         <translation>详细信息</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="392"/>
+        <location filename="../src/browsers/now-playing.cpp" line="395"/>
         <source>Track</source>
         <translation>音轨</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="393"/>
+        <location filename="../src/browsers/now-playing.cpp" line="396"/>
         <source>Disc</source>
         <translation>光盘</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="394"/>
+        <location filename="../src/browsers/now-playing.cpp" line="397"/>
         <source>Year</source>
         <translation>年份</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="395"/>
+        <location filename="../src/browsers/now-playing.cpp" line="398"/>
         <source>Original date</source>
         <translation>原始日期</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="396"/>
+        <location filename="../src/browsers/now-playing.cpp" line="399"/>
         <source>Genre</source>
         <translation>流派</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="397"/>
+        <location filename="../src/browsers/now-playing.cpp" line="400"/>
         <source>Album artist</source>
         <translation>专辑艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="398"/>
+        <location filename="../src/browsers/now-playing.cpp" line="401"/>
         <source>Duration</source>
         <translation>时长</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="399"/>
+        <location filename="../src/browsers/now-playing.cpp" line="402"/>
         <source>Stream name</source>
         <translation>流名称</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="404"/>
+        <location filename="../src/browsers/now-playing.cpp" line="407"/>
         <source>Credits</source>
         <translation>创作人员</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="405"/>
+        <location filename="../src/browsers/now-playing.cpp" line="408"/>
         <source>Composer</source>
         <translation>作曲</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="406"/>
+        <location filename="../src/browsers/now-playing.cpp" line="409"/>
         <source>Performer</source>
         <translation>演奏者</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="407"/>
+        <location filename="../src/browsers/now-playing.cpp" line="410"/>
         <source>Conductor</source>
         <translation>指挥</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="408"/>
+        <location filename="../src/browsers/now-playing.cpp" line="411"/>
         <source>Ensemble</source>
         <translation>乐团</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="409"/>
+        <location filename="../src/browsers/now-playing.cpp" line="412"/>
         <source>Grouping</source>
         <translation>分组</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="410"/>
+        <location filename="../src/browsers/now-playing.cpp" line="413"/>
         <source>Mood</source>
         <translation>情绪</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="411"/>
+        <location filename="../src/browsers/now-playing.cpp" line="414"/>
         <source>Location</source>
         <translation>位置</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="412"/>
+        <location filename="../src/browsers/now-playing.cpp" line="415"/>
         <source>Label</source>
         <translation>厂牌</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="413"/>
+        <location filename="../src/browsers/now-playing.cpp" line="416"/>
         <source>Work</source>
         <translation>作品</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="414"/>
+        <location filename="../src/browsers/now-playing.cpp" line="417"/>
         <source>Movement</source>
         <translation>乐章</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="415"/>
+        <location filename="../src/browsers/now-playing.cpp" line="418"/>
         <source>Movement No.</source>
         <translation>乐章编号</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="420"/>
+        <location filename="../src/browsers/now-playing.cpp" line="423"/>
         <source>IDs &amp; Sort</source>
         <translation>ID 与排序</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="421"/>
+        <location filename="../src/browsers/now-playing.cpp" line="424"/>
         <source>Title sort</source>
         <translation>标题排序键</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="422"/>
+        <location filename="../src/browsers/now-playing.cpp" line="425"/>
         <source>Artist sort</source>
         <translation>艺术家排序键</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="423"/>
+        <location filename="../src/browsers/now-playing.cpp" line="426"/>
         <source>Album sort</source>
         <translation>专辑排序键</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="424"/>
+        <location filename="../src/browsers/now-playing.cpp" line="427"/>
         <source>Album artist sort</source>
         <translation>专辑艺术家排序键</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="425"/>
+        <location filename="../src/browsers/now-playing.cpp" line="428"/>
         <source>Composer sort</source>
         <translation>作曲排序键</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="426"/>
+        <location filename="../src/browsers/now-playing.cpp" line="429"/>
         <source>Comment</source>
         <translation>注释</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="427"/>
+        <location filename="../src/browsers/now-playing.cpp" line="430"/>
         <source>MB Artist ID</source>
         <translation>MusicBrainz 艺术家 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="428"/>
+        <location filename="../src/browsers/now-playing.cpp" line="431"/>
         <source>MB Album ID</source>
         <translation>MusicBrainz 专辑 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="429"/>
+        <location filename="../src/browsers/now-playing.cpp" line="432"/>
         <source>MB Album Artist ID</source>
         <translation>MusicBrainz 专辑艺术家 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="430"/>
+        <location filename="../src/browsers/now-playing.cpp" line="433"/>
         <source>MB Track ID</source>
         <translation>MusicBrainz 音轨 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="431"/>
+        <location filename="../src/browsers/now-playing.cpp" line="434"/>
         <source>MB Work ID</source>
         <translation>MusicBrainz 作品 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="432"/>
+        <location filename="../src/browsers/now-playing.cpp" line="435"/>
         <source>MB Release Track ID</source>
         <translation>MusicBrainz 发布音轨 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="433"/>
+        <location filename="../src/browsers/now-playing.cpp" line="436"/>
         <source>MB Release Group ID</source>
         <translation>MusicBrainz 发布组 ID</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="438"/>
+        <location filename="../src/browsers/now-playing.cpp" line="441"/>
         <source>Technical</source>
         <translation>技术信息</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="439"/>
+        <location filename="../src/browsers/now-playing.cpp" line="442"/>
         <source>Sample rate</source>
         <translation>采样率</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="440"/>
+        <location filename="../src/browsers/now-playing.cpp" line="443"/>
         <source>Bit depth</source>
         <translation>位深度</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="441"/>
+        <location filename="../src/browsers/now-playing.cpp" line="444"/>
         <source>Channels</source>
         <translation>声道</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="442"/>
+        <location filename="../src/browsers/now-playing.cpp" line="445"/>
         <source>Bitrate</source>
         <translation>比特率</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="443"/>
+        <location filename="../src/browsers/now-playing.cpp" line="446"/>
         <source>Format</source>
         <translation>格式</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="444"/>
+        <location filename="../src/browsers/now-playing.cpp" line="447"/>
         <source>File</source>
         <translation>文件</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="643"/>
+        <location filename="../src/browsers/now-playing.cpp" line="646"/>
         <source>No lyrics found</source>
         <translation>未找到歌词</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="662"/>
+        <location filename="../src/browsers/now-playing.cpp" line="665"/>
         <source>Refreshing lyrics…</source>
         <translation>正在刷新歌词…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/now-playing.cpp" line="717"/>
+        <location filename="../src/browsers/now-playing.cpp" line="720"/>
         <source>Nothing is playing</source>
         <translation>没有正在播放的项目</translation>
     </message>
@@ -1183,7 +1197,7 @@ Gnome Music Player Client 的 Qt 移植版本。
     </message>
     <message>
         <location filename="../src/browsers/playlist-editor.cpp" line="62"/>
-        <location filename="../src/browsers/playlist-editor.h" line="48"/>
+        <location filename="../src/browsers/playlist-editor.h" line="49"/>
         <source>Playlists</source>
         <translation>播放列表</translation>
     </message>
@@ -1193,102 +1207,102 @@ Gnome Music Player Client 的 Qt 移植版本。
         <translation>内容</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="229"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="242"/>
         <source>New Playlist</source>
         <translation>新建播放列表</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="229"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="242"/>
         <source>Playlist name:</source>
         <translation>播放列表名称：</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="262"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="275"/>
         <source>Rename Playlist</source>
         <translation>重命名播放列表</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="263"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="276"/>
         <source>New name for &quot;%1&quot;:</source>
         <translation>“%1”的新名称：</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="281"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="294"/>
         <source>Delete Playlist</source>
         <translation>删除播放列表</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="282"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="295"/>
         <source>Delete &quot;%1&quot;?</source>
         <translation>删除“%1”？</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="406"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="419"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="407"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="420"/>
         <source>Add to Queue</source>
         <translation>添加到队列</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="412"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="425"/>
         <source>Move up</source>
         <translation>上移</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="413"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="426"/>
         <source>Move down</source>
         <translation>下移</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="417"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="430"/>
         <source>Remove from Playlist</source>
         <translation>从播放列表移除</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="429"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="442"/>
         <source>Added to queue</source>
         <translation>已添加到队列</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="460"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="473"/>
         <source>Load into Queue</source>
         <translation>加载到队列</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="461"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="474"/>
         <source>Replace Queue with Playlist</source>
         <translation>用播放列表替换队列</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="465"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="478"/>
         <source>Clear Playlist…</source>
         <translation>清空播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="468"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="481"/>
         <source>New Playlist…</source>
         <translation>新建播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="470"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="483"/>
         <source>Rename Playlist…</source>
         <translation>重命名播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="472"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="485"/>
         <source>Delete Playlist…</source>
         <translation>删除播放列表…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="489"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="502"/>
         <source>Clear Playlist</source>
         <translation>清空播放列表</translation>
     </message>
     <message>
-        <location filename="../src/browsers/playlist-editor.cpp" line="490"/>
+        <location filename="../src/browsers/playlist-editor.cpp" line="503"/>
         <source>Remove all songs from &quot;%1&quot;?</source>
         <translation>从“%1”中移除所有歌曲？</translation>
     </message>
@@ -1296,62 +1310,62 @@ Gnome Music Player Client 的 Qt 移植版本。
 <context>
     <name>PlaylistModel</name>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="251"/>
+        <location filename="../src/core/playlist-model.cpp" line="252"/>
         <source>Title</source>
         <translation>标题</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="252"/>
+        <location filename="../src/core/playlist-model.cpp" line="253"/>
         <source>Artist</source>
         <translation>艺术家</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="253"/>
+        <location filename="../src/core/playlist-model.cpp" line="254"/>
         <source>Album</source>
         <translation>专辑</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="254"/>
+        <location filename="../src/core/playlist-model.cpp" line="255"/>
         <source>Time</source>
         <translation>时间</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="256"/>
+        <location filename="../src/core/playlist-model.cpp" line="257"/>
         <source>Track</source>
         <translation>音轨</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="257"/>
+        <location filename="../src/core/playlist-model.cpp" line="258"/>
         <source>Disc</source>
         <translation>光盘</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="258"/>
+        <location filename="../src/core/playlist-model.cpp" line="259"/>
         <source>Date</source>
         <translation>日期</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="259"/>
+        <location filename="../src/core/playlist-model.cpp" line="260"/>
         <source>Genre</source>
         <translation>流派</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="260"/>
+        <location filename="../src/core/playlist-model.cpp" line="261"/>
         <source>Composer</source>
         <translation>作曲</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="261"/>
+        <location filename="../src/core/playlist-model.cpp" line="262"/>
         <source>Performer</source>
         <translation>演奏者</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="262"/>
+        <location filename="../src/core/playlist-model.cpp" line="263"/>
         <source>Label</source>
         <translation>厂牌</translation>
     </message>
     <message>
-        <location filename="../src/core/playlist-model.cpp" line="263"/>
+        <location filename="../src/core/playlist-model.cpp" line="264"/>
         <source>Comment</source>
         <translation>注释</translation>
     </message>
@@ -1962,22 +1976,22 @@ Gnome Music Player Client 的 Qt 移植版本。
 <context>
     <name>QueueSync::Worker</name>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="182"/>
+        <location filename="../src/core/queue-sync.cpp" line="192"/>
         <source>не удалось подключиться к MPD</source>
         <translation>无法连接到 MPD</translation>
     </message>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="203"/>
+        <location filename="../src/core/queue-sync.cpp" line="213"/>
         <source>MPD error %1: %2</source>
         <translation>MPD 错误 %1：%2</translation>
     </message>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="207"/>
+        <location filename="../src/core/queue-sync.cpp" line="217"/>
         <source>%1: %2</source>
         <translation>%1：%2</translation>
     </message>
     <message>
-        <location filename="../src/core/queue-sync.cpp" line="313"/>
+        <location filename="../src/core/queue-sync.cpp" line="323"/>
         <source>очередь меняется быстрее, чем успевает перечитаться</source>
         <translation>队列变化速度超过重读速度</translation>
     </message>
@@ -1985,84 +1999,84 @@ Gnome Music Player Client 的 Qt 移植版本。
 <context>
     <name>SearchBrowser</name>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="172"/>
+        <location filename="../src/browsers/search-browser.cpp" line="179"/>
         <source>All fields</source>
         <translation>所有字段</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="173"/>
+        <location filename="../src/browsers/search-browser.cpp" line="180"/>
         <source>Artist</source>
         <translation>艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="174"/>
+        <location filename="../src/browsers/search-browser.cpp" line="181"/>
         <source>Album</source>
         <translation>专辑</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="175"/>
+        <location filename="../src/browsers/search-browser.cpp" line="182"/>
         <source>Title</source>
         <translation>标题</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="176"/>
+        <location filename="../src/browsers/search-browser.cpp" line="183"/>
         <source>Genre</source>
         <translation>流派</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="177"/>
+        <location filename="../src/browsers/search-browser.cpp" line="184"/>
         <source>Composer</source>
         <translation>作曲</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="180"/>
+        <location filename="../src/browsers/search-browser.cpp" line="187"/>
         <source>Search songs…</source>
         <translation>搜索歌曲…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="206"/>
+        <location filename="../src/browsers/search-browser.cpp" line="213"/>
         <source>Search failed: %1</source>
         <translation>搜索失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="261"/>
-        <location filename="../src/browsers/search-browser.cpp" line="435"/>
+        <location filename="../src/browsers/search-browser.cpp" line="268"/>
+        <location filename="../src/browsers/search-browser.cpp" line="461"/>
         <source>Type to search</source>
         <translation>输入以搜索</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="300"/>
+        <location filename="../src/browsers/search-browser.cpp" line="307"/>
         <source>Added %n song(s)</source>
         <translation>
             <numerusform>已添加 %n 首歌曲</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="316"/>
+        <location filename="../src/browsers/search-browser.cpp" line="323"/>
         <source>Replaced queue with %n song(s)</source>
         <translation>
             <numerusform>已用 %n 首歌曲替换队列</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="399"/>
+        <location filename="../src/browsers/search-browser.cpp" line="406"/>
         <source>Disconnected</source>
         <translation>已断开</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="508"/>
+        <location filename="../src/browsers/search-browser.cpp" line="534"/>
         <source>%1 of %2 matches</source>
         <translation>匹配 %1 / %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="512"/>
+        <location filename="../src/browsers/search-browser.cpp" line="538"/>
         <source>%n match(es)</source>
         <translation>
             <numerusform>%n 条匹配</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.h" line="118"/>
+        <location filename="../src/browsers/search-browser.h" line="119"/>
         <source>Search</source>
         <translation>搜索</translation>
     </message>
@@ -2083,27 +2097,27 @@ Gnome Music Player Client 的 Qt 移植版本。
 <context>
     <name>SearchResultModel</name>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="102"/>
+        <location filename="../src/browsers/search-browser.cpp" line="103"/>
         <source>Artist</source>
         <translation>艺术家</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="103"/>
+        <location filename="../src/browsers/search-browser.cpp" line="104"/>
         <source>Title</source>
         <translation>标题</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="104"/>
+        <location filename="../src/browsers/search-browser.cpp" line="105"/>
         <source>Album</source>
         <translation>专辑</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="105"/>
+        <location filename="../src/browsers/search-browser.cpp" line="106"/>
         <source>Genre</source>
         <translation>流派</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="106"/>
+        <location filename="../src/browsers/search-browser.cpp" line="107"/>
         <source>Length</source>
         <translation>长度</translation>
     </message>
@@ -2447,77 +2461,77 @@ Gnome Music Player Client 的 Qt 移植版本。
 <context>
     <name>StreamBrowser</name>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="184"/>
+        <location filename="../src/streams/stream-browser.cpp" line="185"/>
         <source>Filter categories…</source>
         <translation>筛选分类…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="194"/>
+        <location filename="../src/streams/stream-browser.cpp" line="195"/>
         <source>Search stations…</source>
         <translation>正在搜索电台…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="206"/>
+        <location filename="../src/streams/stream-browser.cpp" line="207"/>
         <source>All Sources</source>
         <translation>全部来源</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="216"/>
-        <location filename="../src/streams/stream-browser.cpp" line="882"/>
-        <location filename="../src/streams/stream-browser.cpp" line="888"/>
-        <location filename="../src/streams/stream-browser.cpp" line="1457"/>
+        <location filename="../src/streams/stream-browser.cpp" line="217"/>
+        <location filename="../src/streams/stream-browser.cpp" line="907"/>
+        <location filename="../src/streams/stream-browser.cpp" line="913"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1482"/>
         <source>↻ Refresh</source>
         <translation>↻ 刷新</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="221"/>
+        <location filename="../src/streams/stream-browser.cpp" line="222"/>
         <source>✕ Clear</source>
         <translation>✕ 清空</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="226"/>
-        <location filename="../src/streams/stream-browser.cpp" line="606"/>
-        <location filename="../src/streams/stream-browser.cpp" line="630"/>
+        <location filename="../src/streams/stream-browser.cpp" line="227"/>
+        <location filename="../src/streams/stream-browser.cpp" line="631"/>
+        <location filename="../src/streams/stream-browser.cpp" line="655"/>
         <source>✓ Validate</source>
         <translation>✓ 校验</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="294"/>
+        <location filename="../src/streams/stream-browser.cpp" line="295"/>
         <source>Network unavailable — validation paused</source>
         <translation>网络不可用——校验已暂停</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="295"/>
+        <location filename="../src/streams/stream-browser.cpp" line="296"/>
         <source>✓ Retry</source>
         <translation>✓ 重试</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="309"/>
+        <location filename="../src/streams/stream-browser.cpp" line="310"/>
         <source>Radio-Browser error: %1</source>
         <translation>Radio-Browser 错误：%1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="334"/>
+        <location filename="../src/streams/stream-browser.cpp" line="335"/>
         <source>No cache — connect and refresh</source>
         <translation>无缓存——请连接后刷新</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="338"/>
+        <location filename="../src/streams/stream-browser.cpp" line="339"/>
         <source>No stations — click Refresh to load</source>
         <translation>无电台——点击“刷新”加载</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="343"/>
+        <location filename="../src/streams/stream-browser.cpp" line="344"/>
         <source>%1 stations (%2 dead) | %3 genres, %4 countries, %5 languages</source>
         <translation>%1 家电台（%2 家失效）| %3 个流派、%4 个国家、%5 种语言</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="492"/>
+        <location filename="../src/streams/stream-browser.cpp" line="517"/>
         <source>Search in %1: %2 — %3 matching stations</source>
         <translation>在 %1 中搜索：%2 —— 匹配 %3 家电台</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="522"/>
+        <location filename="../src/streams/stream-browser.cpp" line="547"/>
         <source>Refresh will re-fetch all stations and facets from
 radio-browser.info and re-scan local M3U files.
 
@@ -2525,7 +2539,7 @@ Existing data will be replaced. Continue?</source>
         <translation>刷新会从 radio-browser.info 重新获取全部电台和分类，并重新扫描本地 M3U 文件。现有数据将被替换。是否继续？</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="526"/>
+        <location filename="../src/streams/stream-browser.cpp" line="551"/>
         <source>
 
 The M3U catalog is missing. Cloning it into
@@ -2534,59 +2548,59 @@ downloads about 2.4 GB and takes several minutes.</source>
         <translation>缺少 M3U 目录。克隆到 %1 需要下载约 2.4 GB，耗时几分钟。</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="533"/>
+        <location filename="../src/streams/stream-browser.cpp" line="558"/>
         <source>Refresh Stream Database</source>
         <translation>刷新流媒体数据库</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="549"/>
+        <location filename="../src/streams/stream-browser.cpp" line="574"/>
         <source>⟳ Loading…</source>
         <translation>⟳ 正在加载…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="550"/>
+        <location filename="../src/streams/stream-browser.cpp" line="575"/>
         <source>Refreshing stream database…</source>
         <translation>正在刷新流媒体数据库…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="560"/>
+        <location filename="../src/streams/stream-browser.cpp" line="585"/>
         <source>Clear Stream Database</source>
         <translation>清空流媒体数据库</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="561"/>
+        <location filename="../src/streams/stream-browser.cpp" line="586"/>
         <source>Delete all cached stations, facets, and metadata?
 Data will be re-fetched on the next refresh.</source>
         <translation>删除全部缓存的电台、分类和元数据？下次刷新时会重新获取。</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="570"/>
+        <location filename="../src/streams/stream-browser.cpp" line="595"/>
         <source>Clearing database…</source>
         <translation>正在清空数据库…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="589"/>
+        <location filename="../src/streams/stream-browser.cpp" line="614"/>
         <source>Stream database cleared — click Refresh to load</source>
         <translation>流媒体数据库已清空——点击“刷新”加载</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="601"/>
-        <location filename="../src/streams/stream-browser.cpp" line="610"/>
+        <location filename="../src/streams/stream-browser.cpp" line="626"/>
+        <location filename="../src/streams/stream-browser.cpp" line="635"/>
         <source>✕ Cancel</source>
         <translation>✕ 取消</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="616"/>
+        <location filename="../src/streams/stream-browser.cpp" line="641"/>
         <source>Validating: %1 / %2</source>
         <translation>正在校验：%1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="638"/>
+        <location filename="../src/streams/stream-browser.cpp" line="663"/>
         <source>Nothing to check — no station is due for validation yet</source>
         <translation>没有需要检查的电台：尚无电台到达验证时间</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="641"/>
+        <location filename="../src/streams/stream-browser.cpp" line="666"/>
         <source>Checked %1 of %2 stations — %3 dead in cache</source>
         <translation>已检查 %1/%2 个电台 — 缓存中有 %3 个已失效</translation>
     </message>
@@ -2599,112 +2613,112 @@ Data will be re-fetched on the next refresh.</source>
         <translation type="vanished">校验完成</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="669"/>
+        <location filename="../src/streams/stream-browser.cpp" line="694"/>
         <source>%1: %2 — showing %3 of %4 stations (random sample)</source>
         <translation>%1：%2 —— 显示 %4 家电台中的 %3 家（随机抽样）</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="673"/>
+        <location filename="../src/streams/stream-browser.cpp" line="698"/>
         <source>%1: %2 — %3 stations</source>
         <translation>%1：%2 —— %3 家电台</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="709"/>
+        <location filename="../src/streams/stream-browser.cpp" line="734"/>
         <source>Refreshing… %1 task(s) remaining</source>
         <translation>正在刷新… 剩余 %1 个任务</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="716"/>
+        <location filename="../src/streams/stream-browser.cpp" line="741"/>
         <source>Refreshing stations…</source>
         <translation>正在刷新电台…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="735"/>
+        <location filename="../src/streams/stream-browser.cpp" line="760"/>
         <source>Fetching stations…</source>
         <translation>正在获取电台…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="752"/>
+        <location filename="../src/streams/stream-browser.cpp" line="777"/>
         <source>Fetching stations… %1 / %2 (%3%)</source>
         <translation>正在获取电台… %1 / %2 (%3%)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="757"/>
+        <location filename="../src/streams/stream-browser.cpp" line="782"/>
         <source>Fetching stations… %1</source>
         <translation>正在获取电台… %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="795"/>
+        <location filename="../src/streams/stream-browser.cpp" line="820"/>
         <source>Writing %1 stations to database…</source>
         <translation>正在将 %1 家电台写入数据库…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="815"/>
+        <location filename="../src/streams/stream-browser.cpp" line="840"/>
         <source>M3U catalog missing — skipped</source>
         <translation>缺少 M3U 目录——已跳过</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="819"/>
+        <location filename="../src/streams/stream-browser.cpp" line="844"/>
         <source>Cloning M3U catalog (2.4 GB)…</source>
         <translation>正在克隆 M3U 目录（2.4 GB）…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="822"/>
+        <location filename="../src/streams/stream-browser.cpp" line="847"/>
         <source>M3U clone failed — check network</source>
         <translation>M3U 克隆失败——请检查网络</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="828"/>
+        <location filename="../src/streams/stream-browser.cpp" line="853"/>
         <source>Updating M3U catalog…</source>
         <translation>正在更新 M3U 目录…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="848"/>
+        <location filename="../src/streams/stream-browser.cpp" line="873"/>
         <source> · radio-browser fetch incomplete</source>
         <translation> · radio-browser 数据未完整获取</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="850"/>
+        <location filename="../src/streams/stream-browser.cpp" line="875"/>
         <source> · %1 request(s) retried</source>
         <translation> · 重试了 %1 个请求</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="861"/>
+        <location filename="../src/streams/stream-browser.cpp" line="886"/>
         <source>Loaded — %1 stations (❐ deep scan in progress…)%2</source>
         <translation>已加载 —— %1 家电台（❐ 正在深度扫描…）%2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="877"/>
+        <location filename="../src/streams/stream-browser.cpp" line="902"/>
         <source>Loaded — %1 stations, %2 genres%3</source>
         <translation>已加载 —— %1 家电台、%2 个流派%3</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="886"/>
+        <location filename="../src/streams/stream-browser.cpp" line="911"/>
         <source>Refresh complete</source>
         <translation>刷新完成</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="917"/>
+        <location filename="../src/streams/stream-browser.cpp" line="942"/>
         <source>Parsing genre files…</source>
         <translation>正在解析流派文件…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="944"/>
+        <location filename="../src/streams/stream-browser.cpp" line="969"/>
         <source>Genre stations loaded — scanning subdirectories in background…</source>
         <translation>按流派的电台已加载——正在后台扫描子目录…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1294"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1319"/>
         <source>Scanning M3U files…</source>
         <translation>正在扫描 M3U 文件…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1401"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1426"/>
         <source>Scanning M3U files… %1 / %2 stations</source>
         <translation>正在扫描 M3U 文件… %1 / %2 家电台</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1449"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1474"/>
         <source>M3U scan done — %1 stations total</source>
         <translation>M3U 扫描完成——共 %1 家电台</translation>
     </message>
@@ -2745,52 +2759,52 @@ Data will be re-fetched on the next refresh.</source>
 <context>
     <name>StreamBrowserStationModel</name>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="47"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="48"/>
         <source>dead</source>
         <translation>失效</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="48"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="49"/>
         <source>ok</source>
         <translation>正常</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="48"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="49"/>
         <source>?</source>
         <translation>?</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="84"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="85"/>
         <source>Name</source>
         <translation>名称</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="85"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="86"/>
         <source>Codec</source>
         <translation>编码</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="86"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="87"/>
         <source>Bitrate</source>
         <translation>比特率</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="87"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="88"/>
         <source>Country</source>
         <translation>国家</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="88"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="89"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="89"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="90"/>
         <source>Clicks</source>
         <translation>点击数</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser-station-model.cpp" line="90"/>
+        <location filename="../src/streams/stream-browser-station-model.cpp" line="91"/>
         <source>Status</source>
         <translation>状态</translation>
     </message>
