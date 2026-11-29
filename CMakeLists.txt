@@ -38,6 +38,10 @@ set(CORE_SOURCES
     src/core/idle-watcher.h
     src/core/mpd-commands.cpp
     src/core/mpd-commands.h
+    src/core/mpd-server-reads.cpp
+    src/core/mpd-server-reads.h
+    src/core/server-info-loader.cpp
+    src/core/server-info-loader.h
     src/core/config.cpp
     src/core/config.h
     src/core/mpd-env.cpp

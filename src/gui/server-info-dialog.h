@@ -2,83 +2,127 @@
 
 /**
  * @file server-info-dialog.h
- * @brief Окно «Server Information»: снимок `stats` и время по значениям тега.
+ * @brief Окно «Server Information»: снимок `stats`, возможности соединения и время по тегам.
  *
- * Отклонение от оригинала (там окно модальное): наше обновляется само, пока открыто,
- * а модальность не давала бы работать с деревьями под ним. Значения аптайма и времени
- * игры тикают таймером — событие idle о них не приходит; таблица «Tag statistics»
- * пересобирается только когда база действительно изменилась (idle database|update) или
- * сменился тег: у MPD нет агрегата по всем значениям сразу, и полный обход базы в тысячи
- * строк не должен повторяться на каждом тике.
+ * Отклонение от оригинала (там окно модальное): наше немодальное, иначе под ним не
+ * пожить деревьям. Обновляется по запросу — при открытии и кнопкой «Refresh»: аптайм
+ * и время игры растут сами по себе, но держать ради них таймер в окне незачем, когда
+ * те же секунды уже тикают в статус-баре.
+ *
+ * Окно ничего не читает само — оно только принимает ответы от ServerInfoLoader: тот
+ * живёт в своём потоке, и `count group` по большой базе стоит секунд. Собственно
+ * диалог потому и умеет достраивать таблицу порциями: строки приходят частями, и все
+ * до единой. Прежний потолок в 500 строк был костылём над «прочитать всё одним
+ * вызовом»: `count` не умеет ни `window`, ни `sort`, зато его ответ приходит потоком.
+ *
+ * Таблица «Tag statistics» — один ответ `count group <тег>`: сервер сам разкладывает
+ * базу по значениям тега и отдаёт время с числом песен на каждое. Прежний обход
+ * («один `count` на значение») строился на ложной предпосылке, будто агрегата у MPD
+ * нет: он есть с 0.23, и на базе в 1200 трэков стоил 1200 round-trip вместо одного.
  */
 
 #include <QComboBox>
 #include <QDialog>
 #include <QLabel>
+#include <QPushButton>
 #include <QTableWidget>
 
-#include "core/mpd-commands.h"
-
-class QTimer;
+#include "core/server-info-loader.h"
 
 /// Немодальное окно статистики сервера; закрывается само (WA_DeleteOnClose).
 class ServerInfoDialog : public QDialog {
     Q_OBJECT
 public:
-    /** @param cmds  Транспорт для чтения `stats`; nullptr — значения подаются снаружи
-     *               через setStats()/setTagRows(). */
-    explicit ServerInfoDialog(MpdCommands *cmds, QWidget *parent = nullptr);
+    /** @param loader источник данных; окно его не владеет. nullptr — значения подаются
+     *               снаружи (тесты), и ни одного запроса не идёт. */
+    explicit ServerInfoDialog(ServerInfoLoader *loader, QWidget *parent = nullptr);
+    /// Отменяет недопрочитанный ответ: нечего worker'у читать базу для закрытого окна.
+    ~ServerInfoDialog() override;
 
-    /// Заполнить поля готовым снимком (тесты и живой вызов).
-    void setStats(const ServerStats &stats);
-    /// Строки таблицы «Tag statistics» в том виде, как их отрисует окно.
-    [[nodiscard]] const QVector<TagPlaytime> &tagRows() const { return tagRows_; }
-
-    /** @brief Отсортировать строки по времени убывания (чистая функция — для тестов).
-     *  Равные значения держат порядок сервера: обход базы идёт алфавитно, и «прыгать»
-     *  строкам на каждом перечитывании незачем.
-     */
-    static void sortTagRows(QVector<TagPlaytime> &rows);
+    /// Заполнить все поля готовым снимком (публично — им же пользуются ответы loader'а).
+    void applySnapshot(quint64 requestId, const ServerInfoSnapshot &snapshot,
+                       const QString &error);
 
 public slots:
-    /// Перечитать `stats`; вне соединения — показать заглушку и очистить поля.
+    /** @brief Перечитать всё: `stats`, возможности соединения и таблицу по тегам.
+     *  Вне соединения — показать заглушку и очистить поля.
+     */
     void refresh();
-    /** @brief Начать пересборку таблицы по тегам: значения берутся у сервера, обход
-     *  базы идёт порциями в тактах событийного цикла. */
+    /** @brief Перечитать таблицу под выбранный тег: снимок сервера от смены тега не
+     *  устаревает. */
     void reloadTagStats();
     /// Показать состояние «нет соединения» вместо значений (публичен — зовут извне).
     void showDisconnected();
+    /** @brief Пометить данные устаревшими, ничего не перечитывая.
+     *
+     *  Зовётся по `idle database|update`: значения теперь перечитываются только по
+     *  воле пользователя, и молча врать про размеры перестроенной базы окно не должно.
+     */
+    void markStale();
+
+    /// Прогресс чтения: сколько значений тега уже прошло через worker.
+    void showTagProgress(quint64 requestId, int valuesRead);
+
+    /** @brief Дописывать в таблицу порции строк; @p lastBatch завершает загрузку.
+     *  Ответы устаревшего запроса (пользователь сменил тег или нажал Refresh посреди
+     *  чтения) выбрасываются целиком — поверх свежего содержимого они легли бы вперемешку.
+     */
+    void appendTagRows(quint64 requestId, const QVector<TagGroupStat> &rows,
+                       bool lastBatch, const QString &error);
 
 private:
-    /// Собрать раскладку окна (секции Server / Database / Tag statistics).
+    /// Собрать раскладку окна (секции Server / Database / Connection / Tag statistics).
     void setupUi();
-    /// Отсортировать накопленное и вывести в таблицу; вызывается по окончании обхода.
-    void fillTable();
-    /// Одна порция обхода базы: уложиться в бюджет времени, остаток — следующим тактом.
-    void stepTagStats();
+    /// Декодеры, форматы, команды, партиции: меняются редко, но ровно так же по кнопке.
+    void fillConnectionInfo(const ServerInfoSnapshot &snapshot);
 
-    MpdCommands *cmds_ = nullptr;
-    QTimer *timer_ = nullptr;
+    /// Тег, выбранный сейчас в списке (а не тот, что помнит окно).
+    [[nodiscard]] enum mpd_tag_type selectedTag() const;
+    /// Список тегов по снимку, сохранив выбор: сервер мог перестать поддерживать прежний.
+    void rebuildTagCombo(const ServerInfoSnapshot &snapshot);
+
+    /// Начать загрузку: таблица очищается, кнопка «Refresh» засыпает до конца ответа.
+    void beginLoad();
+    /// Строки поверх уже прочитанных — таблица растёт, а не перестраивается.
+    void insertTagRows(const QVector<TagGroupStat> &rows);
+    /// Снять состояние загрузки и подписать итог.
+    void endLoad(const QString &error);
+    /// Все поля в «—» / пусто, кроме подписи состояния.
+    void clearFields();
+
+    ServerInfoLoader *loader_ = nullptr;
 
     // Секции Server / Database
     QLabel *version_ = nullptr;
     QLabel *uptime_ = nullptr;
     QLabel *playtime_ = nullptr;
+    QLabel *lastScan_ = nullptr;
     QLabel *dbPlaytime_ = nullptr;
     QLabel *artists_ = nullptr;
     QLabel *albums_ = nullptr;
     QLabel *songs_ = nullptr;
+
+    // Секция Connection: то, что сервер сообщает о себе, а не о базе
     QLabel *urlHandlers_ = nullptr;
+    QLabel *tagTypes_ = nullptr;
+    QLabel *decoders_ = nullptr;
+    QLabel *formats_ = nullptr;             ///< объединение `suffix` всех декодеров
+    QLabel *commands_ = nullptr;
+    QLabel *partition_ = nullptr;
 
     // Секция Tag statistics
     QComboBox *tagCombo_ = nullptr;
     QTableWidget *table_ = nullptr;
-    QLabel *scanHint_ = nullptr;            ///< «Scanned N of M…» либо итог обхода
-    QVector<TagPlaytime> tagRows_; ///< накопленное время по значениям текущего тега
-    QStringList pendingValues_;   ///< значения текущего тега, ещё не обойдённые
-    int scanIndex_ = 0;
+    QLabel *scanHint_ = nullptr;            ///< «N values…» либо «No values»
     enum mpd_tag_type currentTag_ = MPD_TAG_UNKNOWN;
 
+    QPushButton *refreshButton_ = nullptr;
+
     // Состояние
-    QLabel *hint_ = nullptr;                ///< «нет соединения»
+    QLabel *hint_ = nullptr;                ///< «нет соединения» / «данные устарели» / отказ
+    quint64 request_ = 0;                   ///< номер принятого запроса, 0 — ничего не ждём
+    bool loading_ = false;
+    bool snapshotSeen_ = false;             ///< по этому запросу снимок уже приходил
+    int loadedRows_ = 0;                    ///< строк в таблице (она растёт порциями)
+    quint64 maxPlay_ = 0;                   ///< делитель доли; максимум уже вставленных
 };

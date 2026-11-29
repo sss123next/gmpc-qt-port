@@ -40,10 +40,22 @@ struct ServerStats {
     quint64 uptimeSec = 0;     ///< сколько работает сам демон
     quint64 playtimeSec = 0;   ///< сколько он играл
     quint64 dbPlaytimeSec = 0; ///< суммарная длительность всей базы
+    qint64 dbUpdatedSec = 0;   ///< unix-время последней переиндексации (`db_update`); 0 — сервер молчит
     int artists = 0;
     int albums = 0;
     int songs = 0;
     QStringList urlHandlers;   ///< схемы («http://»…); пусто — сервер их не объявил
+};
+
+/** @brief Один декодер сервера (`decoders`) — плагин и то, что он принимает.
+ *
+ *  Ответ `decoders` плоский: группы идут подряд, и границу группы размечает только
+ *  начало с `plugin:` — ни идентификатора, ни закрывающей пары у неё нет.
+ */
+struct MpdDecoder {
+    QString plugin;      ///< имя плагина («mad», «opus»…); открывает каждую группу
+    QStringList suffixes;   ///< расширения без точки («mp3», «ogg»…)
+    QStringList mimeTypes;  ///< MIME-типы, если плагин их объявил
 };
 
 /** @brief Выходное аудиоустройство сервера (команда `outputs`) — строка окна настроек. */
@@ -51,13 +63,6 @@ struct MpdOutput {
     int id = -1;        ///< идентификатор устройства: имена дублируются, он уникален
     QString name;
     bool enabled = false;
-};
-
-/** @brief Время и число песен с одним значением тега (`count`). */
-struct TagPlaytime {
-    QString value;             ///< значение, как его отдал сервер
-    quint64 playTimeSec = 0;
-    int songs = 0;
 };
 
 /** @brief Строка `count … group <тег>`: одно значение и его объём.
@@ -321,15 +326,14 @@ public slots:
     virtual std::optional<SongEntry> currentSong() const;
 
     // -- статистика сервера (окно «Server Information») ----------------------
-    /** @brief Снимок `stats`: аптайм, время игры и размеры базы.
-     *  @returns поля ответа либо nullopt (нет соединения или команда отвергнута).
-     */
-    virtual std::optional<ServerStats> serverStats() const;
-
     /** @brief Схемы, которые сервер умеет открывать как URL (`urlhandlers`).
      *
      *  Пусто и вне соединения, и когда сервер таких схем не объявил: окну различать
      *  эти случаи незачем.
+     *
+     *  Остальное, что нужно окну (снимок `stats`, декодеры, права, партиции и агрегат
+     *  по тегам), читается вне GUI-потока — см. ServerInfoLoader. Разбор тех же
+     *  ответов живёт в core/mpd-server-reads.h: у окна своё соединение, у нас своё.
      */
     virtual QStringList urlSchemes() const;
 
@@ -340,13 +344,6 @@ public slots:
      */
     [[nodiscard]] virtual std::optional<QString> musicDirectory() const;
 
-    /** @brief Значения одного тега по всей базе (`list <tag>`) — строки таблицы
-     *  «Tag statistics».
-     *
-     *  Пусто и вне соединения, и когда такого тега в базе нет.
-     */
-    virtual QStringList tagValues(enum mpd_tag_type tag) const;
-
     /** @brief Теги, включённые на сервере (`tagtypes`) — варианты списка в окне.
      *
      *  Спрашиваем сервер, а не перебираем весь `mpd_tag_type`: тег может быть
@@ -355,19 +352,13 @@ public slots:
      */
     virtual QVector<enum mpd_tag_type> supportedTags() const;
 
-    /** @brief Время песен с данным значением тега (`count` + ограничение).
-     *
-     *  Отдельная команда на значение: агрегата «сразу по всем значениям» у MPD нет,
-     *  поэтому таблицу окно собирает построчно, чанками — иначе база в тысячи
-     *  исполнителей заморозила бы GUI-поток.
-     */
-    virtual std::optional<TagPlaytime> tagPlaytime(enum mpd_tag_type tag,
-                                                  const QString &value) const;
-
     /** @brief Значения тега с числом песен и временем одним ответом (`count … group`).
      *
      *  Один запрос на весь уровень: `list <tag>` не отдаёт объёмов, а по одному
      *  `count` на значение база в тысячи артистов стоила бы тысячи round-trip.
+     *  Пустые @p constraints — запрос по всей базе: именно так собирается таблица
+     *  «Tag statistics», где родительского ограничения нет.
+     *
      *  @param groupTag    тег группировки (Artist/Genre/Date…)
      *  @param constraints точные ограничения родительского уровня
      */

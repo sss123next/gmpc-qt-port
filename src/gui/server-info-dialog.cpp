@@ -2,24 +2,32 @@
  * @file server-info-dialog.cpp
  * @brief Реализация окна «Server Information».
  *
- * Значения секций Server/Database приходят одним снимком `stats` (плюс список схем
- * URL), а таблица времени по тегам собирается обходом базы: у MPD нет агрегата
- * «playtime сразу по всем значениям», поэтому на каждое значение идёт своя команда
- * `count`. Обход разбит на порции — окно не должно замораживать GUI-поток.
+ * Секции Server/Database приходят одним снимком `stats`, секция Connection — ещё
+ * четырьмя редкими командами (декодеры, разрешённые и запрещённые команды, партиции),
+ * а таблица времени по тегам — потоком из одного `count group <тег>`. Всё это читается
+ * по открытии окна и по кнопке, но не здесь: окно только принимает ответы фоновой
+ * загрузки, потому что `count group` по большой базе стоит секунд, а вставка десятков
+ * тысяч строк — не единицы микросекунд.
  */
 
 #include "server-info-dialog.h"
 
 #include <algorithm>
 
-#include <QElapsedTimer>
+#include <QDateTime>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QTableWidgetItem>
-#include <QTimer>
 #include <QVBoxLayout>
+#include <mpd/tag.h>
+
+#include "core/mpd-commands.h"
 
 namespace {
 
@@ -28,31 +36,87 @@ QLabel *valueLabel(const char *name)
 {
     auto *label = new QLabel;
     label->setObjectName(QString::fromLatin1(name));
+    // Цифры из этого окна пересылают в баг-репорт об отказе сервера.
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
 }
 
-constexpr int kRefreshMs = 2000;         ///< тик аптайма и времени игры
-constexpr qint64 kScanBudgetMs = 20;     ///< сколько миллисекунд отдаём обходу за такт
+/// Строки в подсказке: три тысячи исполнителей никто не станет листать в тултипе.
+constexpr int kTooltipItems = 80;
+
+/// Список для подсказки: первые @p max строк, остаток — одной подписью.
+QString tooltipOf(const QStringList &items, int max = kTooltipItems)
+{
+    QStringList shown = items;
+    if (shown.size() > max) {
+        const int hidden = shown.size() - max;
+        shown = shown.mid(0, max);
+        shown << QStringLiteral("… +%1").arg(hidden);
+    }
+    return shown.join(QStringLiteral(", "));
+}
+
+/// Имена тегов теми словами, что и сервер («Artist», а не номер).
+QStringList tagDisplayNames(const QVector<enum mpd_tag_type> &tags)
+{
+    QStringList out;
+    out.reserve(tags.size());
+    for (const enum mpd_tag_type tag : tags) {
+        const char *name = mpd_tag_name(tag);
+        out << QString::fromUtf8(name ? name : "?");
+    }
+    return out;
+}
+
+/** @brief Ячейка с числовым порядком при человекочитаемой подписи.
+ *
+ *  Сортировать колонку времени по тексту нельзя: «9 h» оказывается больше «10 h», и
+ *  дописывать значение в Qt::UserRole бесполезно — QTableWidget сравнивает DisplayRole
+ *  и роль не смотрит (проверено на qtbase 6.8.2). Собственный operator< — единственный
+ *  способ оставить в ячейке «1 d 4 h», а порядок взять по секундам.
+ */
+class NumericItem : public QTableWidgetItem {
+public:
+    using QTableWidgetItem::QTableWidgetItem;
+
+    bool operator<(const QTableWidgetItem &other) const override
+    {
+        // Сравниваем роли, а не своё поле: так же сортируется и колонка доли, где
+        // в UserRole лежит процент, и соседняя ячейка без нашего класса (роль пустая — 0).
+        return data(Qt::UserRole).toULongLong() < other.data(Qt::UserRole).toULongLong();
+    }
+};
 
 } // namespace
 
-ServerInfoDialog::ServerInfoDialog(MpdCommands *cmds, QWidget *parent)
-    : QDialog(parent), cmds_(cmds)
+ServerInfoDialog::ServerInfoDialog(ServerInfoLoader *loader, QWidget *parent)
+    : QDialog(parent), loader_(loader)
 {
     setWindowTitle(tr("Server Information"));
     setAttribute(Qt::WA_DeleteOnClose);
     setupUi();
 
-    resize(420, 480);
+    resize(560, 660);
 
-    // Аптайм и время игры растут сами — события idle о них не приходит. Тик редкий:
-    // секундная точность здесь никому не нужна.
-    timer_ = new QTimer(this);
-    timer_->setInterval(kRefreshMs);
-    connect(timer_, &QTimer::timeout, this, &ServerInfoDialog::refresh);
-    timer_->start();
+    if (loader_ != nullptr) {
+        connect(loader_, &ServerInfoLoader::snapshotReady, this,
+                &ServerInfoDialog::applySnapshot);
+        connect(loader_, &ServerInfoLoader::tagProgress, this,
+                &ServerInfoDialog::showTagProgress);
+        connect(loader_, &ServerInfoLoader::tagRows, this,
+                &ServerInfoDialog::appendTagRows);
+    }
 
+    // Первичное чтение — здесь, а не по таймеру: до этого окна у секции не было
+    // ни одного вызова, и она жила ровно до первого `idle database`.
     refresh();
+}
+
+ServerInfoDialog::~ServerInfoDialog()
+{
+    // Закрытое окно не вправе держать worker у ответа на десятки тысяч строк.
+    if (loader_ != nullptr)
+        loader_->cancel();
 }
 
 void ServerInfoDialog::setupUi()
@@ -64,9 +128,10 @@ void ServerInfoDialog::setupUi()
 
     // ── Сервер: то, что меняется само по себе ───────────────────────────
     auto *serverForm = new QFormLayout;
-    version_  = valueLabel("version");   serverForm->addRow(tr("Version"), version_);
-    uptime_   = valueLabel("uptime");    serverForm->addRow(tr("Uptime"), uptime_);
-    playtime_ = valueLabel("playtime");  serverForm->addRow(tr("Time playing"), playtime_);
+    version_   = valueLabel("version");    serverForm->addRow(tr("Version"), version_);
+    uptime_    = valueLabel("uptime");     serverForm->addRow(tr("Uptime"), uptime_);
+    playtime_  = valueLabel("playtime");   serverForm->addRow(tr("Time playing"), playtime_);
+    lastScan_  = valueLabel("lastScan");   serverForm->addRow(tr("Last database scan"), lastScan_);
 
     auto *serverBox = new QGroupBox(tr("Server"));
     serverBox->setLayout(serverForm);
@@ -74,24 +139,37 @@ void ServerInfoDialog::setupUi()
 
     // ── База: размеры меняются только вместе с базой ────────────────────
     auto *dbForm = new QFormLayout;
-    dbPlaytime_  = valueLabel("dbPlaytime");   dbForm->addRow(tr("Total playtime"), dbPlaytime_);
-    artists_     = valueLabel("artists");      dbForm->addRow(tr("Number of artists"), artists_);
-    albums_      = valueLabel("albums");       dbForm->addRow(tr("Number of albums"), albums_);
-    songs_       = valueLabel("songs");        dbForm->addRow(tr("Number of songs"), songs_);
-    urlHandlers_ = valueLabel("urlHandlers");  dbForm->addRow(tr("URL handlers"), urlHandlers_);
+    dbPlaytime_ = valueLabel("dbPlaytime");  dbForm->addRow(tr("Total playtime"), dbPlaytime_);
+    artists_    = valueLabel("artists");     dbForm->addRow(tr("Number of artists"), artists_);
+    albums_     = valueLabel("albums");      dbForm->addRow(tr("Number of albums"), albums_);
+    songs_      = valueLabel("songs");       dbForm->addRow(tr("Number of songs"), songs_);
 
     auto *dbBox = new QGroupBox(tr("Database"));
     dbBox->setLayout(dbForm);
     root->addWidget(dbBox);
 
-    // ── Время по значениям тега: тяжёлый обход, поэтому отдельной секцией
+    // ── О себе сервер говорит отдельно от базы: набор декодеров и прав
+    //    зависит от сборки демона и выданного пароля, а не от файлов.
+    auto *connForm = new QFormLayout;
+    urlHandlers_ = valueLabel("urlHandlers");  connForm->addRow(tr("URL handlers"), urlHandlers_);
+    tagTypes_    = valueLabel("tagTypes");     connForm->addRow(tr("Tag types"), tagTypes_);
+    decoders_    = valueLabel("decoders");     connForm->addRow(tr("Decoders"), decoders_);
+    formats_     = valueLabel("formats");      connForm->addRow(tr("Supported formats"), formats_);
+    commands_    = valueLabel("commands");     connForm->addRow(tr("Commands"), commands_);
+    partition_   = valueLabel("partition");    connForm->addRow(tr("Partition"), partition_);
+
+    auto *connBox = new QGroupBox(tr("Connection"));
+    connBox->setLayout(connForm);
+    root->addWidget(connBox);
+
+    // ── Время по значениям тега: один `count group` на всю таблицу
     auto *tagBox = new QGroupBox(tr("Tag statistics"));
     auto *tagLay = new QVBoxLayout(tagBox);
 
     tagCombo_ = new QComboBox;
     tagCombo_->setObjectName(QStringLiteral("tagCombo"));
     connect(tagCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-            [this](int) { reloadTagStats(); });
+            &ServerInfoDialog::reloadTagStats);
     tagLay->addWidget(tagCombo_);
 
     scanHint_ = valueLabel("scanHint");
@@ -103,23 +181,43 @@ void ServerInfoDialog::setupUi()
     table_->setHorizontalHeaderLabels({tr("Value"), tr("Play time"), tr("Share")});
     table_->verticalHeader()->setVisible(false);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    // Значение тега — единственная колонка, которую читают глазами; две остальных
+    // короткие и пусть стоят по ширине текста.
+    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    // Порядок задаёт worker (по убыванию времени); индикатор говорим сразу, чтобы
+    // подпись «longest first» не расходилась с шапкой.
+    table_->horizontalHeader()->setSortIndicator(1, Qt::DescendingOrder);
     tagLay->addWidget(table_);
 
     root->addWidget(tagBox, 1);
+
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    refreshButton_ = new QPushButton(tr("Refresh"));
+    refreshButton_->setObjectName(QStringLiteral("refreshButton"));
+    auto *closeButton = new QPushButton(tr("Close"));
+    buttons->addWidget(refreshButton_);
+    buttons->addWidget(closeButton);
+    root->addLayout(buttons);
+
+    connect(refreshButton_, &QPushButton::clicked, this, &ServerInfoDialog::refresh);
+    connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
 }
 
-void ServerInfoDialog::sortTagRows(QVector<TagPlaytime> &rows)
+void ServerInfoDialog::applySnapshot(quint64 requestId, const ServerInfoSnapshot &snapshot,
+                                     const QString &error)
 {
-    // std::stable_sort: равные длительности сохраняют порядок сервера (алфавитный).
-    std::stable_sort(rows.begin(), rows.end(),
-                     [](const TagPlaytime &a, const TagPlaytime &b) {
-                         return a.playTimeSec > b.playTimeSec;
-                     });
-}
+    if (requestId != request_)
+        return;   // ответ прежнего запроса: окно уже перечитывает другое
 
-void ServerInfoDialog::setStats(const ServerStats &stats)
-{
-    hint_->clear();
+    // Приземлился свежий снимок — предупреждение «устарело» больше не о чем.
+    hint_->setText(error.isEmpty() ? QString() : error);
+    snapshotSeen_ = true;
+
+    const ServerStats &stats = snapshot.stats;
     version_->setText(stats.version.isEmpty() ? QStringLiteral("—") : stats.version);
     uptime_->setText(formatSpan(stats.uptimeSec));
     playtime_->setText(formatSpan(stats.playtimeSec));
@@ -127,132 +225,292 @@ void ServerInfoDialog::setStats(const ServerStats &stats)
     artists_->setText(QString::number(stats.artists));
     albums_->setText(QString::number(stats.albums));
     songs_->setText(QString::number(stats.songs));
-    // Пустой список — не «ноль схем», а молчание сервера: так и пишем, как оригинал.
-    urlHandlers_->setText(stats.urlHandlers.isEmpty() ? tr("N/A")
-                                                      : stats.urlHandlers.join(QStringLiteral(", ")));
+
+    // Схем всегда единицы-десятки, поэтому они и стоят в строке; пустой список — не
+    // «ноль схем», а молчание сервера: так и пишем, как оригинал.
+    urlHandlers_->setText(stats.urlHandlers.isEmpty()
+                              ? tr("N/A")
+                              : stats.urlHandlers.join(QStringLiteral(", ")));
+    urlHandlers_->setToolTip(tooltipOf(stats.urlHandlers));
+
+    // `db_update` — unix-время: показываем момент целиком, «сколько назад» прячем
+    // в подсказку, где оно не спорит с шириной строки.
+    if (stats.dbUpdatedSec <= 0) {
+        lastScan_->setText(tr("N/A"));
+        lastScan_->setToolTip(QString());
+    } else {
+        // Дата и время — двумя вызовами: у `QLocale::toString(QDateTime, ShortFormat)`
+        // короткое формат — это только дата, а «переиндексировано 29.11» без часов
+        // бесполезно ровно тогда, когда перестройка и была сегодня.
+        const QLocale here;
+        const QDateTime when = QDateTime::fromSecsSinceEpoch(stats.dbUpdatedSec);
+        lastScan_->setText(QStringLiteral("%1 %2")
+                               .arg(here.toString(when.date(), QLocale::ShortFormat),
+                                    here.toString(when.time(), QLocale::ShortFormat)));
+        const qint64 ago = QDateTime::currentSecsSinceEpoch() - stats.dbUpdatedSec;
+        lastScan_->setToolTip(ago >= 0 ? tr("%1 ago").arg(formatSpan(static_cast<quint64>(ago)))
+                                       : QString());
+    }
+
+    fillConnectionInfo(snapshot);
+    rebuildTagCombo(snapshot);
 }
 
-void ServerInfoDialog::showDisconnected()
+void ServerInfoDialog::fillConnectionInfo(const ServerInfoSnapshot &snapshot)
 {
-    hint_->setText(tr("Not connected"));
-    version_->clear();
-    uptime_->clear();
-    playtime_->clear();
-    dbPlaytime_->clear();
-    artists_->clear();
-    albums_->clear();
-    songs_->clear();
-    urlHandlers_->clear();
+    QStringList plugins;
+    QSet<QString> formats;
+    plugins.reserve(snapshot.decoders.size());
+    for (const MpdDecoder &dev : snapshot.decoders) {
+        plugins << QStringLiteral("%1: %2").arg(dev.plugin,
+                                                dev.suffixes.join(QLatin1Char(' ')));
+        formats.unite(QSet<QString>(dev.suffixes.begin(), dev.suffixes.end()));
+    }
+    decoders_->setText(snapshot.decoders.isEmpty()
+                           ? tr("N/A")
+                           : tr("%n plugin(s)", "", snapshot.decoders.size()));
+    decoders_->setToolTip(tooltipOf(plugins));
 
-    tagRows_.clear();
-    pendingValues_.clear();
-    scanIndex_ = 0;
-    table_->setRowCount(0);
+    // Расширения суммируем по всем плагинам: один и тот же «ogg» декодируют трое.
+    QStringList formatList = QStringList(formats.cbegin(), formats.cend());
+    formatList.sort(Qt::CaseInsensitive);
+    formats_->setText(formatList.isEmpty() ? tr("N/A")
+                                           : tr("%n format(s)", "", formatList.size()));
+    formats_->setToolTip(tooltipOf(formatList, 200));
+
+    commands_->setText(tr("%1 allowed · %2 forbidden")
+                           .arg(snapshot.allowedCommands.size())
+                           .arg(snapshot.restrictedCommands.size()));
+    QString tip = tooltipOf(snapshot.allowedCommands);
+    if (!snapshot.restrictedCommands.isEmpty()) {
+        tip += QStringLiteral("\n%1")
+                   .arg(tr("Forbidden: %1").arg(tooltipOf(snapshot.restrictedCommands)));
+    }
+    commands_->setToolTip(tip);
+
+    // Серверы старше 0.23 не знают ни `listpartitions`, ни поля `partition` в статусе.
+    const QStringList &parts = snapshot.partitions;
+    if (!snapshot.partition.isEmpty())
+        partition_->setText(parts.size() > 1 ? tr("%1 (of %2 partitions)")
+                                                   .arg(snapshot.partition).arg(parts.size())
+                                             : snapshot.partition);
+    else if (parts.size() == 1)
+        partition_->setText(parts.first());
+    else
+        partition_->setText(tr("N/A"));
+    partition_->setToolTip(tooltipOf(parts));
+}
+
+enum mpd_tag_type ServerInfoDialog::selectedTag() const
+{
+    // Выбор держим за комбобоксом, а не за полем окна: держать копию означало бы, что
+    // смена тега перечитывает прежний и возвращает список на место.
+    if (const int at = tagCombo_->currentIndex(); at >= 0)
+        return static_cast<enum mpd_tag_type>(tagCombo_->itemData(at).toInt());
+    return currentTag_;
+}
+
+void ServerInfoDialog::rebuildTagCombo(const ServerInfoSnapshot &snapshot)
+{
+    const QVector<enum mpd_tag_type> &tags = snapshot.tags;
+    if (tags.isEmpty()) {
+        tagTypes_->setText(tr("N/A"));
+        tagTypes_->setToolTip(QString());
+        const QSignalBlocker block(tagCombo_);
+        tagCombo_->clear();
+        currentTag_ = MPD_TAG_UNKNOWN;
+        return;
+    }
+
+    const QStringList tagNames = tagDisplayNames(tags);
+    tagTypes_->setText(tr("%n type(s)", "", tags.size()));
+    tagTypes_->setToolTip(tooltipOf(tagNames));
+
+    // Тег таблицы разрешает worker (он видит список сервера), и подпись списка обязана
+    // совпасть с тем, что уже ложится в таблицу.
+    currentTag_ = snapshot.tag;
+    const QSignalBlocker block(tagCombo_);
+    tagCombo_->clear();
+    for (int i = 0; i < tags.size(); ++i)
+        tagCombo_->addItem(tagNames.at(i), static_cast<int>(tags.at(i)));
+    tagCombo_->setCurrentIndex(qMax(0, tags.indexOf(snapshot.tag)));
+}
+
+void ServerInfoDialog::showTagProgress(quint64 requestId, int valuesRead)
+{
+    if (requestId != request_ || !loading_)
+        return;
+
+    // Самих строк ещё нет: worker сортирует прочитанное, и показывать алфавитный
+    // порядок сервера как готовую таблицу значило бы врать про «longest first».
+    scanHint_->setText(tr("Read %1 values…").arg(valuesRead));
+}
+
+void ServerInfoDialog::appendTagRows(quint64 requestId, const QVector<TagGroupStat> &rows,
+                                     bool lastBatch, const QString &error)
+{
+    if (requestId != request_)
+        return;   // сменили тег или нажали Refresh посреди чтения — строки чужие
+
+    if (!error.isEmpty()) {
+        // Сервер не открылся даже на снимок: числа прежнего соединения врать не должны.
+        if (!snapshotSeen_)
+            showDisconnected();
+        endLoad(error);
+        return;
+    }
+
+    insertTagRows(rows);
+    if (lastBatch)
+        endLoad(QString());
+}
+
+void ServerInfoDialog::insertTagRows(const QVector<TagGroupStat> &rows)
+{
+    if (rows.isEmpty())
+        return;
+
+    const int first = table_->rowCount();
+    table_->setRowCount(first + rows.size());
+
+    // Сортировка по колонке выключена всё время вставки: включённая она переставляла бы
+    // строки на каждом item, а порядок здесь уже готовый — worker отсортировал свой
+    // поток строк вне GUI-потока.
+    for (int i = 0; i < rows.size(); ++i) {
+        const TagGroupStat &row = rows.at(i);
+        const int at = first + i;
+
+        auto *valueItem = new QTableWidgetItem(
+            row.value.isEmpty() ? tr("(no value)") : row.value);
+        valueItem->setToolTip(tr("%n track(s)", "", static_cast<qsizetype>(row.songs)));
+        table_->setItem(at, 0, valueItem);
+
+        auto *timeItem = new NumericItem(formatSpan(row.playTimeSec));
+        // Число в роли нужно самому сравнению (см. NumericItem): подпись «10 h» против
+        // «9 h» по тексту сортируется навыворот.
+        timeItem->setData(Qt::UserRole, static_cast<qulonglong>(row.playTimeSec));
+        table_->setItem(at, 1, timeItem);
+
+        // Доля считается от самого большого значения. Порции приходят убывающими, так
+        // что максимум известен на самой первой строке; запас на случай, когда порядок
+        // нарушен (подставной загрузчик в тестах), — пересчёт на каждом максимуме.
+        maxPlay_ = std::max(maxPlay_, row.playTimeSec);
+        const int share = maxPlay_ == 0 ? 0
+                                        : static_cast<int>((100 * row.playTimeSec) / maxPlay_);
+        auto *shareItem = new NumericItem(QStringLiteral("%1 %").arg(share));
+        shareItem->setData(Qt::UserRole, share);   // «9 %» иначе сортируется выше «10 %»
+        table_->setItem(at, 2, shareItem);
+    }
+
+    loadedRows_ += rows.size();
 }
 
 void ServerInfoDialog::refresh()
 {
-    if (cmds_ == nullptr)
+    if (loader_ == nullptr)
         return;   // значения подаются снаружи
 
-    const auto stats = cmds_->serverStats();
-    if (!stats) {
-        showDisconnected();
+    // На первом открытии список пуст и тег разрешает сервер; по кнопке перечитывают
+    // ровно тот тег, который пользователь выбрал.
+    currentTag_ = selectedTag();
+    const quint64 id = loader_->reload(currentTag_);
+    if (id == 0) {
+        showDisconnected();   // адрес сервера не задан — запускать нечего
         return;
     }
-    setStats(*stats);
+
+    request_ = id;
+    beginLoad();
 }
 
 void ServerInfoDialog::reloadTagStats()
 {
-    tagRows_.clear();
-    pendingValues_.clear();
-    scanIndex_ = 0;
+    if (loader_ == nullptr)
+        return;
+
+    currentTag_ = selectedTag();
+    const quint64 id = loader_->reloadTag(currentTag_);
+    if (id == 0) {
+        showDisconnected();
+        return;
+    }
+
+    request_ = id;
+    beginLoad();   // снимок сервера от смены тега не устаревает
+}
+
+void ServerInfoDialog::beginLoad()
+{
+    loading_ = true;
+    snapshotSeen_ = false;
+    loadedRows_ = 0;
+    maxPlay_ = 0;
+
+    // Вторая загрузка поверх текущей добавила бы только путаницу: какой из ответов
+    // последний, всё равно решает номер запроса.
+    refreshButton_->setEnabled(false);
+
+    table_->setSortingEnabled(false);
+    table_->clearContents();
     table_->setRowCount(0);
+    scanHint_->setText(tr("Loading…"));
+}
 
-    if (cmds_ == nullptr) {
-        fillTable();
-        return;
-    }
+void ServerInfoDialog::endLoad(const QString &error)
+{
+    loading_ = false;
+    refreshButton_->setEnabled(true);
 
-    // Список тегов — у сервера. Пересобираем его при каждом заходе: соединение могло
-    // смениться, а выбор пользователя сохраняем, если такой тег ещё включён.
-    const QVector<enum mpd_tag_type> tags = cmds_->supportedTags();
-    if (tags.isEmpty()) {
-        scanHint_->setText(tr("No tag types"));
-        return;
-    }
+    // Сортировку включаем один раз, в конце: на заполняемой таблице она работала бы на
+    // каждой строке. Для уже упорядоченных строк это ещё и ровно одна перестановка.
+    table_->setSortingEnabled(true);
 
-    enum mpd_tag_type wanted = currentTag_;
-    if (!tags.contains(wanted))
-        wanted = tags.first();
-
-    const QSignalBlocker block(tagCombo_);
-    tagCombo_->clear();
-    for (const enum mpd_tag_type tag : tags) {
-        // Имя тега отдаёт сам libmpdclient — «Artist», а не номер: тот же текст, что
-        // в оригинале брался из таблицы имён.
-        const char *name = mpd_tag_name(tag);
-        tagCombo_->addItem(QString::fromUtf8(name ? name : "?"), static_cast<int>(tag));
-    }
-    currentTag_ = wanted;
-    tagCombo_->setCurrentIndex(static_cast<int>(tags.indexOf(wanted)));
-
-    pendingValues_ = cmds_->tagValues(currentTag_);
-    if (pendingValues_.isEmpty()) {
+    if (!error.isEmpty()) {
         scanHint_->setText(tr("No values"));
+        // Слова сервера, а не наша догадка: их переносят в баг-репорт как есть.
+        hint_->setText(error);
         return;
     }
 
-    stepTagStats();
+    scanHint_->setText(loadedRows_ == 0
+                           ? tr("No values")
+                           : tr("%n value(s), longest first", "", loadedRows_));
 }
 
-void ServerInfoDialog::stepTagStats()
+void ServerInfoDialog::showDisconnected()
 {
-    QElapsedTimer clock;
-    clock.start();
+    loading_ = false;
+    refreshButton_->setEnabled(true);
+    hint_->setText(tr("Not connected"));
 
-    while (scanIndex_ < pendingValues_.size() && clock.elapsed() < kScanBudgetMs) {
-        const auto row = cmds_->tagPlaytime(currentTag_, pendingValues_[scanIndex_]);
-        ++scanIndex_;
-        if (row)
-            tagRows_ << *row;
+    clearFields();
+
+    {
+        // Пустой список — это не «пользователь выбрал тег»: перечитывать по этому
+        // случаю нечего, а reloadTag() на опустевшем комбобоксе ещё и вернул бы
+        // загрузку в пустоту.
+        const QSignalBlocker block(tagCombo_);
+        tagCombo_->clear();
     }
-
-    scanHint_->setText(tr("Scanned %1 of %2…").arg(scanIndex_).arg(pendingValues_.size()));
-
-    if (scanIndex_ < pendingValues_.size()) {
-        // Остаток — следующим тактом событийного цикла: команда на значение дешёва,
-        // но их тысячи, и в одном проходе окно замерло бы.
-        QTimer::singleShot(0, this, &ServerInfoDialog::stepTagStats);
-    } else {
-        fillTable();
-    }
-}
-
-void ServerInfoDialog::fillTable()
-{
-    sortTagRows(tagRows_);
-
-    const quint64 maxPlay = tagRows_.isEmpty() ? 0 : tagRows_.first().playTimeSec;
-
-    table_->setRowCount(static_cast<int>(tagRows_.size()));
-    for (int i = 0; i < tagRows_.size(); ++i) {
-        const TagPlaytime &row = tagRows_[i];
-        auto *valueItem = new QTableWidgetItem(row.value);
-        valueItem->setToolTip(tr("%1 tracks").arg(row.songs));
-        table_->setItem(i, 0, valueItem);
-
-        auto *timeItem = new QTableWidgetItem(formatSpan(row.playTimeSec));
-        // Числовая длительность в роли — чтобы сортировка таблицы не разбирала подпись.
-        timeItem->setData(Qt::UserRole, static_cast<qulonglong>(row.playTimeSec));
-        table_->setItem(i, 1, timeItem);
-
-        const int share = maxPlay == 0 ? 0
-                                       : static_cast<int>((100 * row.playTimeSec) / maxPlay);
-        auto *shareItem = new QTableWidgetItem(QStringLiteral("%1 %").arg(share));
-        table_->setItem(i, 2, shareItem);
-    }
-
+    currentTag_ = MPD_TAG_UNKNOWN;
+    loadedRows_ = 0;
     scanHint_->clear();
+    table_->setRowCount(0);
+}
+
+void ServerInfoDialog::clearFields()
+{
+    for (QLabel *field : {version_, uptime_, playtime_, lastScan_, dbPlaytime_, artists_,
+                          albums_, songs_, urlHandlers_, tagTypes_, decoders_, formats_,
+                          commands_, partition_}) {
+        field->clear();
+        field->setToolTip(QString());
+    }
+}
+
+void ServerInfoDialog::markStale()
+{
+    // Ничего не перечитываем: значения окна обновляются только по воле пользователя,
+    // поэтому хотя бы не врите, что они свежие.
+    hint_->setText(tr("The database changed — press Refresh"));
 }

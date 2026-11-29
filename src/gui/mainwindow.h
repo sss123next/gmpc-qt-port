@@ -54,6 +54,7 @@ class MprisPlayer;
 struct MpdResolvedSettings;
 class IdleWatcher;
 class QueueSync;
+class ServerInfoLoader;
 
 // Streams
 class StreamCache;
@@ -162,6 +163,8 @@ private:
     PlaylistModel *playlistModel_ = nullptr;
     /// Зеркало очереди вне GUI-потока: listqueue целиком и дифф plchanges (7.2).
     QueueSync *queueSync_ = nullptr;
+    /// Данные окна статистики в своём потоке: переживает само окно, окно — его.
+    ServerInfoLoader *serverLoader_ = nullptr;
     MetadataManager *metadataMgr_ = nullptr;
 
     // Browser navigation

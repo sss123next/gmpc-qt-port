@@ -11,6 +11,7 @@
 #include "core/mpd-commands.h"
 #include "core/playlist-model.h"
 #include "core/queue-sync.h"
+#include "core/server-info-loader.h"
 #include "core/config.h"
 #include "core/mpd-env.h"
 #include "core/track-key.h"
@@ -245,6 +246,7 @@ MainWindow::MainWindow(QWidget *parent)
     , idle_(new IdleWatcher(this))
     , playlistModel_(new PlaylistModel(this))
     , queueSync_(new QueueSync(this))
+    , serverLoader_(new ServerInfoLoader(this))
 {
     setupUi();
     connectSignals();
@@ -743,10 +745,14 @@ void MainWindow::connectSignals()
         queueSync_->setEndpoint(endpoint);
         if (!Config::instance().lowMemoryMode())
             queueSync_->reload();
+        // Окно статистики читается в третьем потоке — см. core/server-info-loader.h.
+        serverLoader_->setEndpoint(endpoint);
     });
     connect(conn_, &Connection::disconnected, this, [this] {
         idle_->stop();
         queueSync_->reset();   // версия очереди прежнего соединения больше не действительна
+        // Соединение worker'а живёт до конца задачи, а читать ему больше нечего.
+        serverLoader_->cancel();
     });
 
     connect(idle_, &IdleWatcher::mixerChanged, conn_, &Connection::refreshNow);
@@ -765,14 +771,14 @@ void MainWindow::connectSignals()
             return;
         queueSync_->syncNow(); // а сама очередь — диффом plchanges, не listqueue
     });
-    // База перестраивается или уже перестроена (idle database|update): в окне
-    // статистики устарели и размеры базы, и таблица времени по тегам. Пересборку
-    // просим только у открытого окна — закрытое соберётся при следующем показе.
+    // База перестраивается или уже перестроена (idle database|update): снимок в окне
+    // статистики устарел. Сами перечитывать не станем — `count group` по большой базе
+    // дороже всего остального idle, а перестройка идёт пачками событий. Только не
+    // молчим: врать про размеры уже перестроенной базы окно не должно.
     connect(idle_, &IdleWatcher::databaseChanged, this, [this] {
         if (serverInfo_ == nullptr)
             return;
-        serverInfo_->refresh();
-        serverInfo_->reloadTagStats();
+        serverInfo_->markStale();
     });
 
     connect(idle_, &IdleWatcher::watchingChanged, conn_, &Connection::setIdleWatched);
@@ -1017,10 +1023,10 @@ void MainWindow::showPreferences()
 
 void MainWindow::showServerInfo()
 {
-    // Окно немодальное и самообновляющееся: повторный пункт меню обязан поднять уже
-    // открытое, а не плодить копии (указатель обнулится сам — QPointer).
+    // Окно немодальное и читает сервер по открытии и по кнопке: повторный пункт меню
+    // обязан поднять уже открытое, а не плодить копии (указатель обнулится сам — QPointer).
     if (serverInfo_ == nullptr)
-        serverInfo_ = new ServerInfoDialog(cmds_, this);
+        serverInfo_ = new ServerInfoDialog(serverLoader_, this);
 
     serverInfo_->show();
     serverInfo_->raise();

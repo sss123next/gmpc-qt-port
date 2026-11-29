@@ -29,6 +29,8 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/core/mpd-error.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-endpoint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-commands.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/mpd-server-reads.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/server-info-loader.cpp
     ${CMAKE_SOURCE_DIR}/src/core/idle-watcher.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-env.cpp
     ${CMAKE_SOURCE_DIR}/src/core/search-engine.cpp

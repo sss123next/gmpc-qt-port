@@ -10,6 +10,7 @@
  */
 
 #include "mpd-commands.h"
+#include "core/mpd-server-reads.h"
 #include "tools/log.h"
 
 #include <algorithm>
@@ -414,38 +415,6 @@ void MpdCommands::toggleConsume()   { CHECK; auto st = conn_->fetchStatus(); RUN
 //  Статистика сервера (окно «Server Information»)
 // -------------------------------------------------------------------
 
-namespace {
-
-/// Освобождает mpd_stats на любом выходе из блока — в т.ч. по раннему return.
-struct StatsGuard {
-    struct mpd_stats *s;
-    ~StatsGuard() { if (s != nullptr) mpd_stats_free(s); }
-};
-
-/** @brief Схемы URL, объявленные сервером (`urlhandlers`).
- *
- *  Общий код для serverStats() и urlSchemes(): окну нужен готовый снимок целиком,
- * а тестам — возможность спросить список отдельно.
- */
-QStringList readUrlSchemes(Connection *conn)
-{
-    QStringList out;
-    if (!conn->isConnected())
-        return out;
-
-    Connection::ResponseScope scope(*conn, "urlhandlers");
-    mpd_send_list_url_schemes(conn->raw());
-    while (struct mpd_pair *pair = mpd_recv_url_scheme_pair(conn->raw())) {
-        const QString scheme = pair->value ? QString::fromUtf8(pair->value) : QString();
-        if (!scheme.isEmpty() && !out.contains(scheme))
-            out << scheme;
-        mpd_return_pair(conn->raw(), pair);
-    }
-    return out;   // ResponseScope завершит ответ и снимет error-state
-}
-
-} // namespace
-
 QString formatSpan(quint64 seconds)
 {
     if (seconds == 0)
@@ -470,39 +439,15 @@ QString formatSpan(quint64 seconds)
     return parts.join(QLatin1Char(' '));
 }
 
-std::optional<ServerStats> MpdCommands::serverStats() const
-{
-    if (!conn_->isConnected())
-        return std::nullopt;
-
-    Connection::ResponseScope scope(*conn_, "stats");
-    struct mpd_stats *raw = mpd_run_stats(MPD);
-    StatsGuard guard{raw};
-    if (raw == nullptr)
-        return std::nullopt;   // ResponseScope снимет error-state
-
-    ServerStats out;
-    // Версия из приветствия сервера («OK MPD 0.25.6») — то же, что показывал оригинал
-    // через mpd_server_get_version(). В самом ответе `stats` её нет.
-    if (const unsigned *v = mpd_connection_get_server_version(MPD)) {
-        out.version = QStringLiteral("%1.%2.%3").arg(v[0]).arg(v[1]).arg(v[2]);
-    }
-    out.uptimeSec     = mpd_stats_get_uptime(raw);
-    out.playtimeSec   = mpd_stats_get_play_time(raw);
-    out.dbPlaytimeSec = mpd_stats_get_db_play_time(raw);
-    // Аксессоры отдают unsigned long; в int кладём осознанно — миллиарда песен не бывает.
-    out.artists       = static_cast<int>(mpd_stats_get_number_of_artists(raw));
-    out.albums        = static_cast<int>(mpd_stats_get_number_of_albums(raw));
-    out.songs         = static_cast<int>(mpd_stats_get_number_of_songs(raw));
-
-    // Отдельная команда: в ответе `stats` схем нет, а окну они нужны той же строкой.
-    out.urlHandlers = readUrlSchemes(conn_);
-    return out;
-}
-
 QStringList MpdCommands::urlSchemes() const
 {
-    return readUrlSchemes(conn_);
+    if (!conn_->isConnected())
+        return {};
+
+    // Разбор общий с фоновым чтением окна статистики; дочитать ответ и снять
+    // error-state обязан scope — читатель оставляют ошибку на соединении.
+    Connection::ResponseScope scope(*conn_, "urlhandlers");
+    return mpdread::urlHandlers(MPD, nullptr);
 }
 
 std::optional<QString> MpdCommands::musicDirectory() const
@@ -526,30 +471,6 @@ std::optional<QString> MpdCommands::musicDirectory() const
     return std::nullopt;
 }
 
-QStringList MpdCommands::tagValues(enum mpd_tag_type tag) const
-{
-    QStringList out;
-    if (!conn_->isConnected())
-        return out;
-
-    Connection::ResponseScope scope(*conn_, "list");
-    if (!mpd_search_db_tags(MPD, tag))
-        return out;   // сервер старше 0.12: команды `list <tag>` нет
-
-    if (!mpd_search_commit(MPD)) {
-        mpd_search_cancel(MPD);
-        return out;
-    }
-
-    while (struct mpd_pair *pair = mpd_recv_pair_tag(MPD, tag)) {
-        const QString value = pair->value ? QString::fromUtf8(pair->value) : QString();
-        if (!value.isEmpty() && !out.contains(value))
-            out << value;
-        mpd_return_pair(MPD, pair);
-    }
-    return out;   // ResponseScope завершит ответ и снимет error-state
-}
-
 QVector<enum mpd_tag_type> MpdCommands::supportedTags() const
 {
     QVector<enum mpd_tag_type> out;
@@ -557,77 +478,11 @@ QVector<enum mpd_tag_type> MpdCommands::supportedTags() const
         return out;
 
     Connection::ResponseScope scope(*conn_, "tagtypes");
-    // `list tagtypes` — только включённые теги; имя разбираем тем же парсером, что и
-    // сервер в своих ответах (регистр не наш).
-    mpd_send_list_tag_types(MPD);
-    while (struct mpd_pair *pair = mpd_recv_tag_type_pair(MPD)) {
-        const enum mpd_tag_type tag =
-            pair->value ? mpd_tag_name_parse(pair->value) : MPD_TAG_UNKNOWN;
-        if (tag != MPD_TAG_UNKNOWN && !out.contains(tag))
-            out << tag;
-        mpd_return_pair(MPD, pair);
-    }
-    return out;   // ResponseScope завершит ответ и снимет error-state
-}
-
-std::optional<TagPlaytime> MpdCommands::tagPlaytime(enum mpd_tag_type tag,
-                                                    const QString &value) const
-{
-    if (!conn_->isConnected() || value.isEmpty())
-        return std::nullopt;
-
-    Connection::ResponseScope scope(*conn_, "count");
-    // `count` вместо поиска песен: сервер сам складывает длительности, а нам нужна
-    // ровно одна пара чисел на значение тега.
-    if (!mpd_count_db_songs(MPD))
-        return std::nullopt;
-
-    const QByteArray v = value.toUtf8();
-    bool ok = mpd_search_add_tag_constraint(MPD, MPD_OPERATOR_DEFAULT, tag, v.constData());
-    ok = ok && mpd_search_commit(MPD);
-    if (!ok) {
-        mpd_search_cancel(MPD);
-        return std::nullopt;
-    }
-
-    struct mpd_stats *raw = mpd_recv_stats(MPD);
-    StatsGuard guard{raw};
-    if (raw == nullptr)
-        return std::nullopt;
-
-    TagPlaytime out;
-    out.value       = value;
-    out.playTimeSec = mpd_stats_get_play_time(raw);
-    out.songs       = static_cast<int>(mpd_stats_get_number_of_songs(raw));
+    out = mpdread::tagTypes(MPD, nullptr);
     return out;   // ResponseScope завершит ответ и снимет error-state
 }
 
 namespace {
-
-/** @brief Значение пары без кавычек MPD.
- *
- *  Сервер заключает в кавычки пустую строку (и значения со спецсимволами) и
- *  экранирует внутри `\`/`"`. Кавычки — часть протокола, а не тега: без разбора
- *  артист «» стал бы отдельной группой с именем из двух кавычек.
- */
-QString unquoteMpdValue(const char *raw)
-{
-    if (!raw)
-        return {};
-    const QByteArray v(raw);
-    if (v.size() < 2 || !v.startsWith('"') || !v.endsWith('"'))
-        return QString::fromUtf8(v);
-
-    QByteArray out;
-    for (int i = 1; i + 1 < v.size(); ++i) {
-        const char c = v.at(i);
-        if (c == '\\' && i + 2 < v.size())
-            out.append(v.at(++i));
-        else
-            out.append(c);
-    }
-    return QString::fromUtf8(out);
-}
 
 /// Первое целое в строке («3/12» → 3); нечисловое — большое число, чтобы уйти в конец.
 int leadingNumber(const QString &text)
@@ -652,50 +507,11 @@ QVector<TagGroupStat> MpdCommands::groupedCount(
     if (!conn_->isConnected())
         return out;
 
+    // Ответ читается целиком и сразу: дереву браузера нужны все строки узла до
+    // отрисовки. Окно статистики за тем же агрегатом ходит своим соединением — там
+    // он порциями, чтобы не держать GUI в ожидании всей базы.
     Connection::ResponseScope scope(*conn_, "count");
-    // `group` — единственный способ получить объёмы всех значений одним ответом.
-    if (!mpd_count_db_songs(MPD))
-        return out;
-
-    for (const MpdTagConstraint &c : constraints) {
-        const QByteArray value = c.value.toUtf8();
-        if (!mpd_search_add_tag_constraint(MPD, MPD_OPERATOR_DEFAULT,
-                                           c.tag, value.constData())) {
-            mpd_search_cancel(MPD);
-            return out;
-        }
-    }
-
-    if (!mpd_search_add_group_tag(MPD, groupTag) || !mpd_search_commit(MPD)) {
-        mpd_search_cancel(MPD);
-        return out;
-    }
-
-    // Имя групповой пары — имя тега (libmpdclient отрезает двоеточие); остальные
-    // поля относятся к последней встреченной группе и приходят после неё.
-    const QByteArray groupName(mpd_tag_name(groupTag));
-    TagGroupStat current;
-    bool pending = false;
-
-    while (struct mpd_pair *pair = mpd_recv_pair(MPD)) {
-        const QByteArray name(pair->name ? pair->name : "");
-        if (name == groupName) {
-            if (pending)
-                out.append(current);
-            current = TagGroupStat{};
-            current.value = unquoteMpdValue(pair->value);
-            pending = true;
-        } else if (pending && name == "songs") {
-            current.songs = pair->value ? QByteArray(pair->value).toInt() : 0;
-        } else if (pending && name == "playtime") {
-            current.playTimeSec =
-                pair->value ? static_cast<quint64>(QByteArray(pair->value).toULongLong()) : 0;
-        }
-        mpd_return_pair(MPD, pair);
-    }
-
-    if (pending)
-        out.append(current);
+    mpdread::groupedCount(MPD, groupTag, constraints, out, nullptr, nullptr);
     return out;   // ResponseScope завершит ответ и снимет error-state
 }
 

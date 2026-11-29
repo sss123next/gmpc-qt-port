@@ -594,185 +594,185 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="273"/>
-        <location filename="../src/gui/mainwindow.cpp" line="1108"/>
+        <location filename="../src/gui/mainwindow.cpp" line="275"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1114"/>
         <source>gmpc-qt</source>
         <translation>gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="400"/>
+        <location filename="../src/gui/mainwindow.cpp" line="402"/>
         <source>&amp;File</source>
         <translation>&amp;Файл</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="407"/>
+        <location filename="../src/gui/mainwindow.cpp" line="409"/>
         <source>Add &amp;URL...</source>
         <translation>&amp;Добавить URL...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="409"/>
+        <location filename="../src/gui/mainwindow.cpp" line="411"/>
         <source>Save Queue as &amp;Playlist...</source>
         <translation>Сохранить очередь как &amp;плейлист...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="411"/>
+        <location filename="../src/gui/mainwindow.cpp" line="413"/>
         <source>Clear &amp;Queue</source>
         <translation>&amp;Очистить очередь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="428"/>
+        <location filename="../src/gui/mainwindow.cpp" line="430"/>
         <source>&amp;Preferences...</source>
         <translation>&amp;Настройки...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="434"/>
+        <location filename="../src/gui/mainwindow.cpp" line="436"/>
         <source>Connection</source>
         <translation>Подключение</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="474"/>
+        <location filename="../src/gui/mainwindow.cpp" line="476"/>
         <source>&amp;Quit</source>
         <translation>&amp;Выход</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="476"/>
+        <location filename="../src/gui/mainwindow.cpp" line="478"/>
         <source>&amp;View</source>
         <translation>&amp;Вид</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="477"/>
+        <location filename="../src/gui/mainwindow.cpp" line="479"/>
         <source>&amp;Mini Player</source>
         <translation>&amp;Мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="498"/>
+        <location filename="../src/gui/mainwindow.cpp" line="500"/>
         <source>&amp;Server</source>
         <translation>&amp;Сервер</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="500"/>
+        <location filename="../src/gui/mainwindow.cpp" line="502"/>
         <source>Update Database</source>
         <translation>Обновить БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="504"/>
+        <location filename="../src/gui/mainwindow.cpp" line="506"/>
         <source>Update failed — not connected?</source>
         <translation>Ошибка обновления — нет подключения?</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="506"/>
+        <location filename="../src/gui/mainwindow.cpp" line="508"/>
         <source>Database update started (job %1)</source>
         <translation>Обновление БД запущено (задача %1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="509"/>
+        <location filename="../src/gui/mainwindow.cpp" line="511"/>
         <source>Rescan Database</source>
         <translation>Пересканировать БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="513"/>
+        <location filename="../src/gui/mainwindow.cpp" line="515"/>
         <source>Rescan failed — not connected?</source>
         <translation>Ошибка пересканирования — нет подключения?</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="515"/>
+        <location filename="../src/gui/mainwindow.cpp" line="517"/>
         <source>Database rescan started (job %1)</source>
         <translation>Пересканирование БД запущено (задача %1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="520"/>
+        <location filename="../src/gui/mainwindow.cpp" line="522"/>
         <source>&amp;Connect</source>
         <translation>&amp;Подключиться</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="529"/>
+        <location filename="../src/gui/mainwindow.cpp" line="531"/>
         <source>&amp;Disconnect</source>
         <translation>&amp;Отключиться</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="557"/>
+        <location filename="../src/gui/mainwindow.cpp" line="559"/>
         <source>Server &amp;Information...</source>
         <translation>&amp;Информация о сервере...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="559"/>
+        <location filename="../src/gui/mainwindow.cpp" line="561"/>
         <source>&amp;Help</source>
         <translation>&amp;Помощь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="560"/>
+        <location filename="../src/gui/mainwindow.cpp" line="562"/>
         <source>&amp;About</source>
         <translation>&amp;О программе</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="685"/>
-        <location filename="../src/gui/mainwindow.cpp" line="996"/>
+        <location filename="../src/gui/mainwindow.cpp" line="687"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1002"/>
         <source>Now Playing</source>
         <translation>Сейчас играет</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="686"/>
+        <location filename="../src/gui/mainwindow.cpp" line="688"/>
         <source>Current</source>
         <translation>Очередь</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="687"/>
+        <location filename="../src/gui/mainwindow.cpp" line="689"/>
         <source>Database</source>
         <translation>Библиотека</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="688"/>
+        <location filename="../src/gui/mainwindow.cpp" line="690"/>
         <source>Files</source>
         <translation>Файлы</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="689"/>
+        <location filename="../src/gui/mainwindow.cpp" line="691"/>
         <source>Search</source>
         <translation>Поиск</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="690"/>
+        <location filename="../src/gui/mainwindow.cpp" line="692"/>
         <source>Playlist Editor</source>
         <translation>Плейлисты</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="691"/>
+        <location filename="../src/gui/mainwindow.cpp" line="693"/>
         <source>Streams</source>
         <translation>Потоки</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="714"/>
-        <location filename="../src/gui/mainwindow.cpp" line="719"/>
+        <location filename="../src/gui/mainwindow.cpp" line="716"/>
+        <location filename="../src/gui/mainwindow.cpp" line="721"/>
         <source>MPD: %1</source>
         <translation>MPD: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="795"/>
+        <location filename="../src/gui/mainwindow.cpp" line="801"/>
         <source>Queue: %1</source>
         <translation>Очередь: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1043"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1049"/>
         <source>Added stream (id=%1)</source>
         <translation>Поток добавлен (id=%1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1045"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1051"/>
         <source>Playlist loaded</source>
         <translation>Плейлист загружен</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1047"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1053"/>
         <source>Failed: %1</source>
         <translation>Не удалось: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1066"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1072"/>
         <source>About gmpc-qt</source>
         <translation>О gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1067"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1073"/>
         <source>gmpc-qt — Modern MPD client
 Port of the Gnome Music Player Client to Qt.
 
@@ -783,47 +783,47 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 Основан на оригинальном gmpc (C) Qball Cow 2003-2011</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1108"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1114"/>
         <source>Playing...</source>
         <translation>Играет...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1302"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1308"/>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1304"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1310"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1306"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1312"/>
         <source>Replace</source>
         <translation>Заменить</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1314"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1320"/>
         <source>Info</source>
         <translation>Инфо</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1336"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1342"/>
         <source>Add to Playlist</source>
         <translation>В плейлист</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1342"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1348"/>
         <source>(no playlists)</source>
         <translation>(нет плейлистов)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1356"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1362"/>
         <source>Added to playlist &quot;%1&quot;</source>
         <translation>Добавлено в плейлист «%1»</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1378"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1384"/>
         <source>Path copied to clipboard</source>
         <translation>Путь скопирован в буфер обмена</translation>
     </message>
@@ -831,17 +831,17 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>MpdCommands</name>
     <message>
-        <location filename="../src/core/mpd-commands.cpp" line="286"/>
+        <location filename="../src/core/mpd-commands.cpp" line="287"/>
         <source>Not connected to MPD</source>
         <translation>Нет подключения к MPD</translation>
     </message>
     <message>
-        <location filename="../src/core/mpd-commands.cpp" line="319"/>
+        <location filename="../src/core/mpd-commands.cpp" line="320"/>
         <source>Connection error</source>
         <translation>Ошибка соединения</translation>
     </message>
     <message>
-        <location filename="../src/core/mpd-commands.cpp" line="322"/>
+        <location filename="../src/core/mpd-commands.cpp" line="323"/>
         <source>Not connected</source>
         <translation>Не подключено</translation>
     </message>
@@ -2123,109 +2123,250 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>ServerInfoDialog</name>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="42"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="95"/>
         <source>Server Information</source>
         <translation>Информация о сервере</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="67"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="131"/>
         <source>Version</source>
         <translation>Версия</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="68"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="132"/>
         <source>Uptime</source>
         <translation>Время работы</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="69"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="133"/>
         <source>Time playing</source>
         <translation>Время воспроизведения</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="71"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="134"/>
+        <source>Last database scan</source>
+        <translation>Переиндексация базы</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="136"/>
         <source>Server</source>
         <translation>Сервер</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="77"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="142"/>
         <source>Total playtime</source>
         <translation>Общее время игры</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="78"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="143"/>
         <source>Number of artists</source>
         <translation>Исполнителей</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="79"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="144"/>
         <source>Number of albums</source>
         <translation>Альбомов</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="80"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="145"/>
         <source>Number of songs</source>
         <translation>Треков</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="81"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="154"/>
         <source>URL handlers</source>
         <translation>Обработчики URL</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="83"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="147"/>
         <source>Database</source>
         <translation>База данных</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="88"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="155"/>
+        <source>Tag types</source>
+        <translation>Типы тегов</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="156"/>
+        <source>Decoders</source>
+        <translation>Декодеры</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="157"/>
+        <source>Supported formats</source>
+        <translation>Поддерживаемые форматы</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="158"/>
+        <source>Commands</source>
+        <translation>Команды</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="159"/>
+        <source>Partition</source>
+        <translation>Партиция</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="161"/>
+        <source>Connection</source>
+        <translation>Подключение</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="166"/>
         <source>Tag statistics</source>
         <translation>Статистика тегов</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="103"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="181"/>
         <source>Value</source>
         <translation>Значение</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="103"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="181"/>
         <source>Play time</source>
         <translation>Время игры</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="103"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="181"/>
         <source>Share</source>
         <translation>Доля</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="131"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="199"/>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="201"/>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="232"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="239"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="270"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="277"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="300"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="317"/>
         <source>N/A</source>
         <translation>Н/Д</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="137"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="251"/>
+        <source>%1 ago</source>
+        <translation>%1 назад</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/server-info-dialog.cpp" line="271"/>
+        <source>%n plugin(s)</source>
+        <translation>
+            <numerusform>%n плагин</numerusform>
+            <numerusform>%n плагина</numerusform>
+            <numerusform>%n плагинов</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/server-info-dialog.cpp" line="278"/>
+        <source>%n format(s)</source>
+        <translation>
+            <numerusform>%n формат</numerusform>
+            <numerusform>%n формата</numerusform>
+            <numerusform>%n форматов</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="281"/>
+        <source>%1 allowed · %2 forbidden</source>
+        <translation>%1 разрешено · %2 запрещено</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="287"/>
+        <source>Forbidden: %1</source>
+        <translation>Запрещено: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="294"/>
+        <source>%1 (of %2 partitions)</source>
+        <translation>%1 (из %2 партиций)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="456"/>
+        <source>Loading…</source>
+        <translation>Загружаем…</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/server-info-dialog.cpp" line="477"/>
+        <source>%n value(s), longest first</source>
+        <translation>
+            <numerusform>%n значение, по убыванию времени игры</numerusform>
+            <numerusform>%n значения, по убыванию времени игры</numerusform>
+            <numerusform>%n значений, по убыванию времени игры</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="484"/>
         <source>Not connected</source>
         <translation>Не подключено</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="182"/>
-        <source>No tag types</source>
-        <translation>Нет типов тегов</translation>
+        <location filename="../src/gui/server-info-dialog.cpp" line="515"/>
+        <source>The database changed — press Refresh</source>
+        <translation>База изменилась — нажмите «Обновить»</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="203"/>
+        <source>No tag types</source>
+        <translation type="vanished">Нет типов тегов</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/server-info-dialog.cpp" line="326"/>
+        <source>%n type(s)</source>
+        <translation>
+            <numerusform>%n тип</numerusform>
+            <numerusform>%n типа</numerusform>
+            <numerusform>%n типов</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="346"/>
+        <source>Read %1 values…</source>
+        <translation>Прочитано %1 значений…</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="384"/>
+        <source>(no value)</source>
+        <translation>(без значения)</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/server-info-dialog.cpp" line="385"/>
+        <source>%n track(s)</source>
+        <translation>
+            <numerusform>%n трек</numerusform>
+            <numerusform>%n трека</numerusform>
+            <numerusform>%n треков</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-info-dialog.cpp" line="469"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="476"/>
         <source>No values</source>
         <translation>Нет значений</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="222"/>
-        <source>Scanned %1 of %2…</source>
-        <translation>Просканировано %1 из %2…</translation>
+        <source>Showing %1 of %2 values, longest first</source>
+        <translation type="vanished">Показано %1 из %2 значений, по убыванию времени игры</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="243"/>
+        <source>%1 values, longest first</source>
+        <translation type="vanished">Всего %1 значений, по убыванию времени игры</translation>
+    </message>
+    <message>
+        <source>Scanned %1 of %2…</source>
+        <translation type="vanished">Просканировано %1 из %2…</translation>
+    </message>
+    <message>
         <source>%1 tracks</source>
-        <translation>%1 треков</translation>
+        <translation type="vanished">%1 треков</translation>
     </message>
 </context>
 <context>
