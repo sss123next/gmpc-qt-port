@@ -42,6 +42,8 @@ set(CORE_SOURCES
     src/core/mpd-server-reads.h
     src/core/server-info-loader.cpp
     src/core/server-info-loader.h
+    src/core/preflight.cpp
+    src/core/preflight.h
     src/core/config.cpp
     src/core/config.h
     src/core/mpd-env.cpp
@@ -175,6 +177,8 @@ set(STREAM_SOURCES
     src/streams/stream-browser-station-model.h
     src/streams/local-m3u-catalog.cpp
     src/streams/local-m3u-catalog.h
+    src/streams/stream-preflight.cpp
+    src/streams/stream-preflight.h
 )
 
 set(TOOL_SOURCES

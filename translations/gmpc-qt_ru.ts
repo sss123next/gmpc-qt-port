@@ -66,22 +66,22 @@
 <context>
     <name>BrowserIntents</name>
     <message>
-        <location filename="../src/browsers/browser-intent.cpp" line="126"/>
+        <location filename="../src/browsers/browser-intent.cpp" line="159"/>
         <source>Open Folder</source>
         <translation>Открыть папку</translation>
     </message>
     <message>
-        <location filename="../src/browsers/browser-intent.cpp" line="132"/>
+        <location filename="../src/browsers/browser-intent.cpp" line="165"/>
         <source>Set the music directory in Preferences: MPD reports paths relative to it.</source>
         <translation>Укажите каталог музыки в настройках: MPD сообщает пути относительно него.</translation>
     </message>
     <message>
-        <location filename="../src/browsers/browser-intent.cpp" line="134"/>
+        <location filename="../src/browsers/browser-intent.cpp" line="167"/>
         <source>%1 is not a folder on this machine.</source>
         <translation>%1 не является папкой на этом компьютере.</translation>
     </message>
     <message>
-        <location filename="../src/browsers/browser-intent.cpp" line="141"/>
+        <location filename="../src/browsers/browser-intent.cpp" line="174"/>
         <source>Copy Path</source>
         <translation>Копировать путь</translation>
     </message>
@@ -230,58 +230,58 @@
         <translation>Искать в плейлисте…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="486"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="491"/>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="488"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="493"/>
         <source>Remove from queue</source>
         <translation>Убрать из очереди</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="491"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="496"/>
         <source>Move up</source>
         <translation>Вверх</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="492"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="497"/>
         <source>Move down</source>
         <translation>Вниз</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="514"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="519"/>
         <source>Info</source>
         <translation>Информация</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="518"/>
-        <location filename="../src/browsers/current-playlist.cpp" line="568"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="523"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="573"/>
         <source>Clear queue</source>
         <translation>Очистить очередь</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="520"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="525"/>
         <source>Save queue as…</source>
         <translation>Сохранить очередь как…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="525"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="530"/>
         <source>Edit columns…</source>
         <translation>Настроить колонки…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="559"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="564"/>
         <source>Save queue as</source>
         <translation>Сохранить очередь как</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="560"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="565"/>
         <source>Playlist name:</source>
         <translation>Имя плейлиста:</translation>
     </message>
     <message>
-        <location filename="../src/browsers/current-playlist.cpp" line="569"/>
+        <location filename="../src/browsers/current-playlist.cpp" line="574"/>
         <source>Remove all %1 song(s) from the queue?</source>
         <translation>Удалить все %1 треков из очереди?</translation>
     </message>
@@ -368,7 +368,7 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/browsers/database-browser.cpp" line="514"/>
+        <location filename="../src/browsers/database-browser.cpp" line="525"/>
         <source>Edit Columns…</source>
         <translation>Редактировать колонки…</translation>
     </message>
@@ -455,12 +455,12 @@
         <translation>Файлы</translation>
     </message>
     <message>
-        <location filename="../src/browsers/file-browser.cpp" line="134"/>
+        <location filename="../src/browsers/file-browser.cpp" line="142"/>
         <source>Filter directories…</source>
         <translation>Фильтр каталогов…</translation>
     </message>
     <message>
-        <location filename="../src/browsers/file-browser.cpp" line="167"/>
+        <location filename="../src/browsers/file-browser.cpp" line="175"/>
         <source>Filter files…</source>
         <translation>Фильтр файлов…</translation>
     </message>
@@ -496,6 +496,19 @@
         <location filename="../src/browsers/file-system-model.cpp" line="135"/>
         <source>Duration</source>
         <translation>Длительность</translation>
+    </message>
+</context>
+<context>
+    <name>GitToolCheck</name>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="108"/>
+        <source>not found in PATH</source>
+        <translation>не найден в PATH</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="109"/>
+        <source>Install git and make sure it is in PATH — with it the local M3U catalog is cloned and updated.</source>
+        <translation>Установите git и проверьте, что он в PATH: по нему клонируется и обновляется локальный каталог M3U.</translation>
     </message>
 </context>
 <context>
@@ -589,6 +602,40 @@
         <location filename="../src/providers/lyrics-ovh.cpp" line="46"/>
         <source>lyrics.ovh: invalid JSON</source>
         <translation>lyrics.ovh: неверный JSON</translation>
+    </message>
+</context>
+<context>
+    <name>M3uRepoCheck</name>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="128"/>
+        <source>M3U catalog (GitHub)</source>
+        <translation>Каталог M3U (GitHub)</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="173"/>
+        <location filename="../src/streams/stream-preflight.cpp" line="178"/>
+        <source>repository unreachable</source>
+        <translation>репозиторий недоступен</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="174"/>
+        <source>The catalog will be scanned as it lies on disk; only the update from GitHub is skipped.</source>
+        <translation>Каталог будет просканирован так, как лежит на диске; пропустится только подтягивание с GitHub.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="179"/>
+        <source>Check the network — without it there is nothing to clone the M3U catalog from.</source>
+        <translation>Проверьте сеть: без неё клонировать каталог M3U не из чего.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="190"/>
+        <source>git could not be started</source>
+        <translation>git не удалось запустить</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="192"/>
+        <source>Install git and make sure it is in PATH.</source>
+        <translation>Установите git и проверьте, что он в PATH.</translation>
     </message>
 </context>
 <context>
@@ -2003,6 +2050,44 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
     </message>
 </context>
 <context>
+    <name>RadioBrowserCheck</name>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="32"/>
+        <source>Radio-Browser API</source>
+        <translation>Radio-Browser API</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="41"/>
+        <source>no endpoint to ask</source>
+        <translation>адрес сервера не задан</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="42"/>
+        <source>This run was given no radio-browser address, so there is nothing to refresh there.</source>
+        <translation>Этому запуску не задан адрес radio-browser, обновлять там нечего.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="72"/>
+        <source>server answered %1</source>
+        <translation>сервер ответил %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="73"/>
+        <source>The server is up but refuses that request — try again; the other source is unaffected.</source>
+        <translation>Сервер жив, но отказывает этому запросу — повторите позже; второй источник это не затрагивает.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="77"/>
+        <source>server unreachable</source>
+        <translation>сервер недоступен</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="78"/>
+        <source>Either there is no network, or radio-browser.info is down. Refresh again once the link is back.</source>
+        <translation>Либо сети нет, либо лежит radio-browser.info. Повторите обновление, когда связь вернётся.</translation>
+    </message>
+</context>
+<context>
     <name>SearchBrowser</name>
     <message>
         <location filename="../src/browsers/search-browser.cpp" line="179"/>
@@ -2045,13 +2130,13 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         <translation>Ошибка поиска: %1</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="268"/>
-        <location filename="../src/browsers/search-browser.cpp" line="461"/>
+        <location filename="../src/browsers/search-browser.cpp" line="300"/>
+        <location filename="../src/browsers/search-browser.cpp" line="493"/>
         <source>Type to search</source>
         <translation>Начните ввод для поиска</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="307"/>
+        <location filename="../src/browsers/search-browser.cpp" line="339"/>
         <source>Added %n song(s)</source>
         <translation>
             <numerusform>Добавлен %n трек</numerusform>
@@ -2060,7 +2145,7 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="323"/>
+        <location filename="../src/browsers/search-browser.cpp" line="355"/>
         <source>Replaced queue with %n song(s)</source>
         <translation>
             <numerusform>Очередь заменена %n треком</numerusform>
@@ -2069,17 +2154,17 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="406"/>
+        <location filename="../src/browsers/search-browser.cpp" line="438"/>
         <source>Disconnected</source>
         <translation>Отключено</translation>
     </message>
     <message>
-        <location filename="../src/browsers/search-browser.cpp" line="534"/>
+        <location filename="../src/browsers/search-browser.cpp" line="566"/>
         <source>%1 of %2 matches</source>
         <translation>совпадений %1 из %2</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/browsers/search-browser.cpp" line="538"/>
+        <location filename="../src/browsers/search-browser.cpp" line="570"/>
         <source>%n match(es)</source>
         <translation>
             <numerusform>%n совпадение</numerusform>
@@ -2247,32 +2332,32 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         <translation>Доля</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="199"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="205"/>
         <source>Refresh</source>
         <translation>Обновить</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="201"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="207"/>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="232"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="239"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="270"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="277"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="300"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="317"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="238"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="245"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="276"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="283"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="306"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="323"/>
         <source>N/A</source>
         <translation>Н/Д</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="251"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="257"/>
         <source>%1 ago</source>
         <translation>%1 назад</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/server-info-dialog.cpp" line="271"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="277"/>
         <source>%n plugin(s)</source>
         <translation>
             <numerusform>%n плагин</numerusform>
@@ -2281,7 +2366,7 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/server-info-dialog.cpp" line="278"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="284"/>
         <source>%n format(s)</source>
         <translation>
             <numerusform>%n формат</numerusform>
@@ -2290,27 +2375,27 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="281"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="287"/>
         <source>%1 allowed · %2 forbidden</source>
         <translation>%1 разрешено · %2 запрещено</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="287"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="293"/>
         <source>Forbidden: %1</source>
         <translation>Запрещено: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="294"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="300"/>
         <source>%1 (of %2 partitions)</source>
         <translation>%1 (из %2 партиций)</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="456"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="462"/>
         <source>Loading…</source>
         <translation>Загружаем…</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/server-info-dialog.cpp" line="477"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="483"/>
         <source>%n value(s), longest first</source>
         <translation>
             <numerusform>%n значение, по убыванию времени игры</numerusform>
@@ -2319,12 +2404,12 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="484"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="490"/>
         <source>Not connected</source>
         <translation>Не подключено</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="515"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="521"/>
         <source>The database changed — press Refresh</source>
         <translation>База изменилась — нажмите «Обновить»</translation>
     </message>
@@ -2333,7 +2418,7 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         <translation type="vanished">Нет типов тегов</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/server-info-dialog.cpp" line="326"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="332"/>
         <source>%n type(s)</source>
         <translation>
             <numerusform>%n тип</numerusform>
@@ -2342,17 +2427,17 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="346"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="352"/>
         <source>Read %1 values…</source>
         <translation>Прочитано %1 значений…</translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="384"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="390"/>
         <source>(no value)</source>
         <translation>(без значения)</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/server-info-dialog.cpp" line="385"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="391"/>
         <source>%n track(s)</source>
         <translation>
             <numerusform>%n трек</numerusform>
@@ -2361,8 +2446,8 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/gui/server-info-dialog.cpp" line="469"/>
-        <location filename="../src/gui/server-info-dialog.cpp" line="476"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="475"/>
+        <location filename="../src/gui/server-info-dialog.cpp" line="482"/>
         <source>No values</source>
         <translation>Нет значений</translation>
     </message>
@@ -2483,77 +2568,129 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>StreamBrowser</name>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="185"/>
+        <location filename="../src/streams/stream-browser.cpp" line="188"/>
         <source>Filter categories…</source>
         <translation>Фильтр категорий…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="195"/>
+        <location filename="../src/streams/stream-browser.cpp" line="198"/>
         <source>Search stations…</source>
         <translation>Ищем станции…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="207"/>
+        <location filename="../src/streams/stream-browser.cpp" line="210"/>
         <source>All Sources</source>
         <translation>Все источники</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="217"/>
-        <location filename="../src/streams/stream-browser.cpp" line="907"/>
-        <location filename="../src/streams/stream-browser.cpp" line="913"/>
-        <location filename="../src/streams/stream-browser.cpp" line="1482"/>
+        <location filename="../src/streams/stream-browser.cpp" line="220"/>
+        <location filename="../src/streams/stream-browser.cpp" line="575"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1033"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1039"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1608"/>
         <source>↻ Refresh</source>
         <translation>↻ Обновить</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="222"/>
+        <location filename="../src/streams/stream-browser.cpp" line="225"/>
         <source>✕ Clear</source>
         <translation>✕ Очистить</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="227"/>
-        <location filename="../src/streams/stream-browser.cpp" line="631"/>
-        <location filename="../src/streams/stream-browser.cpp" line="655"/>
+        <location filename="../src/streams/stream-browser.cpp" line="230"/>
+        <location filename="../src/streams/stream-browser.cpp" line="735"/>
+        <location filename="../src/streams/stream-browser.cpp" line="759"/>
         <source>✓ Validate</source>
         <translation>✓ Проверить</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="295"/>
+        <location filename="../src/streams/stream-browser.cpp" line="305"/>
         <source>Network unavailable — validation paused</source>
         <translation>Сеть недоступна — проверка приостановлена</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="296"/>
+        <location filename="../src/streams/stream-browser.cpp" line="306"/>
         <source>✓ Retry</source>
         <translation>✓ Повторить</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="310"/>
+        <location filename="../src/streams/stream-browser.cpp" line="320"/>
         <source>Radio-Browser error: %1</source>
         <translation>Ошибка Radio-Browser: %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="335"/>
+        <location filename="../src/streams/stream-browser.cpp" line="345"/>
         <source>No cache — connect and refresh</source>
         <translation>Нет кэша — подключитесь и обновите</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="339"/>
+        <location filename="../src/streams/stream-browser.cpp" line="349"/>
         <source>No stations — click Refresh to load</source>
         <translation>Нет станций — нажмите «Обновить» для загрузки</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="344"/>
+        <location filename="../src/streams/stream-browser.cpp" line="354"/>
         <source>%1 stations (%2 dead) | %3 genres, %4 countries, %5 languages</source>
         <translation>%1 станций (%2 мёртвых) | %3 жанров, %4 стран, %5 языков</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="517"/>
+        <location filename="../src/streams/stream-browser.cpp" line="527"/>
         <source>Search in %1: %2 — %3 matching stations</source>
         <translation>Поиск в %1: %2 — подходящих станций: %3</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="547"/>
+        <location filename="../src/streams/stream-browser.cpp" line="569"/>
+        <source>⋯ Checking…</source>
+        <translation>⋯ Проверка…</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="618"/>
+        <source>Nothing can be refreshed:
+
+%1</source>
+        <translation>Нечего обновлять:
+
+%1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="628"/>
+        <source>Some sources are unavailable:
+
+%1
+
+</source>
+        <translation>Некоторые источники недоступны:
+
+%1
+
+</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="630"/>
+        <source>Refreshing anyway will update both remaining sources.</source>
+        <translation>Если обновить всё равно, обновятся оба уцелевших источника.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="632"/>
+        <source>Refreshing anyway will update radio-browser.info only.</source>
+        <translation>Если обновить всё равно, обновится только radio-browser.info.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="634"/>
+        <source>Refreshing anyway will re-scan the local M3U catalog only.</source>
+        <translation>Если обновить всё равно, будет заново просканирован только локальный каталог M3U.</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="635"/>
+        <source>
+
+Continue?</source>
+        <translation>
+
+Продолжить?</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="637"/>
         <source>Refresh will re-fetch all stations and facets from
 radio-browser.info and re-scan local M3U files.
 
@@ -2561,7 +2698,7 @@ Existing data will be replaced. Continue?</source>
         <translation>Обновление заново загрузит все станции и категории с radio-browser.info и заново отсканирует локальные файлы M3U. Существующие данные будут заменены. Продолжить?</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="551"/>
+        <location filename="../src/streams/stream-browser.cpp" line="641"/>
         <source>
 
 The M3U catalog is missing. Cloning it into
@@ -2570,59 +2707,80 @@ downloads about 2.4 GB and takes several minutes.</source>
         <translation>Каталог M3U отсутствует. Клонирование в %1 скачает около 2,4 ГБ и займёт несколько минут.</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="558"/>
+        <location filename="../src/streams/stream-browser.cpp" line="617"/>
+        <location filename="../src/streams/stream-browser.cpp" line="647"/>
         <source>Refresh Stream Database</source>
         <translation>Обновить базу потоков</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="574"/>
+        <location filename="../src/streams/stream-browser.cpp" line="663"/>
         <source>⟳ Loading…</source>
         <translation>⟳ Загрузка…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="575"/>
+        <location filename="../src/streams/stream-browser.cpp" line="667"/>
+        <source>radio-browser</source>
+        <translation>radio-browser</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="669"/>
+        <source>M3U catalog</source>
+        <translation>каталог M3U</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="671"/>
+        <source>M3U update</source>
+        <translation>обновление M3U</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="672"/>
         <source>Refreshing stream database…</source>
         <translation>Обновляем базу потоков…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="585"/>
+        <location filename="../src/streams/stream-browser.cpp" line="673"/>
+        <source>Refreshing stream database… skipped: %1</source>
+        <translation>Обновление базы стримов… пропущено: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="689"/>
         <source>Clear Stream Database</source>
         <translation>Очистить базу потоков</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="586"/>
+        <location filename="../src/streams/stream-browser.cpp" line="690"/>
         <source>Delete all cached stations, facets, and metadata?
 Data will be re-fetched on the next refresh.</source>
         <translation>Удалить все кэшированные станции, категории и метаданные? При следующем обновлении всё будет загружено заново.</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="595"/>
+        <location filename="../src/streams/stream-browser.cpp" line="699"/>
         <source>Clearing database…</source>
         <translation>Очищаем базу…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="614"/>
+        <location filename="../src/streams/stream-browser.cpp" line="718"/>
         <source>Stream database cleared — click Refresh to load</source>
         <translation>База потоков очищена — нажмите «Обновить» для загрузки</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="626"/>
-        <location filename="../src/streams/stream-browser.cpp" line="635"/>
+        <location filename="../src/streams/stream-browser.cpp" line="730"/>
+        <location filename="../src/streams/stream-browser.cpp" line="739"/>
         <source>✕ Cancel</source>
         <translation>✕ Отмена</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="641"/>
+        <location filename="../src/streams/stream-browser.cpp" line="745"/>
         <source>Validating: %1 / %2</source>
         <translation>Проверка: %1 / %2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="663"/>
+        <location filename="../src/streams/stream-browser.cpp" line="767"/>
         <source>Nothing to check — no station is due for validation yet</source>
         <translation>Нечего проверять — ни одна станция ещё не созрела</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="666"/>
+        <location filename="../src/streams/stream-browser.cpp" line="770"/>
         <source>Checked %1 of %2 stations — %3 dead in cache</source>
         <translation>Проверено %1 из %2 станций — мёртвых в кэше: %3</translation>
     </message>
@@ -2635,117 +2793,142 @@ Data will be re-fetched on the next refresh.</source>
         <translation type="vanished">Проверка завершена</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="694"/>
+        <location filename="../src/streams/stream-browser.cpp" line="798"/>
         <source>%1: %2 — showing %3 of %4 stations (random sample)</source>
         <translation>%1: %2 — показано %3 из %4 станций (случайная выборка)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="698"/>
+        <location filename="../src/streams/stream-browser.cpp" line="802"/>
         <source>%1: %2 — %3 stations</source>
         <translation>%1: %2 — %3 станций</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="734"/>
+        <location filename="../src/streams/stream-browser.cpp" line="838"/>
         <source>Refreshing… %1 task(s) remaining</source>
         <translation>Обновление… осталось задач: %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="741"/>
+        <location filename="../src/streams/stream-browser.cpp" line="845"/>
         <source>Refreshing stations…</source>
         <translation>Обновляем станции…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="760"/>
+        <location filename="../src/streams/stream-browser.cpp" line="864"/>
         <source>Fetching stations…</source>
         <translation>Загружаем станции…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="777"/>
+        <location filename="../src/streams/stream-browser.cpp" line="881"/>
         <source>Fetching stations… %1 / %2 (%3%)</source>
         <translation>Загружаем станции… %1 / %2 (%3%)</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="782"/>
+        <location filename="../src/streams/stream-browser.cpp" line="886"/>
         <source>Fetching stations… %1</source>
         <translation>Загружаем станции… %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="820"/>
+        <location filename="../src/streams/stream-browser.cpp" line="924"/>
         <source>Writing %1 stations to database…</source>
         <translation>Записываем %1 станций в базу…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="840"/>
+        <location filename="../src/streams/stream-browser.cpp" line="943"/>
+        <source>M3U catalog source unavailable — skipped</source>
+        <translation>Источник каталога M3U недоступен — пропущено</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="949"/>
         <source>M3U catalog missing — skipped</source>
         <translation>Каталог M3U отсутствует — пропущен</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="844"/>
+        <location filename="../src/streams/stream-browser.cpp" line="953"/>
         <source>Cloning M3U catalog (2.4 GB)…</source>
         <translation>Клонируем каталог M3U (2,4 ГБ)…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="847"/>
+        <location filename="../src/streams/stream-browser.cpp" line="956"/>
         <source>M3U clone failed — check network</source>
         <translation>Не удалось клонировать M3U — проверьте сеть</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="853"/>
+        <location filename="../src/streams/stream-browser.cpp" line="966"/>
+        <source>M3U catalog not updated — scanning what is on disk</source>
+        <translation>Каталог M3U не обновлён — сканируется то, что лежит на диске</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="971"/>
         <source>Updating M3U catalog…</source>
         <translation>Обновляем каталог M3U…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="873"/>
+        <location filename="../src/streams/stream-browser.cpp" line="991"/>
         <source> · radio-browser fetch incomplete</source>
         <translation> · данные radio-browser загружены не полностью</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="875"/>
+        <location filename="../src/streams/stream-browser.cpp" line="993"/>
         <source> · %1 request(s) retried</source>
         <translation> · повторено запросов: %1</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="886"/>
+        <location filename="../src/streams/stream-browser.cpp" line="997"/>
+        <source> · radio-browser skipped</source>
+        <translation> · radio-browser пропущен</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="999"/>
+        <source> · M3U skipped</source>
+        <translation> · M3U пропущен</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="1001"/>
+        <source> · M3U not updated</source>
+        <translation> · M3U не обновлён</translation>
+    </message>
+    <message>
+        <location filename="../src/streams/stream-browser.cpp" line="1012"/>
         <source>Loaded — %1 stations (❐ deep scan in progress…)%2</source>
         <translation>Загружено — %1 станций (❐ идёт глубокое сканирование…)%2</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="902"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1028"/>
         <source>Loaded — %1 stations, %2 genres%3</source>
         <translation>Загружено — %1 станций, %2 жанров%3</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="911"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1037"/>
         <source>Refresh complete</source>
         <translation>Обновление завершено</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="942"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1068"/>
         <source>Parsing genre files…</source>
         <translation>Разбираем файлы жанров…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="969"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1095"/>
         <source>Genre stations loaded — scanning subdirectories in background…</source>
         <translation>Станции по жанрам загружены — вложенные каталоги сканируются в фоне…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1319"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1445"/>
         <source>Scanning M3U files…</source>
         <translation>Сканируем файлы M3U…</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1426"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1552"/>
         <source>Scanning M3U files… %1 / %2 stations</source>
         <translation>Сканируем файлы M3U… %1 / %2 станций</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.cpp" line="1474"/>
+        <location filename="../src/streams/stream-browser.cpp" line="1600"/>
         <source>M3U scan done — %1 stations total</source>
         <translation>Сканирование M3U завершено — всего %1 станций</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-browser.h" line="67"/>
+        <location filename="../src/streams/stream-browser.h" line="68"/>
         <source>Streams</source>
         <translation>Потоки</translation>
     </message>
@@ -2857,6 +3040,14 @@ Data will be re-fetched on the next refresh.</source>
         <location filename="../src/streams/stream-cache-validator.cpp" line="395"/>
         <source>Network errors — validation paused, retrying in %1 s</source>
         <translation>Сетевые ошибки — проверка приостановлена, повтор через %1 с</translation>
+    </message>
+</context>
+<context>
+    <name>StreamPreflight</name>
+    <message>
+        <location filename="../src/streams/stream-preflight.cpp" line="221"/>
+        <source>no answer in time — skipped</source>
+        <translation>нет ответа вовремя — пропущено</translation>
     </message>
 </context>
 <context>

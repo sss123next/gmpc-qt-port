@@ -597,6 +597,38 @@ target_link_libraries(test-stream-cache-validator PRIVATE Qt6::Core Qt6::Gui Qt6
 target_include_directories(test-stream-cache-validator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-stream-cache-validator COMMAND test-stream-cache-validator)
 
+# ── Каркас предпроверок: порядок, зависимости, тайм-аут ──────────────────────
+
+add_executable(test-preflight test-preflight.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/preflight.cpp)
+target_link_libraries(test-preflight PRIVATE Qt6::Core
+    doctest::doctest)
+target_include_directories(test-preflight PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-preflight COMMAND test-preflight)
+
+# ── Предпроверка обновления стримов сквозь настоящий интерфейс ───────────────
+# Тот же каркас, но проверенный на живом StreamBrowser: нажатие кнопки, отчёт
+# регистра и текст модального диалога. Источники стримов линкуются целиком —
+# браузер без них не собирается; внешней сети тест не трогает (см. комментарий
+# в самом файле).
+
+add_executable(test-stream-preflight test-stream-preflight.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/preflight.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-browser-station-model.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-cache-validator.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
+)
+target_link_libraries(test-stream-preflight PRIVATE testcore
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Concurrent
+    PkgConfig::SQLITE3 doctest::doctest)
+target_include_directories(test-stream-preflight PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-preflight COMMAND test-stream-preflight)
+
 # ── StatusBar / ControlBar: различие файла и потока в интерфейсе ─────────────
 # Оба теста про виджеты, но без сети и MPD: состояние подаётся готовым Status.
 

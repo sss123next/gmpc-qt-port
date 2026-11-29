@@ -34,6 +34,7 @@ class LocalM3uCatalog;
 class StreamCacheValidator;
 class StreamBrowserModel;
 class StreamBrowserStationModel;
+class PreflightReport;
 struct RawStation;
 struct CachedStation;
 
@@ -105,7 +106,15 @@ private:
     void setupUi();
     void loadStationsForFacet(const QString &kind, const QString &value,
                               int totalCount = 0);
+    /// Предпроверка перед обновлением: жив ли каждый источник.  Ответ
+    /// приходит в confirmRefresh() — там и решение.
+    void runRefreshPreflight();
+    /// Диалог «что удалось, что нет, продолжаем?».  Здесь же рождаются
+    /// флаги apiAllowed_/m3uScanAllowed_/m3uGitAllowed_.
+    void confirmRefresh(const PreflightReport &report);
     void refreshCacheFromAllSources();
+    /// Каталог M3U на диске (там же, где его заведёт cloneAsync).
+    QString m3uRootDir() const;
     /// Set the tab label and mirror the line into the window status bar.
     void announce(const QString &text, int timeoutMs = 6000);
     /// Lock/unlock the toolbar actions that must not overlap a refresh.
@@ -168,6 +177,11 @@ private:
     bool refreshing_ = false;
     bool deepScanPending_ = false;   ///< Phase 2 deep scan is running in background
     bool m3uCloneApproved_ = false;  ///< This refresh was confirmed with the clone in view
+    /// Разрешение на источник по итогам предпроверки этого обновления.
+    /// Отказ по источнику, не по всему обновлению: жив один — обновляем его.
+    bool apiAllowed_ = true;
+    bool m3uScanAllowed_ = true;
+    bool m3uGitAllowed_ = true;
     qint64 apiTotalExpected_ = 0;    ///< Server's station count, 0 when unknown
     int apiRetries_ = 0;             ///< Requests retried by the API client
     bool apiFetchFailed_ = false;    ///< A request gave up — cache is partial

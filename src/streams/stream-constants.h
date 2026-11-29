@@ -51,6 +51,14 @@ inline constexpr int kStreamHeadProbeTimeoutMs = 10000;
 /// server that accepts the request and then never answers it.
 inline constexpr int kStreamGetProbeTimeoutMs = 5000;
 
+/// Timeout of the pre-flight GET to /json/stats.  Measured live: 0.39 s, so
+/// five seconds is a generous ceiling for a cold DNS cache.
+inline constexpr int kStreamPreflightApiTimeoutMs = 5000;
+
+/// Timeout of `git ls-remote` in the pre-flight.  Measured: 0.67 s live,
+/// 3.8 s when GitHub answers with 401 and git gives up on the prompt.
+inline constexpr int kStreamPreflightGitTimeoutMs = 20000;
+
 /// Purge dead stations older than this many days.
 inline constexpr int kStreamPurgeDeadDays = 30;
 

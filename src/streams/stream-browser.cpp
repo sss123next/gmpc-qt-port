@@ -17,8 +17,10 @@
 #include "radio-browser-api.h"
 #include "local-m3u-catalog.h"
 #include "stream-constants.h"
+#include "stream-preflight.h"
 #include "core/config.h"
 #include "core/mpd-commands.h"
+#include "core/preflight.h"
 
 #include <QVBoxLayout>
 #include <QDateTime>
@@ -42,6 +44,7 @@
 #include <QFileInfo>
 #include <QCryptographicHash>
 #include <QtConcurrent>
+#include <QDebug>
 #include <QThreadPool>
 #include <QMutex>
 #include <QWaitCondition>
@@ -546,28 +549,107 @@ void StreamBrowser::onRefreshClicked()
     if (refreshing_) return;
     if (!cache_) return;
 
-    const bool m3uMissing = m3u_ && !m3u_->isCloned();
+    // Прежде чем обещать пользователю «обновило и молча не доделало» — 
+    // спросить окружение: жив ли каждый источник, жив ли git.  Ответит
+    // confirmRefresh().
+    runRefreshPreflight();
+}
 
-    // Confirm when the cache holds data, and always before a first clone:
-    // the M3U catalog is 2.4 GB of the user's disk, never download it quietly.
-    if (cache_->hasData() || m3uMissing) {
-        QString msg = tr("Refresh will re-fetch all stations and facets from\n"
-                         "radio-browser.info and re-scan local M3U files.\n\n"
-                         "Existing data will be replaced. Continue?");
+void StreamBrowser::runRefreshPreflight()
+{
+    auto *runner = new PreflightRunner(this);
+    const QString m3uRoot = m3u_ && !m3u_->rootDir().isEmpty()
+        ? m3u_->rootDir() : LocalM3uCatalog::defaultRootDir();
+    addStreamRefreshChecks(*runner, api_ ? api_->baseUrl() : QString(),
+                           m3u_, m3u_ && m3u_->isCloned());
+    connect(runner, &PreflightRunner::finished, this, [this, runner]() {
+        confirmRefresh(runner->report());
+        runner->deleteLater();
+    });
+    refreshBtn_->setText(tr("\u22ef Checking\u2026"));
+    runner->start();
+}
+
+void StreamBrowser::confirmRefresh(const PreflightReport &report)
+{
+    refreshBtn_->setText(tr("\u21bb Refresh"));
+    if (refreshing_)
+        return;
+
+    // Политика «отказ по источнику, не по всему»: источник в Ok или Degraded
+    // идёт в дело, Fatal — вычёркивается.  Degraded для M3U — это «репозиторий
+    // недоступен, зато клон лежит на диске»: сканируем то, что есть, и вторично
+    // в сеть не лезем.
+    const auto apiVerdict = report.verdictOf(kCheckRadioBrowserApi);
+    const auto gitVerdict = report.verdictOf(kCheckGit);
+    const auto m3uVerdict = report.verdictOf(kCheckM3uRepo);
+
+    // В диалог идёт перевод, в лог — сырая деталь (URL → код ответа, путь
+    // git, вывод команды): именно её приносят, когда «что-то не обновилось».
+    for (const PreflightFinding &f : report.findings()) {
+        qDebug().noquote() << QStringLiteral("preflight %1: %2%3")
+                              .arg(f.name,
+                                   f.problem.isEmpty() ? QStringLiteral("ok") : f.problem)
+                              .arg(f.technical.isEmpty()
+                                       ? QString()
+                                       : QStringLiteral("  [%1]").arg(f.technical));
+    }
+
+    apiAllowed_ = api_ && apiVerdict != PreflightVerdict::Fatal
+                  && apiVerdict != PreflightVerdict::Skipped;
+    // Сканировать есть что, когда клон уже лежит на диске: git нужен только
+    // чтобы подтянуть его, а не чтобы прочитать.  Без клона источник живёт
+    // ровно до недоступности репозитория — клонять нечем.
+    const bool cloneOnDisk = m3u_ && m3u_->isCloned();
+    m3uScanAllowed_ = !m3u_ || cloneOnDisk
+                      || (m3uVerdict != PreflightVerdict::Fatal
+                          && m3uVerdict != PreflightVerdict::Skipped);
+    // Подтягивание из GitHub — только когда репозиторий отвечал.  При Degraded
+    // он как раз не отвечал: обещать в диалоге «сканируем, как лежит», и всё
+    // равно лезть за свежаком значит врать дважды и ждать тайм-аут вдвойне.
+    m3uGitAllowed_ = !m3u_ || (gitVerdict == PreflightVerdict::Ok
+                               && m3uVerdict == PreflightVerdict::Ok);
+
+    const QStringList problems = report.problemLines();
+
+    // Нет решительно нечего обновлять — предлагать нечего.
+    if (!apiAllowed_ && !m3uScanAllowed_) {
+        QMessageBox::warning(this, tr("Refresh Stream Database"),
+                             tr("Nothing can be refreshed:\n\n%1")
+                                 .arg(problems.join(QStringLiteral("\n"))));
+        return;
+    }
+
+    const bool m3uMissing = m3u_ && !m3u_->isCloned();
+    QString msg;
+    if (!problems.isEmpty()) {
+        // Часть источников лежит — говорим о этом в том же окне, где просим
+        // согласие: одно решение вместо двух, и видно, от чего отказываемся.
+        msg = tr("Some sources are unavailable:\n\n%1\n\n").arg(problems.join(QStringLiteral("\n")));
+        if (apiAllowed_ && m3uScanAllowed_)
+            msg += tr("Refreshing anyway will update both remaining sources.");
+        else if (apiAllowed_)
+            msg += tr("Refreshing anyway will update radio-browser.info only.");
+        else
+            msg += tr("Refreshing anyway will re-scan the local M3U catalog only.");
+        msg += tr("\n\nContinue?");
+    } else {
+        msg = tr("Refresh will re-fetch all stations and facets from\n"
+                 "radio-browser.info and re-scan local M3U files.\n\n"
+                 "Existing data will be replaced. Continue?");
         if (m3uMissing)
             msg += tr("\n\nThe M3U catalog is missing. Cloning it into\n%1\n"
                       "downloads about 2.4 GB and takes several minutes.")
-                       .arg(m3u_->rootDir().isEmpty()
-                                ? LocalM3uCatalog::defaultRootDir()
-                                : m3u_->rootDir());
-
-        const auto btn = QMessageBox::question(
-            this, tr("Refresh Stream Database"), msg,
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (btn != QMessageBox::Yes)
-            return;
+                       .arg(m3uRootDir());
     }
-    m3uCloneApproved_ = m3uMissing;
+
+    const auto btn = QMessageBox::question(
+        this, tr("Refresh Stream Database"), msg,
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (btn != QMessageBox::Yes)
+        return;
+
+    m3uCloneApproved_ = m3uMissing && m3uGitAllowed_;
     apiTotalExpected_ = 0;
     apiRetries_ = 0;
     apiFetchFailed_ = false;
@@ -579,9 +661,24 @@ void StreamBrowser::onRefreshClicked()
     refreshing_ = true;
     setBusyUi(true);
     refreshBtn_->setText(tr("⟳ Loading…"));
-    announce(tr("Refreshing stream database…"));
+
+    QStringList skipped;
+    if (!apiAllowed_)
+        skipped << tr("radio-browser");
+    if (!m3uScanAllowed_)
+        skipped << tr("M3U catalog");
+    else if (!m3uGitAllowed_)
+        skipped << tr("M3U update");
+    announce(skipped.isEmpty() ? tr("Refreshing stream database…")
+        : tr("Refreshing stream database… skipped: %1").arg(skipped.join(QStringLiteral(", "))));
 
     refreshCacheFromAllSources();
+}
+
+QString StreamBrowser::m3uRootDir() const
+{
+    return m3u_ && !m3u_->rootDir().isEmpty()
+        ? m3u_->rootDir() : LocalM3uCatalog::defaultRootDir();
 }
 
 void StreamBrowser::onClearClicked()
@@ -725,8 +822,8 @@ void StreamBrowser::refreshCacheFromAllSources()
     // This avoids a race where API facet writes overwrite the correct
     // counts produced by recountFacets() after the deep scan.
     int tasksTotal = 0;
-    if (api_) tasksTotal += 1;  // stations
-    tasksTotal++;  // M3U fast scan
+    if (api_ && apiAllowed_) tasksTotal += 1;  // stations
+    tasksTotal++;  // M3U fast scan (its skip paths report immediately)
 
     struct RefreshState {
         int remaining;
@@ -750,7 +847,7 @@ void StreamBrowser::refreshCacheFromAllSources()
     // ── Radio-Browser API — the whole index, paged.  Writes are offloaded to
     // QThreadPool via QtConcurrent::run; the main thread is never blocked by
     // SQLite I/O. ────────────────────────────────────────────────────────────
-    if (api_) {
+    if (api_ && apiAllowed_) {
         // One cheap request buys a denominator for the fetch counter.  It is
         // enqueued ahead of the walk and the queue is FIFO with one in-flight
         // request, so the answer lands before the first page.  A failure leaves
@@ -842,6 +939,11 @@ void StreamBrowser::refreshCacheFromAllSources()
     // ── M3U: git first (nothing else in the app ever created the clone),
     // then the file scan (Phases 1+2). ───────────────────────────────────────
     if (m3u_) {
+        if (!m3uScanAllowed_) {
+            announce(tr("M3U catalog source unavailable — skipped"));
+            onTaskDone();
+            return;
+        }
         if (!m3u_->isCloned()) {
             if (!m3uCloneApproved_) {
                 announce(tr("M3U catalog missing — skipped"));
@@ -854,6 +956,15 @@ void StreamBrowser::refreshCacheFromAllSources()
                     announce(tr("M3U clone failed — check network"), 10000);
                 startM3uScan(onTaskDone);
             });
+            return;
+        }
+
+        if (!m3uGitAllowed_) {
+            // Git не ответил — но на диске уже лежит клон, и он годится
+            // ровно так, как есть.  Притворяться, что подтянули свежачок,
+            // не будем: об этом скажет итоговая строка.
+            announce(tr("M3U catalog not updated — scanning what is on disk"));
+            startM3uScan(onTaskDone);
             return;
         }
 
@@ -880,6 +991,14 @@ void StreamBrowser::onRefreshComplete()
         caveat += tr(" \u00b7 radio-browser fetch incomplete");
     if (apiRetries_ > 0)
         caveat += tr(" \u00b7 %1 request(s) retried").arg(apiRetries_);
+    // Предпроверка отказала по источнику — итоговое число не должно притворяться
+    // полным результатом.
+    if (api_ && !apiAllowed_)
+        caveat += tr(" \u00b7 radio-browser skipped");
+    if (m3u_ && !m3uScanAllowed_)
+        caveat += tr(" \u00b7 M3U skipped");
+    else if (m3u_ && !m3uGitAllowed_)
+        caveat += tr(" \u00b7 M3U not updated");
 
     treeModel_->refresh();
 
