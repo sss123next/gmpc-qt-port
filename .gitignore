@@ -61,6 +61,8 @@ translations/*.qm
 
 # ── Local read-only clones of upstream sources (see .analysis/README.md) ──────
 .analysis/
+# Original gmpc (GTK2, 2011) sources — reference material for the port, not ours
+gmpc-orig/
 
 # ── macOS ──────────────────────────────────────────────────────────────────────
 .DS_Store
