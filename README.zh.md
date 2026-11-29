@@ -2,6 +2,8 @@
 
 **G**nome **M**usic **P**layer **C**lient —— 重生在 Qt 之上。
 
+[🪟 Windows 上手指南（从零到出声）](./docs/windows.zh.md)
+
 ![gmpc-qt](scr.png)
 
 [gmpc](https://github.com/nicklan/gmpc)（GNOME Music Player Client，最后一个稳定版发布于 2011 年）的 **Qt6** 和 **C++20** 移植版本。代码大部分由 LLM 生成，在键盘前的人类（不总是）敏锐的指导下完成。

@@ -2,7 +2,7 @@
 
 **G**nome **M**usic **P**layer **C**lient — перерождённый в Qt.
 
-[🇨🇳 中文](./README.zh.md)
+[🇨🇳 中文](./README.zh.md) · [🪟 Windows: с нуля до звука](./docs/windows.md)
 
 ![gmpc-qt](scr.png)
 
