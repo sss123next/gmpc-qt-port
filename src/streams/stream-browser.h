@@ -12,8 +12,9 @@
  * toolbar.
  *
  * The Online branch holds the user's saved searches: a query is asked of every
- * service in kOnlineServices, the answers are deduplicated by URL and stored as
- * a snapshot (searches / search_stations), so the node still has its stations
+ * online catalog the registry lists and the settings leave switched on
+ * (OnlineCatalogList), the answers are deduplicated by URL and stored as a
+ * snapshot (searches / search_stations), so the node still has its stations
  * after a restart and without the network.  The other three branches are facets
  * computed from whatever is in the cache.
  *
@@ -44,6 +45,7 @@
 class MpdCommands;
 class StreamCache;
 class RadioBrowserApi;
+class OnlineCatalogList;
 class StreamCacheValidator;
 class StreamBrowserModel;
 class StreamBrowserStationModel;
@@ -84,11 +86,18 @@ public:
      *  @param conn   MPD connection (for connection state).
      *  @param cmds   MPD commands (for queueing stations).
      *  @param cache  Shared station cache.
-     *  @param api    Radio-browser.info API client.
+     *  @param api    Radio-browser.info API client.  Нужен не поиску, а
+     *               оптовому индексу: полный обход и фасеты умеет только
+     *               radio-browser, и он же вызывается напрямую.  Поиск же
+     *               смотрит на @p catalogs и не знает, кто в нём стоит.
+     *  @param catalogs Онлайн-каталоги, которых спрашивает поиск, и что из них
+     *               выключено.  nullptr — искать негде: поиск отвечает
+     *               «нечего спрашивать», а не молча падает.
      *  @param m3u    Local M3U catalog scanner.
      *  @param parent Qt parent widget. */
     explicit StreamBrowser(Connection *conn, MpdCommands *cmds,
                           StreamCache *cache, RadioBrowserApi *api,
+                          OnlineCatalogList *catalogs,
                           LocalM3uCatalog *m3u,
                           QWidget *parent = nullptr);
     ~StreamBrowser() override;
@@ -172,11 +181,11 @@ private:
         Network,
     };
 
-    /** @brief Asks every service in the registry for @p query and stores the
-     *         answer as that query's snapshot.
+    /** @brief Asks every switched-on catalog of OnlineCatalogList for @p query
+     *         and stores the answer as that query's snapshot.
      *  @param done  Called on the main thread once the answer is in: whether a
      *               snapshot was written and which search it belongs to.  When
-     *               no service answered nothing is written at all, so a failed
+     *               no catalog answered nothing is written at all, so a failed
      *               refresh leaves the previous snapshot alone.
      *  @param mode  CacheFirst serves an existing snapshot straight from SQLite
      *               and asks nothing of the network; Network always re-asks and
@@ -236,6 +245,9 @@ private:
     MpdCommands *cmds_ = nullptr;
     StreamCache *cache_ = nullptr;
     RadioBrowserApi *api_ = nullptr;
+    /// Онлайн-каталоги поиска.  Не владеется: их держит MainWindow, которому
+    /// они переживают и это окно, и панель источников.
+    OnlineCatalogList *catalogs_ = nullptr;
     LocalM3uCatalog *m3u_ = nullptr;
 
     // Models
@@ -287,7 +299,6 @@ private:
 
     // Online search state
     bool onlineSearching_ = false;      ///< one query in flight at a time
-    bool onlineServiceFailed_ = false;  ///< a service gave up while it was running
     int activeSearchId_ = 0;            ///< whose snapshot the table is showing
     /// Строк в этом снимке до фильтра — знаменатель «n из m», чтобы не перечитывать
     /// БД на каждое нажатие клавиши в поле фильтра.

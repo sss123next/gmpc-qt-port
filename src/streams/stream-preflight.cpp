@@ -6,6 +6,7 @@
 #include "stream-preflight.h"
 
 #include "local-m3u-catalog.h"
+#include "station-source.h"   // StationSource::probeUrl — по нему и проверяем каталог
 #include "stream-constants.h"
 
 #include <QCoreApplication>
@@ -20,32 +21,42 @@
 
 namespace {
 
-/// Жив ли radio-browser.  GET, не HEAD: на /json/stats HEAD отвечает 404,
-/// а источник при этом совершенно живой.
-class RadioBrowserCheck final : public PreflightCheck
+/// Отвечает ли онлайн-каталог.  Проверка одна на каталог из реестра: каталоги
+/// живут на разных машинах и отказывают независимо, а «интернета нет» и
+/// «SomaFM лежит» — разные новости и разные последствия для обновления.
+///
+/// Стучимся в probeUrl(), а не в baseUrl(): GET в корень — это страница для
+/// людей, а тяжёлый эндпоинт жалко тратить на постучаться (yp.xml отвечает на
+/// HEAD 404, оставаясь живым, и весит 9.4 МБ).  GET, не HEAD: /json/stats на
+/// HEAD тоже отвечает 404 при живом источнике.
+class CatalogCheck final : public PreflightCheck
 {
     Q_OBJECT
 public:
-    explicit RadioBrowserCheck(QString baseUrl) : baseUrl_(std::move(baseUrl)) {}
+    CatalogCheck(QString name, QString label, QString probeUrl)
+        : name_(std::move(name)), label_(std::move(label)), probeUrl_(std::move(probeUrl))
+    {
+    }
 
-    QString name() const override { return QString::fromLatin1(kCheckRadioBrowserApi); }
-    QString label() const override { return tr("Radio-Browser API"); }
+    QString name() const override { return name_; }
+    QString label() const override { return label_; }
 
     void run(std::function<void(PreflightFinding)> reply) override
     {
         PreflightFinding f;
         f.name = name();
         f.label = label();
-        if (baseUrl_.isEmpty()) {
+        if (probeUrl_.isEmpty()) {
             f.verdict = PreflightVerdict::Fatal;
             f.problem = tr("no endpoint to ask");
-            f.remedy = tr("This run was given no radio-browser address, so there is "
-                          "nothing to refresh there.");
+            f.remedy = tr("This run was given no address for %1, so there is "
+                          "nothing to refresh there.")
+                           .arg(label_);
             reply(f);
             return;
         }
 
-        QNetworkRequest req{QUrl(baseUrl_ + QStringLiteral("/json/stats"))};
+        QNetworkRequest req{QUrl(probeUrl_)};
         req.setTransferTimeout(kStreamPreflightApiTimeoutMs);
         req.setHeader(QNetworkRequest::UserAgentHeader,
                       QString::fromLatin1(kStreamUserAgent));
@@ -75,8 +86,9 @@ public:
                     } else {
                         f.verdict = PreflightVerdict::Fatal;
                         f.problem = tr("server unreachable");
-                        f.remedy = tr("Either there is no network, or radio-browser.info "
-                                      "is down. Refresh again once the link is back.");
+                        f.remedy = tr("Either there is no network, or %1 is down. "
+                                      "Refresh again once the link is back.")
+                                       .arg(label());
                     }
                     r->deleteLater();
                     nam->deleteLater();
@@ -86,7 +98,9 @@ public:
     }
 
 private:
-    QString baseUrl_;
+    QString name_;
+    QString label_;
+    QString probeUrl_;
 };
 
 /// Есть ли git в PATH — на нём держится весь источник M3U.
@@ -219,7 +233,7 @@ private:
 
 } // namespace
 
-void addStreamRefreshChecks(PreflightRunner &runner, const QString &apiBaseUrl,
+void addStreamRefreshChecks(PreflightRunner &runner, const OnlineCatalogList &catalogs,
                            LocalM3uCatalog *m3u, const QStringList &only)
 {
     // Текст для проверки, не успевшей ответить, переводит вызывающий: каркас
@@ -242,8 +256,22 @@ void addStreamRefreshChecks(PreflightRunner &runner, const QString &apiBaseUrl,
     // git ставится всегда: он синхронный, а репозитории на него завязаны —
     // без него регистр пропустил бы каждую проверку молча.
     runner.add(std::make_unique<GitToolCheck>());
-    if (wanted(QString::fromLatin1(kCheckRadioBrowserApi)))
-        runner.add(std::make_unique<RadioBrowserCheck>(apiBaseUrl));
+
+    // Онлайн-каталоги: свой вопрос каждому, адрес диктует сам каталог.
+    // Молча выключенный источник в прогоне обновления не участвует — его
+    // отсутствие не новость для пользователя, который именно его и выключил.
+    int services = 0;
+    for (StationSource *src : catalogs.sources()) {
+        if (!src)
+            continue;
+        const QString service = QString::fromLatin1(src->serviceName());
+        const QString check = streamServiceCheckName(service);
+        if (!(all ? catalogs.isEnabled(service) : wanted(check)))
+            continue;
+        runner.add(std::make_unique<CatalogCheck>(
+            check, streamServiceLabel(service), src->probeUrl()));
+        ++services;
+    }
 
     int repos = 0;
     for (const LocalM3uCatalog::Clone &c : clones) {
@@ -255,11 +283,12 @@ void addStreamRefreshChecks(PreflightRunner &runner, const QString &apiBaseUrl,
 
     // Запас на весь прогон, а не на проверку: регистр идёт последовательно, и
     // его watchdog снимает с себя прогон целиком.  Каждая ls-remote убивается
-    // своим таймером, поэтому худший прогон — это API плюс каждый репозиторий
-    // по максимуму; плюс секунда на поиск git по PATH и запуск процесса.
-    // Без этого три репозитория в подвешенной сети ловили бы Skipped на
-    // последних, не успев даже попытаться.
-    runner.setTimeoutMs(kStreamPreflightApiTimeoutMs
+    // своим таймером, поэтому худший прогон — это каждый каталог и каждый
+    // репозиторий по максимуму; плюс секунда на поиск git по PATH и запуск
+    // процесса.  Без этого три репозитория в подвешенной сети ловили бы Skipped
+    // на последних, не успев даже попытаться — с каталогами то же самое, только
+    // их теперь трое.
+    runner.setTimeoutMs(kStreamPreflightApiTimeoutMs * services
                         + kStreamPreflightGitTimeoutMs * (repos + 1) + 1000);
 }
 

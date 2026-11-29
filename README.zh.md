@@ -29,7 +29,7 @@
   - **搜索** — 全文搜索，带历史记录（Ctrl+↑/↓），实时搜索（回车或随输入即时搜索），结果窗口与排序
   - **播放列表编辑** — 管理已保存的播放列表（新建/重命名/删除，拖拽排序，双击播放）
   - **流媒体（Streams）** — 流媒体管理器：本地 SQLite 电台目录、分面导航、可保存的
-    在线搜索、多个 M3U 来源、刷新与存活校验。详见「流媒体管理器」一节
+    多目录在线搜索、多个 M3U 来源、刷新与存活校验。详见「流媒体管理器」一节
   - **正在播放** — 独立页面，大尺寸封面，元数据标签页（信息/艺术家/专辑/技术信息）和歌词
 
 ### 流媒体管理器
@@ -58,16 +58,18 @@
   只在客户端切分已经载入表格的内容，一个请求也不发。输入方式与其他输入框共用
   search-as-you-type 设置，回车永远有效。状态栏显示「n / m」；离开节点即清空。
 - **在线搜索与已保存的搜索** — `Online > <查询>` 节点不是「输入历史」，而是数据库里的
-  一行：radio-browser.info 应答的快照存放在 `searches` / `search_stations` 两张表里，带
-  `ON DELETE CASCADE`，所以搜索跨重启保留、离线也能打开。请求根本不带 `limit`
-  （`kStreamApiNoLimit`），快照就是服务器单次应答能给出的全部（radio-browser 为 10000
+  一行：**所有启用的目录**的应答快照存放在 `searches` / `search_stations` 两张表里，带
+  `ON DELETE CASCADE`，所以搜索跨重启保留、离线也能打开。问题发给每个启用的目录，应答
+  拼接在一起，重复的 URL 会被合并 —— 既合并同一次应答里的，也合并不同目录之间的：
+  两个目录都声称拥有的电台只占一行。请求根本不带 `limit`
+  （`kStreamApiNoLimit`），快照就是每个服务单次应答能给出的全部（radio-browser 为 10000
   行）。对问过的文本再按回车只会从 SQLite 读快照，一个请求也不花；要上网的只有节点上的
   `↻ Update` 与根上的 `↻ Update all`，别无其他。
-  重复查询整体替换快照，同一次应答里重复的 URL 会被合并。
+  重复查询整体替换快照。
   节点的右键菜单是「↻ Update」和「✕ Delete」（级联，连同快照一起）；`Online` 根上还有
-  「↻ Update all」，各请求按 `kStreamApiMinDelayMs`（200 毫秒）间隔顺序发出，预检得到的
-  API 结论整轮复用，不会每个搜索都重新问一次。服务不可用时既不新建节点也不动旧快照：
-  刷新不会让情况比原来更糟。
+  「↻ Update all」，各请求按 `kStreamApiMinDelayMs`（200 毫秒）间隔顺序发出。只要有一个
+  目录给出不空的应答，快照就会写入：一个目录失败不抹掉其余的答复；全都沉默时既不新建
+  节点也不动旧快照 —— 刷新不会让情况比原来更糟。
 - **播放** — 双击某一行激活 `url_resolved`（没有解析结果时退回 `url`）；右键菜单
   与其他浏览器共用（Play / Add to Queue / Replace Queue）。
 - **↻ 刷新** — 重建缓存：分页拉取 radio-browser.info 的完整电台索引（每页 5000，上限
@@ -77,10 +79,29 @@
   后台线程完成（解析在 `QThreadPool`，写入按批次放进
   单个事务），因此下载要跑几分钟而界面绝不卡死；进度与错误同时显示在标签页状态行和
   主窗口状态栏。每个来源的首次克隆都会明确征求同意 —— 悄悄吃掉几 GB 磁盘实在失礼。
-- **刷新前的预检**（独立的检查清单对话框）：API 是否还活着（GET `/json/stats`，上限 5
-  秒）、`PATH` 里有没有 `git`、以及**每个**来源的远程仓库是否应答（`git ls-remote`，上限
-  20 秒）。某个来源失败只把它自己从本轮剔除，其余照常刷新；「仓库不可达」也不等于「没有
-  目录」—— 磁盘上有什么就扫什么。结论整轮复用，不在每一步重新请求。
+- **刷新前的预检**（独立的检查清单对话框）：**每个**在线目录是否还活着（各自的
+  `probeUrl()`，单个上限 5 秒，总上限随数量增长）、`PATH` 里有没有 `git`、以及**每个**
+  来源的远程仓库是否应答（`git ls-remote`，上限 20 秒）。某个来源失败只把它自己从本轮
+  剔除，其余照常刷新；「仓库不可达」也不等于「没有目录」—— 磁盘上有什么就扫什么。结论
+  整轮复用，不在每一步重新请求。
+- **在线目录** — 共三个，都走同一个 `StationSource` 接口（`src/streams/station-source.h`）：
+  向目录提问，应答是一份电台清单，失败是一段文字。新目录进 `kOnlineServices` 注册表并进
+  来源列表，从此参与每一次搜索、Services 标签页与预检；搜索循环里不该也不会有一个
+  「如果这是 radio-browser」的分支。
+  - **radio-browser**（`kServiceRadioBrowser`）—— 唯一在服务端提供搜索的：
+    `GET /json/stations/search`，按 `clickcount` 排序；另有 `↻ 刷新` 拉取的完整索引。
+  - **SomaFM**（`kServiceSomaFm`）—— 没有搜索，只有 `channels.json`（58 KB、51 个频道）。
+    里面没有流地址 —— 地址在每个频道的 `.pls` 里，所以索引分两步构建（先清单，再一小批
+    `.pls`，取第一个镜像），每 `kSomaFmIndexTtlHours`（24 小时）整体重写一次。编码与码率
+    从地址结尾取出（`-128-mp3`）：`channels.json` 里关于质量只有一个「highest」。
+  - **Icecast YP**（`kServiceIcecastYp`）—— `dir.xiph.org/yp.xml`：9.4 MB、约 33000 条记录
+    一个文件，每 `kIcecastYpTtlHours`（12 小时）一次。其中 60% 没有 `listen_url` —— 服务器
+    注册了，流却一无所知；这类记录在解析时就被丢弃，数量记进计数器，好让「搜出零个」有个
+    解释。该目录**默认关闭**：为一个少见的查询搬 9.4 MB 是用户的决定，不是我们的。
+  存活检查用各自最便宜的探针：radio-browser 是 `/json/stats`，SomaFM 就是搜索也要用的
+  `channels.json`，Icecast YP 是索引页（那个 dump 对 HEAD 回 404，而且重 9.4 MB）。开关在
+  偏好设置 → Streams；和 M3U 一样存的是**关闭**的集合（`kOnlineServicesOffByDefault`），
+  这样新增目录不必改动已有的配置。
 - **M3U 来源** — 三个播放列表仓库：`junguler`、`pulham`、`deroverda`（注册表
   `kM3uSources`，位于 `src/streams/stream-constants.h`；来源名既是克隆的子目录名，也是
   `source` 列里的值）。不同来源的电台按 URL **合并**，而不是「先到先得」：标签拼接，
@@ -109,12 +130,17 @@
   repositories」「Local tools」，每个来源一行，外加 `git`（它不是来源，是工具：没有它
   所有仓库都活不了，所以它的判决要和这些来源列在一起）。每行有结论图标（`✓` / `·` /
   `✗`）、地址或「on disk / not cloned yet」，以及「Test」按钮。「Check all」跑整套预检，
-  行内「Test」只跑该来源的检查。下面是请求/应答日志，环形保留 `kStreamServicesLogLines`
+  行内「Test」只跑该来源的检查。被设置关掉的目录不会从页面上消失：它的行尾会补一句
+  「turned off in preferences」—— 这是用户的决定，不是故障，而「关着」与「答不上」是两回事。
+  下面是请求/应答日志，环形保留 `kStreamServicesLogLines`
   （500）行：成功写得很短，失败带技术细节 —— 没有响应码或 git 输出，光看日志无从判断
   该修什么。
 - **存放位置与设置**：缓存位于 `~/.cache/gmpc-qt/streams/streams.db`，每个来源的克隆位于
-  `~/.cache/gmpc-qt/streams/m3u/<来源>`。真正生效的设置是 `streams/m3uPath`（偏好设置 →
-  Streams，留空即用默认路径）以及启用的 M3U 来源列表；校验器的阈值 —— 复检间隔 6 小时、
+  `~/.cache/gmpc-qt/streams/m3u/<来源>`；没有服务端搜索的目录，其解析后的索引位于
+  `~/.cache/gmpc-qt/streams/catalog/somafm-index.json` 与
+  `.../catalog/icecast-yp-index.json`（存的不是原始应答，而是已经带地址的电台清单：
+  缓存新鲜时上网次数是零，而不是五十次）。真正生效的设置是 `streams/m3uPath`（偏好设置 →
+  Streams，留空即用默认路径）以及启用的 M3U 来源与在线目录列表；校验器的阈值 —— 复检间隔 6 小时、
   失败 3 次、每批 500
   台、dead 电台 30 天后清除 —— 是 `src/streams/stream-constants.h` 里的常量，
   偏好设置中的「Validate interval」和「Purge dead after」目前对它们没有任何影响。
@@ -213,7 +239,7 @@ nix build
 ## 测试
 
 ```bash
-# 全部测试（无需服务器，53 个套件）
+# 全部测试（无需服务器，55 个套件）
 cd build-tests && ctest
 
 # 单个套件
@@ -226,18 +252,35 @@ GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest
 GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
 ```
 
-2026-11 状态：**53 个测试套件，无需服务器 —— 全部通过**（`ctest`，
+2026-11 状态：**55 个测试套件，无需服务器 —— 全部通过**（`ctest`，
 `QT_QPA_PLATFORM=offscreen`）。套件数目请以 `tests/CMakeLists.txt` 里的 `add_test` 为准，
 别凭记忆数。
 集成测试（激活、队列、浏览器）在真实 MPD 上通过 `GMPC_QT_TEST_MPD` 运行；变异部分仅在一次性服务器上执行（会添加和删除曲目）。
 
-流媒体模块共 8 个套件（`test-stream-meta`、`test-m3u-parser`、`test-stream-cache-leak`、
+流媒体模块共 10 个套件（`test-stream-meta`、`test-m3u-parser`、`test-stream-cache-leak`、
 `test-stream-cache-sync`、`test-stream-cache-validator`、`test-stream-preflight`、
-`test-stream-services-panel`、`test-stream-browser-model`），全部不依赖真实网络：校验器
+`test-stream-services-panel`、`test-stream-browser-model`、`test-stream-online-search`、
+`test-stream-catalog-parsers`），全部不依赖真实网络：校验器
 对着本地 `QTcpServer` 跑，git 对着旁边一个货真价实的裸仓库跑（`tests/git-seed.h`：一个
 提交，再用 `url.…insteadOf` 和 `GIT_ALLOW_PROTOCOL=file` 把注册表里的地址改写成
-`file://`），于是 `clone`/`pull`/`ls-remote` 走的是真流程而一个包也不会发出去。来源面板
-与树形模型则完全不碰网络。
+`file://`），于是 `clone`/`pull`/`ls-remote` 走的是真流程而一个包也不会发出去。在线目录
+站在同一个假服务器上：按路径前缀分发应答，陌生的路径一律 404，假服务器不会去假装一个
+并不存在的端点。`test-stream-catalog-parsers` 的固定数据照抄真实 `channels.json` /
+`.pls` / `yp.xml` 的字段与顺序 —— 自己发明标签名的固定数据只能证明自己跟自己一致（`yp.xml`
+一度根本解析不出记录，就是这样被抓出来的）。为了让固定数据不再是同一份想象的副本，
+同一个套件里还有两个跑真实应答的用例，开关是环境变量（与 `GMPC_QT_TEST_MPD` 同一套路）：
+
+```bash
+curl -o /tmp/yp.xml https://dir.xiph.org/yp.xml
+curl -o /tmp/channels.json https://api.somafm.com/channels.json
+GMPC_QT_TEST_YP_XML=/tmp/yp.xml GMPC_QT_TEST_SOMAFM_JSON=/tmp/channels.json \
+    ./build-tests/tests/test-stream-catalog-parsers
+```
+
+跑 dump 的那个用例检查的正是当初被 bug 破坏的不变量：dump 里的每条记录都必须落在
+「变成电台」或「计入丢弃」之一（`有地址的 + 无地址的 == 记录总数`）。按 2026-11-29 的
+测量是 33 394 → 13 283 + 20 111，解析耗时 1.3 秒；不设这两个变量时用例静默跳过，
+测试依旧完全不依赖网络。来源面板与树形模型则完全不碰网络。
 
 ## 架构
 

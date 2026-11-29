@@ -223,6 +223,19 @@ QStringList Config::streamM3uDisabledSources() const
                  .split(QLatin1Char(','), Qt::SkipEmptyParts); }
 void Config::setStreamM3uDisabledSources(const QStringList &names)
     { s_.setValue("streams/m3uDisabledSources", names.join(QLatin1Char(','))); }
+QStringList Config::streamServicesDisabled(const QStringList &fallback) const
+    {
+        // isValid() различает «ключа нет» и «записали пустое множество»:
+        // второе означает «включено всё», и подменить его фолбэком значило бы
+        // каждый запуск возвращать выключенный каталог, о котором пользователь
+        // уже сказал обратное.
+        const QVariant v = s_.value("streams/servicesDisabled");
+        if (!v.isValid())
+            return fallback;
+        return v.toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    }
+void Config::setStreamServicesDisabled(const QStringList &names)
+    { s_.setValue("streams/servicesDisabled", names.join(QLatin1Char(','))); }
 
 // ── Tray ──────────────────────────────────────────────────────────────────
 bool Config::trayEnabled() const

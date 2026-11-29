@@ -621,6 +621,11 @@ add_executable(test-stream-preflight test-stream-preflight.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-cache-validator.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/station-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/catalog-dump.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/somafm-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/icecast-yp-source.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
 )
@@ -643,6 +648,11 @@ add_executable(test-stream-online-search test-stream-online-search.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-cache.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-cache-validator.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/station-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/catalog-dump.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/somafm-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/icecast-yp-source.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
 )
@@ -663,6 +673,11 @@ add_executable(test-stream-services-panel test-stream-services-panel.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-services-panel.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/stream-preflight.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-api.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/radio-browser-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/station-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/catalog-dump.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/somafm-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/icecast-yp-source.cpp
     ${CMAKE_SOURCE_DIR}/src/streams/local-m3u-catalog.cpp
 )
 target_link_libraries(test-stream-services-panel PRIVATE testcore
@@ -670,6 +685,23 @@ target_link_libraries(test-stream-services-panel PRIVATE testcore
     PkgConfig::SQLITE3 doctest::doctest)
 target_include_directories(test-stream-services-panel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-stream-services-panel COMMAND test-stream-services-panel)
+
+# ── Разборщики чужих форматов ────────────────────────────────────────────────
+# Чистые парсеры без сети и виджетов: чужой ответ (channels.json, .pls, yp.xml)
+# подаётся готовым текстом, повторяющим живую раскладку полей.  Именно здесь
+# поймалось, что yp.xml не разбирался вовсе, — сетевой тест этого проверить не
+# мог: его фикстура и парсер спорили друг с другом, а не с каталогом.
+
+add_executable(test-stream-catalog-parsers test-stream-catalog-parsers.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/station-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/catalog-dump.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/somafm-source.cpp
+    ${CMAKE_SOURCE_DIR}/src/streams/icecast-yp-source.cpp
+)
+target_link_libraries(test-stream-catalog-parsers PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Network doctest::doctest)
+target_include_directories(test-stream-catalog-parsers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-stream-catalog-parsers COMMAND test-stream-catalog-parsers)
 
 # ── Дерево потоков: кто чем окрашен и когда считается устаревшим ─────────────
 # Кэш линкуется настоящий: возраст сохранённого запроса сдвигается SQL'ом, тем же

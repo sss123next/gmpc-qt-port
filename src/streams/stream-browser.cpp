@@ -16,6 +16,7 @@
 #include "stream-cache-validator.h"
 #include "radio-browser-api.h"
 #include "local-m3u-catalog.h"
+#include "station-source.h"
 #include "stream-constants.h"
 #include "stream-preflight.h"
 #include "core/config.h"
@@ -180,10 +181,41 @@ static CachedStation apiStationToCached(const RadioBrowserApi::RawStation &rs,
     return s;
 }
 
+/// Ответ онлайн-каталога → строка снимка, с меткой того каталога.
+///
+/// Отдельно от apiStationToCached, а не вместо него: тот отдаёт полную строку
+/// таблицы stations (с clicktrend и votes), а здесь — строка снимка, где этих
+/// двух колонок нет вовсе: searchResults() поднимает их нулями.  Писать их тут
+/// было бы обещанием, которое снимок не исполняет.
+static CachedStation sourceStationToCached(const SourceStation &s,
+                                          const QString &service)
+{
+    CachedStation c;
+    c.stationuuid  = s.id;
+    c.name         = s.name;
+    c.url          = s.url;
+    c.urlResolved  = s.urlResolved.isEmpty() ? s.url : s.urlResolved;
+    c.homepage     = s.homepage;
+    c.favicon      = s.favicon;
+    c.tags         = s.tags;
+    c.countrycode  = s.countrycode;
+    c.language     = s.language;
+    c.codec        = s.codec;
+    c.bitrate      = s.bitrate;
+    c.hls          = s.hls;
+    c.lastcheckok  = s.lastcheckok;
+    // Порядок одного каталога: clickcount у radio-browser, listeners у SomaFM.
+    // Сортировка по этой колонке осмысленна внутри каталога, не между ними.
+    c.clickcount   = s.popularity;
+    c.source       = service;
+    return c;
+}
+
 // ── Construction ─────────────────────────────────────────────────────────────
 
 StreamBrowser::StreamBrowser(Connection *conn, MpdCommands *cmds,
                            StreamCache *cache, RadioBrowserApi *api,
+                           OnlineCatalogList *catalogs,
                            LocalM3uCatalog *m3u,
                            QWidget *parent)
     : BrowserWidget(parent)
@@ -191,6 +223,7 @@ StreamBrowser::StreamBrowser(Connection *conn, MpdCommands *cmds,
     , cmds_(cmds)
     , cache_(cache)
     , api_(api)
+    , catalogs_(catalogs)
     , m3u_(m3u)
 {
     setupUi();
@@ -363,11 +396,11 @@ void StreamBrowser::setupUi()
     if (api_) {
         connect(api_, &RadioBrowserApi::apiError, this, [this](const QString &msg) {
             apiFetchFailed_ = true;
-            // Пустой ответ от searchStations означает и «совпадений нет», и
-            // «сервис сдался»: различить их можно только по этому сигналу, а он
-            // звучит лишь на последней попытке.  Онлайн-поиск иначе соврёт про
-            // «No results».
-            onlineServiceFailed_ = true;
+            // Про то, что поиск не досчитался каталога, теперь знает сам
+            // ответ: адаптер radio-browser слушает этот сигнал и перекладывает
+            // его в отказ по своему запросу (SourceAnswer::ok).  Здесь
+            // остаётся оптовый индекс — единственное, что ходит в API мимо
+            // адаптера и потому судит об отказе по общему сигналу.
             qWarning() << "Streams refresh:" << msg;
             announce(tr("Radio-Browser error: %1").arg(msg), 8000);
             if (!refreshing_)
@@ -685,6 +718,14 @@ void StreamBrowser::runOnlineSearch(const QString &query,
         QSet<QString> seen;   ///< дедуп по URL: один поток из двух каталогов — одна строка
         int pending = 0;
         int answered = 0;
+        /// Из ответивших — те, что ответили отказом.  Снимок пишется, если
+        /// хоть один каталог ответил по-настоящему.
+        int silent = 0;
+        /// Разосланы ли вопросы всем каталогам.  Отказ каталог вправе доставить
+        /// синхронно (снимок пропущен или испорчен), и без этого флага первый же
+        /// такой отказ решил бы, что ответы собраны: снимок из половины, а
+        /// остальные дописывались бы в уже закрытый запрос.
+        bool dispatched = false;
     };
     auto ctx = std::make_shared<SearchCtx>();
 
@@ -741,52 +782,60 @@ void StreamBrowser::runOnlineSearch(const QString &query,
     };
 
     onlineSearching_ = true;
-    onlineServiceFailed_ = false;
     statusLabel_->setText(tr("Searching \u201c%1\u201d\u2026").arg(want));
 
-    int asked = 0;
-    for (const OnlineService &svc : kOnlineServices) {
-        const QString service = QString::fromLatin1(svc.name);
-        // Спрашивать пока умеем только radio-browser.  Прочих из реестра звать
-        // «упавшими» нельзя: ответа нет, но и запроса не было — это не отказ
-        // сервиса, и на решение «сохранять или нет» влиять не должен.
-        if (service != QLatin1String("radio-browser") || !api_)
+    // Вопросы уходят каждому включённому каталогу, и этот цикл не знает, кто в
+    // нём стоит: добавленный в реестр каталог участвует в поиске сам, без
+    // правки здесь одной строчки.  Порядок — порядок реестра; при равной
+    // популярности он решает, чья строка в снимке окажется выше.
+    const QVector<StationSource *> toAsk =
+        catalogs_ ? catalogs_->enabled() : QVector<StationSource *>{};
+    for (StationSource *src : toAsk) {
+        if (!src)
             continue;
-        ++asked;
-
-        RadioBrowserApi::SearchParams params;
-        params.name = want;
-        // params.limit остаётся kStreamApiNoLimit: в снимок идёт весь ответ, а
-        // лишнее отсекает поле фильтра — локально, без второго запроса.
-        params.order = QStringLiteral("clickcount");
-        params.reverse = true;
-        // params.hidebroken stays true: a station that will not open is not a
-        // result, it is a dead entry in the snapshot.
-
+        const QString service = QString::fromLatin1(src->serviceName());
         ++ctx->pending;
-        api_->searchStations(params,
-            [this, ctx, finish, service](QVector<RadioBrowserApi::RawStation> rows) {
-                for (const auto &rs : rows) {
-                    const QString key = rs.url.isEmpty() ? rs.stationuuid : rs.url;
-                    if (key.isEmpty() || ctx->seen.contains(key))
-                        continue;
-                    ctx->seen.insert(key);
-                    ctx->merged.append(apiStationToCached(rs, service));
-                }
-                ++ctx->answered;
-                if (ctx->answered < ctx->pending)
-                    return;
-                // Сервис «ответил» и пустым списком, и ничем: различает их
-                // только onlineServiceFailed_, который ставит apiError.
-                finish(ctx->merged, !onlineServiceFailed_);
-            });
+        src->search(want, [this, ctx, finish, service](const SourceAnswer &answer) {
+            for (const SourceStation &s : answer.stations) {
+                const QString key = s.url.isEmpty() ? s.id : s.url;
+                if (key.isEmpty() || ctx->seen.contains(key))
+                    continue;
+                ctx->seen.insert(key);
+                ctx->merged.append(sourceStationToCached(s, service));
+            }
+            // «Каталог жив и ничего не нашёл» от «каталог не ответил» отличается
+            // самим ответом: пустой список от живого — законная половина
+            // снимка, отказ — новость, которую нельзя выдать за пустой результат.
+            if (!answer.ok) {
+                ++ctx->silent;
+                qWarning().noquote() << QStringLiteral("streams search %1: %2")
+                                        .arg(service, answer.error);
+            }
+            ++ctx->answered;
+            if (!ctx->dispatched || ctx->answered < ctx->pending)
+                return;
+            // Снимок пишется, если ответил хоть кто-то: один живой каталог из
+            // трёх — результат, а не провал.  Пока каталог был один, выбор был
+            // другой: не ответил единственный — не писалось ничего.
+            finish(ctx->merged, ctx->answered > ctx->silent);
+        });
     }
+    ctx->dispatched = true;
 
-    if (asked == 0) {
+    if (ctx->pending == 0) {
+        // Не «сервисы молчат», а «спрашивать некого»: их выключили в настройках
+        // либо этот запуск вовсе пришёл без каталогов.  Сваливать это на сеть
+        // значило бы послать пользователя не туда.
         onlineSearching_ = false;
-        statusLabel_->setText(tr("No online service is available"));
+        statusLabel_->setText(tr("No online catalog is switched on — check Streams "
+                                 "in Preferences"));
         if (done) done(false, 0);
+        return;
     }
+    // Каталоги, ответившие синхронно, упустили бы finish выше: сравнение
+    // произошло до того, как мы разослали вопросы остальным.
+    if (ctx->answered >= ctx->pending)
+        finish(ctx->merged, ctx->answered > ctx->silent);
 }
 
 QString StreamBrowser::savedSearchQuery(int searchId) const
@@ -983,7 +1032,8 @@ void StreamBrowser::onRefreshClicked()
 void StreamBrowser::runRefreshPreflight()
 {
     auto *runner = new PreflightRunner(this);
-    addStreamRefreshChecks(*runner, api_ ? api_->baseUrl() : QString(), m3u_);
+    static const OnlineCatalogList kNone;
+    addStreamRefreshChecks(*runner, catalogs_ ? *catalogs_ : kNone, m3u_);
     connect(runner, &PreflightRunner::finished, this, [this, runner]() {
         // Отчёт уходит на вкладку Services до решения о продолжении: отказ
         // тоже новость, и её должно быть видно, даже когда обновление не
@@ -1021,7 +1071,7 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
     // идёт в дело, Fatal — вычёркивается.  Degraded для M3U — это «репозиторий
     // недоступен, зато клон лежит на диске»: сканируем то, что есть, и вторично
     // в сеть не лезем.
-    const auto apiVerdict = report.verdictOf(kCheckRadioBrowserApi);
+    const auto apiVerdict = report.verdictOf(radioBrowserCheckName());
     const auto gitVerdict = report.verdictOf(kCheckGit);
 
     // В диалог идёт перевод, в лог — сырая деталь (URL → код ответа, путь
@@ -1091,14 +1141,20 @@ void StreamBrowser::confirmRefresh(const PreflightReport &report)
         // согласие: одно решение вместо двух, и видно, от чего отказываемся.
         msg = tr("Some sources are unavailable:\n\n%1\n\n").arg(problems.join(QStringLiteral("\n")));
         if (apiAllowed_ && !scannable.isEmpty())
-            msg += tr("Refreshing anyway will update both remaining sources.");
+            msg += tr("Refreshing anyway will still fetch the radio-browser index\n"
+                      "and re-scan the M3U files.");
         else if (apiAllowed_)
-            msg += tr("Refreshing anyway will update radio-browser.info only.");
+            msg += tr("Refreshing anyway will still fetch the radio-browser index.");
         else
             msg += tr("Refreshing anyway will re-scan the local M3U catalog only.");
     } else {
+        // Про оптовый индекс стоит сказать прямо: каталогов в поиске теперь
+        // несколько, а обновляется оптом один — у остальных нет индекса,
+        // отдаваемого целиком, и они отвечают на сами запросы.
         msg = tr("Refresh will re-fetch all stations and facets from\n"
-                 "radio-browser.info and re-scan local M3U files.\n\n"
+                 "radio-browser.info — the one catalog with a bulk index —\n"
+                 "and re-scan local M3U files.\n\n"
+                 "The other online catalogs are asked when you search them.\n"
                  "Existing data will be replaced.");
     }
     // Предупреждение о размере нужно обоим ответам: разрешённый реестром
@@ -1385,7 +1441,7 @@ void StreamBrowser::refreshCacheFromAllSources()
             QVector<CachedStation> batch;
             batch.reserve(collected->size());
             for (const auto &rs : *collected)
-                batch.append(apiStationToCached(rs, QStringLiteral("radio-browser")));
+                batch.append(apiStationToCached(rs, QLatin1String(kServiceRadioBrowser)));
             collected->clear();
 
             // The bulk upsert is the one pause nobody can explain: tens of

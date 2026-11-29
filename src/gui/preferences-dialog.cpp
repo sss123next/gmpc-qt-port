@@ -433,6 +433,27 @@ void PreferencesDialog::setupUi()
     }
     streamForm->addRow(tr("M3U sources:"), sourcesBox);
 
+    // ── Online catalogs ───────────────────────────────────────────────
+    // Тот же порядок и та же политика, что у M3U-источников: строки диктует
+    // реестр, а хранится множество выключенных — поэтому каталог, заведённый
+    // в реестр позже, участвует сам, пока его не тронули.  Выключенный каталог
+    // из поиска пропадает: ни запроса, ни предпроверки, ни строки на вкладке
+    // Services он не стоит.
+    auto *onlineBox = new QWidget(this);
+    auto *onlineLay = new QVBoxLayout(onlineBox);
+    onlineLay->setContentsMargins(0, 0, 0, 0);
+    onlineLay->setSpacing(2);
+    for (const OnlineService &svc : kOnlineServices) {
+        auto *box = new QCheckBox(QString::fromLatin1(svc.label), this);
+        // Имя подписи — для человека, а настройку ключует svc.name: он же
+        // пишется в базу.  Описание — данные реестра, не строка интерфейса:
+        // переводить его здесь некому, и lupdate его всё равно не увидит.
+        box->setToolTip(QString::fromLatin1(svc.description));
+        onlineLay->addWidget(box);
+        streamOnlineSources_.append(box);
+    }
+    streamForm->addRow(tr("Online sources:"), onlineBox);
+
     innerLay->addWidget(streamGroup);
 
     // ── Metadata group ──────────────────────────────────────────────
@@ -748,6 +769,15 @@ void PreferencesDialog::loadFromConfig()
             if (auto *box = streamM3uSources_[i])
                 box->setChecked(!m3uOff.contains(QLatin1String(kM3uSources[i].name)));
     }
+    // Фолбэк — выключенные по умолчанию — знает реестр; Config отличает
+    // «ключ не записан» от «записано пустое множество».
+    {
+        const QStringList off = cfg.streamServicesDisabled(kOnlineServicesOffByDefault());
+        for (int i = 0; i < static_cast<int>(kOnlineServices.size())
+                          && i < streamOnlineSources_.size(); ++i)
+            if (auto *box = streamOnlineSources_[i])
+                box->setChecked(!off.contains(QLatin1String(kOnlineServices[i].name)));
+    }
 
     // Metadata
     const QString mFont = cfg.metadataFont();
@@ -870,6 +900,14 @@ void PreferencesDialog::accept()
             if (auto *box = streamM3uSources_[i]; box && !box->isChecked())
                 m3uOff << QString::fromLatin1(kM3uSources[i].name);
         cfg.setStreamM3uDisabledSources(m3uOff);
+    }
+    {
+        QStringList off;
+        for (int i = 0; i < static_cast<int>(kOnlineServices.size())
+                          && i < streamOnlineSources_.size(); ++i)
+            if (auto *box = streamOnlineSources_[i]; box && !box->isChecked())
+                off << QString::fromLatin1(kOnlineServices[i].name);
+        cfg.setStreamServicesDisabled(off);
     }
 
     // Metadata

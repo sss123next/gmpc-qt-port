@@ -147,6 +147,8 @@ private:
     QPushButton *streamM3uBrowse_ = nullptr;
     /// Один чекбокс на источник реестра, в порядке реестра.
     QList<QCheckBox*> streamM3uSources_;
+    /// Один чекбокс на онлайн-каталог, в порядке реестра.
+    QList<QCheckBox*> streamOnlineSources_;
 
     QDialogButtonBox *buttons_ = nullptr;
 };

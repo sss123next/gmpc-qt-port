@@ -45,10 +45,11 @@
 #include "git-seed.h"
 #include "streams/local-m3u-catalog.h"
 #include "streams/radio-browser-api.h"
+#include "streams/radio-browser-source.h"
 #include "streams/stream-browser.h"
 #include "streams/stream-cache.h"
 #include "streams/stream-constants.h"
-#include "streams/stream-constants.h"
+#include "streams/stream-preflight.h"
 
 namespace {
 
@@ -314,6 +315,21 @@ private:
     QStringList lines_;
 };
 
+/** @brief Онлайн-каталоги в том составе, что у приложения: пока один.
+ *
+ *  Предпроверка спрашивает список, а не «API по имени»: не поставь сюда
+ *  источник — и строчки «Radio-Browser API» в докладе не было бы вовсе, что
+ *  тесты и проверяют.  Списку источник и принадлежит — как в MainWindow. */
+struct StreamSources
+{
+    explicit StreamSources(RadioBrowserApi *api)
+    {
+        list.add(new RadioBrowserSource(api));
+    }
+
+    OnlineCatalogList list;
+};
+
 } // namespace
 
 TEST_CASE("стримы: все источники живы — диалог без жалоб на окружение")
@@ -327,7 +343,8 @@ TEST_CASE("стримы: все источники живы — диалог б�
     REQUIRE(cache.open(tmp.filePath(QStringLiteral("streams.db"))));
     RadioBrowserApi api;
     api.setBaseUrl(server.baseUrl());
-    StreamBrowser ui(&conn, &cmds, &cache, &api, nullptr);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, nullptr);
     StatusLog status(ui);
 
     const DialogAnswer answer = answerRefresh(ui, QMessageBox::No);
@@ -360,7 +377,8 @@ TEST_CASE("стримы: radio-browser недоступен и каталога 
     REQUIRE(cache.open(tmp.filePath(QStringLiteral("streams.db"))));
     RadioBrowserApi api;
     api.setBaseUrl(QStringLiteral("http://127.0.0.1:1"));   // порт, где никто не слушает
-    StreamBrowser ui(&conn, &cmds, &cache, &api, nullptr);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, nullptr);
     StatusLog status(ui);
 
     const DialogAnswer answer = answerRefresh(ui, QMessageBox::No);
@@ -390,7 +408,8 @@ TEST_CASE("стримы: каталог на диске, репозиторий 
     api.setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
     LocalM3uCatalog m3u;
     m3u.setBaseDir(catalog.root());
-    StreamBrowser ui(&conn, &cmds, &cache, &api, &m3u);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, &m3u);
     StatusLog status(ui);
 
     // Согласие на обновление: источник M3U жив ровно настолько, чтобы
@@ -433,7 +452,8 @@ TEST_CASE("стримы: нечего обновлять — предложен�
     api.setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
     LocalM3uCatalog m3u;
     m3u.setBaseDir(catalog.root());
-    StreamBrowser ui(&conn, &cmds, &cache, &api, &m3u);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, &m3u);
     StatusLog status(ui);
 
     const DialogAnswer answer = answerRefresh(ui, QMessageBox::Yes);
@@ -464,7 +484,8 @@ TEST_CASE("стримы: нет git — функция честно называ
     api.setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
     LocalM3uCatalog m3u;
     m3u.setBaseDir(catalog.root());
-    StreamBrowser ui(&conn, &cmds, &cache, &api, &m3u);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, &m3u);
     StatusLog status(ui);
 
     // Отказ, а не согласие: клон на диске — и «продолжить» завело бы фоновый
@@ -542,7 +563,8 @@ TEST_CASE("стримы: каталога нет — 2.4 ГБ качаются �
     const QString base = tmp.filePath(QStringLiteral("m3u"));
     m3u.setBaseDir(base);
     MirrorRewrite rewrite(mirror);
-    StreamBrowser ui(&conn, &cmds, &cache, &api, &m3u);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, &m3u);
     StatusLog status(ui);
 
     // Первое «да» — на обновление, второе «нет» — на скачивание.
@@ -584,7 +606,8 @@ TEST_CASE("стримы: каталог разрешено качать — он
     const QString base = tmp.filePath(QStringLiteral("m3u"));
     m3u.setBaseDir(base);
     MirrorRewrite rewrite(mirror);
-    StreamBrowser ui(&conn, &cmds, &cache, &api, &m3u);
+    StreamSources sources(&api);
+    StreamBrowser ui(&conn, &cmds, &cache, &api, &sources.list, &m3u);
     StatusLog status(ui);
 
     const DialogAnswer answer = answerRefresh(ui, QMessageBox::Yes, QMessageBox::Yes);

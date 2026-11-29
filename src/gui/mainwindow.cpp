@@ -42,6 +42,10 @@
 #include "streams/stream-cache.h"
 #include "streams/radio-browser-api.h"
 #include "streams/local-m3u-catalog.h"
+#include "streams/radio-browser-source.h"
+#include "streams/somafm-source.h"
+#include "streams/icecast-yp-source.h"
+#include "streams/stream-constants.h"
 #include "streams/stream-browser.h"
 #include "streams/stream-services-panel.h"
 
@@ -594,6 +598,31 @@ void MainWindow::setupCentralArea()
 
     radioBrowserApi_ = new RadioBrowserApi(this);
 
+    // ── Онлайн-каталоги поиска ────────────────────────────────────────
+    // Один объект на каталог реестра, заведённый здесь и больше нигде: поиск,
+    // предпроверка и вкладка Sources смотрят в onlineCatalogs_ и не знают,
+    // кто в нём стоит.  Порядок добавления — порядок вопросов и порядок строк
+    // на вкладке.
+    //
+    // Каталоги, отвечающие одним дампом (SomaFM, Icecast YP), кладут его рядом
+    // с базой стримов: без индекса на диске первый запрос платит сетью, а YP —
+    // 9.4 МБ.  Тот же CacheLocation, что держит streams.db, — чтобы чистка
+    // кэса вычищала и их.
+    const QString catalogDir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation) + QStringLiteral("/streams/catalog");
+    auto *radioSource = new RadioBrowserSource(radioBrowserApi_, this);
+    auto *somaSource = new SomaFmSource(this);
+    auto *ypSource = new IcecastYpSource(this);
+    somaSource->setCacheDir(catalogDir);
+    ypSource->setCacheDir(catalogDir);
+    onlineCatalogs_.add(radioSource);
+    onlineCatalogs_.add(somaSource);
+    onlineCatalogs_.add(ypSource);
+    // Фолбэк — выключенные по умолчанию — знает реестр; Config отличает
+    // «ключ не записан» от «записано пустое множество».
+    onlineCatalogs_.setDisabled(Config::instance().streamServicesDisabled(
+        kOnlineServicesOffByDefault()));
+
     localM3uCatalog_ = new LocalM3uCatalog(this);
     // Empty means the default base directory; every registry source then gets
     // its own subdirectory of it (see LocalM3uCatalog::clones()).
@@ -601,11 +630,13 @@ void MainWindow::setupCentralArea()
     localM3uCatalog_->setDisabledSources(Config::instance().streamM3uDisabledSources());
 
     streamBrowser_ = new StreamBrowser(conn_, cmds_, streamCache_,
-                                     radioBrowserApi_, localM3uCatalog_, this);
+                                     radioBrowserApi_, &onlineCatalogs_,
+                                     localM3uCatalog_, this);
 
     // Вкладка источников: отчёт предпроверки показывается один раз перед
     // обновлением и исчезает, а спросить «жив ли radio-browser» будут и потом.
-    servicesPanel_ = new StreamServicesPanel(radioBrowserApi_, localM3uCatalog_, this);
+    servicesPanel_ = new StreamServicesPanel(&onlineCatalogs_, radioBrowserApi_,
+                                             localM3uCatalog_, this);
     connect(streamBrowser_, &StreamBrowser::preflightFinished,
             servicesPanel_, &StreamServicesPanel::reportFindings);
 
@@ -1099,6 +1130,16 @@ void MainWindow::showPreferences()
     // трогает. Путь каталога — как всегда, со следующего запуска: клоны
     // посреди прогона не переезжают.
     localM3uCatalog_->setDisabledSources(Config::instance().streamM3uDisabledSources());
+
+    // Онлайн-каталоги — тем же манерой: список решает, кого зовёт следующий
+    // поиск и кого проверяет следующий прогон. Начинается ли уже прогон — его
+    // дело: вердикты он собрал на старте, и дёргать их из-за чекбокса нельзя.
+    // Панель источников перекрашивается сразу, иначе показала бы живой
+    // каталог, который поиск уже не зовёт.
+    onlineCatalogs_.setDisabled(Config::instance().streamServicesDisabled(
+        kOnlineServicesOffByDefault()));
+    if (servicesPanel_ != nullptr)
+        servicesPanel_->setDisabledSources(onlineCatalogs_.disabled());
 }
 
 void MainWindow::showServerInfo()

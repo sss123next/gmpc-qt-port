@@ -171,6 +171,16 @@ set(STREAM_SOURCES
     src/streams/stream-cache-validator.h
     src/streams/radio-browser-api.cpp
     src/streams/radio-browser-api.h
+    src/streams/station-source.cpp
+    src/streams/station-source.h
+    src/streams/radio-browser-source.cpp
+    src/streams/radio-browser-source.h
+    src/streams/catalog-dump.cpp
+    src/streams/catalog-dump.h
+    src/streams/somafm-source.cpp
+    src/streams/somafm-source.h
+    src/streams/icecast-yp-source.cpp
+    src/streams/icecast-yp-source.h
     src/streams/stream-browser.cpp
     src/streams/stream-browser.h
     src/streams/stream-browser-model.cpp

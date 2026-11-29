@@ -209,6 +209,19 @@ public:
      *  it existed cannot switch it off by omission. */
     QStringList streamM3uDisabledSources() const;
     void setStreamM3uDisabledSources(const QStringList &names);
+    /** @brief Онлайн-каталоги, выключенные пользователем.
+     *
+     *  Как и у M3U-источников, хранится множество ВЫКЛЮЧЕННЫХ: каталог,
+     *  приписанный в реестр позже, участвует по умолчанию, и файл настроек,
+     *  написанный до его появления, не может выключить его молчанием.
+     *  @param fallback что отвечать, когда ключ ещё не записывался: какие
+     *         каталоги выключены «из коробки», знает реестр
+     *         (stream-constants.h), а Config хранит только слово пользователя.
+     *         Пустой список, записанный явно, значит «включено всё» — и от
+     *         незаписанного ключа отличается, иначе «включил всё» не пережило
+     *         бы перезапуск. */
+    QStringList streamServicesDisabled(const QStringList &fallback = {}) const;
+    void setStreamServicesDisabled(const QStringList &names);
 
     // ── Tray ─────────────────────────────────────────────────────────
     bool trayEnabled() const;

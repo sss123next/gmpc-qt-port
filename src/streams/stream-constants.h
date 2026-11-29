@@ -111,18 +111,105 @@ inline constexpr std::array<const char *, 1> kM3uNonGenreFiles = {{
 /// Minimum stations a facet must have to appear in the tree by default.
 inline constexpr int kStreamFacetMinStations = 5;
 
+// ── Онлайн-каталоги станций ─────────────────────────────────────────────────
+//
+// Имена ниже пишутся в базу (search_stations.source) и в настройки, поэтому
+// переименование — миграция, а не правка строки: старые снимки останутся с
+// прежним тегом.
+
+/// Имя каталога в реестре, в базе и в настройках.
+inline constexpr auto kServiceRadioBrowser = "radio-browser";
+inline constexpr auto kServiceSomaFm = "somafm";
+inline constexpr auto kServiceIcecastYp = "icecast-yp";
+
+/// SomaFM: собственный список каналов.  Search-эндпоинта нет — есть один дамп
+/// на 51 канал, поэтому запрос режет его на месте, а не улетает в сеть на
+/// каждую букву.
+inline constexpr auto kSomaFmDefaultBase = "https://api.somafm.com";
+inline constexpr auto kSomaFmChannelsPath = "/channels.json";
+
+/// Icecast YP: каталог всех зарегистрированных серверов разом.
+inline constexpr auto kIcecastYpDefaultBase = "https://dir.xiph.org";
+/// Единственный машинный эндпоинт каталога.  HEAD ему не нравится (404 при
+/// живом GET), а весит он 9.4 МБ — проверять живость им нельзя.
+inline constexpr auto kIcecastYpDumpPath = "/yp.xml";
+/// Дешёвая страница-указатель: 28 КБ, отвечает за 1.2 с.
+inline constexpr auto kIcecastYpProbePath = "/";
+
+/// Часов, после которых дамп SomaFM снова считается несвежим.  Каналов 51, и
+/// меняются они реже суток; сам дамп весит 58 КБ, так что TTL бережёт не
+/// трафик, а ожидание: без свежего кэша запрос ждёт сеть.
+inline constexpr int kSomaFmIndexTtlHours = 24;
+
+/// Часов, после которых перечитывать дамп YP.  9.4 МБ и ~5.6 с на тёплом кэше
+/// DNS — чаще суток платить за список, который за сутки меняется несильно.
+inline constexpr int kIcecastYpTtlHours = 12;
+
+/// Запас времени на скачивание дампа каталога.  setTransferTimeout отсчитывает
+/// не всю загрузку, а паузу между данными, поэтому 20 с — это «сервер перестал
+/// отдавать», а не «дамп оказался большим».
+inline constexpr int kStreamCatalogTimeoutMs = 20000;
+
 /// One online station directory the tree can search.
 struct OnlineService {
     const char *name;        ///< written to searches.service and search_stations.source
+    const char *label;       ///< как каталог подписан в предпроверке и на вкладке
     const char *description; ///< what the services panel shows about it
+    /** @brief Включён ли каталог на машине, где настройку ещё не трогали.
+     *
+     *  Хранится, наоборот, список выключенных
+     *  (Config::streamServicesDisabled) — иначе новый каталог не появился бы у
+     *  того, кто что-то уже сохранил.  Значит «по умолчанию выключен» приходится
+     *  выражать здесь, а не отсутствием записи. */
+    bool onByDefault = true;
 };
 
-/// Online directories a search asks, in ask order.  Only radio-browser is wired
-/// up today; the list exists so the search loop and the services panel read one
-/// registry instead of each hard-coding the single host.
-inline constexpr std::array<OnlineService, 1> kOnlineServices = {{
-    {"radio-browser", "Free radio station directory"},
+/// Online directories a search asks, in ask order.  The search loop, the
+/// services panel and the pre-flight all read this list, so adding a service
+/// costs a client and an entry here — nothing gets to hard-code a host.
+inline constexpr std::array<OnlineService, 3> kOnlineServices = {{
+    {kServiceRadioBrowser, "Radio-Browser API", "Free radio station directory", true},
+    {kServiceSomaFm, "SomaFM", "SomaFM channels — 51 of them, curated", true},
+    // 9.4 МБ на первый запрос и 60% строк без адреса потока: включать молча
+    // было бы невежливо.
+    {kServiceIcecastYp, "Icecast YP",
+     "Icecast directory (YP) — 9.4 MB dump, ~33k entries", false},
 }};
+
+/// Имена каталогов, выключенных до того, как пользователь полезет в настройки.
+inline QStringList kOnlineServicesOffByDefault()
+{
+    QStringList off;
+    for (const OnlineService &svc : kOnlineServices)
+        if (!svc.onByDefault)
+            off << QString::fromLatin1(svc.name);
+    return off;
+}
+
+/// Имя проверки каталога в предпроверке и на вкладке Sources: «somafm-api».
+/// Повторяет имя проверки radio-browser, которое появилось раньше остальных.
+inline QString streamServiceCheckName(const QString &name)
+{
+    return name + QStringLiteral("-api");
+}
+
+/// Запись реестра по её имени; nullptr — в реестре такого нет.
+inline const OnlineService *findOnlineService(const QString &name)
+{
+    for (const OnlineService &svc : kOnlineServices)
+        if (name == QString::fromLatin1(svc.name))
+            return &svc;
+    return nullptr;
+}
+
+/// Подпись каталога для человека; само имя остаётся идентификатором в базе и
+/// в настройках, поэтому показывать его — значит путать «somafm» и «SomaFM».
+/// Неизвестному имени подписи не придумываем: вранье о подписи страшнее пустой.
+inline QString streamServiceLabel(const QString &name)
+{
+    const OnlineService *svc = findOnlineService(name);
+    return svc ? QString::fromLatin1(svc->label) : name;
+}
 
 /** @brief Hours after which a saved search is drawn as stale.
  *

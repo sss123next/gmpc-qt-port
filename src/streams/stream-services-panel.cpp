@@ -8,6 +8,7 @@
 #include "core/preflight.h"
 #include "local-m3u-catalog.h"
 #include "radio-browser-api.h"
+#include "station-source.h"
 #include "stream-constants.h"
 #include "stream-preflight.h"
 
@@ -34,17 +35,13 @@ const char *glyphFor(PreflightVerdict verdict)
     return "\u00b7";                                    // ·
 }
 
-/// Имя проверки онлайн-сервиса по имени сервиса из реестра.
-QString checkNameForService(const char *serviceName)
-{
-    return QString::fromLatin1(serviceName) + QStringLiteral("-api");
-}
-
 } // namespace
 
-StreamServicesPanel::StreamServicesPanel(RadioBrowserApi *api, LocalM3uCatalog *m3u,
+StreamServicesPanel::StreamServicesPanel(OnlineCatalogList *catalogs,
+                                         RadioBrowserApi *api, LocalM3uCatalog *m3u,
                                          QWidget *parent)
     : BrowserWidget(parent)
+    , catalogs_(catalogs)
     , api_(api)
     , m3u_(m3u)
 {
@@ -60,17 +57,24 @@ StreamServicesPanel::StreamServicesPanel(RadioBrowserApi *api, LocalM3uCatalog *
     outer->addLayout(head);
 
     // ── Строки источников ───────────────────────────────────────────────
-    // Онлайн-сервисы: имя проверки — «<имя сервиса>-api»; именно так
-    // называется проверка radio-browser, и именно так назовётся проверка
-    // следующего сервиса, когда он появится в реестре. Имя и описание из
-    // реестра показываются как есть: это данные, а не строки интерфейса, и
-    // lupdate их всё равно не увидит.
-    if (api_) {
+    // Онлайн-сервисы: строка на каждый каталог этого запуска, включая
+    // выключенный — «выключен» и «такого нет» для пользователя разные новости,
+    // и проверить, жив ли выключенный, можно его же кнопкой Test.  Имя и
+    // описание берутся из реестра как есть: это данные, а не строки интерфейса,
+    // и lupdate их всё равно не увидит.
+    if (catalogs_ && !catalogs_->isEmpty()) {
         addSection(tr("Online services"));
-        for (const OnlineService &svc : kOnlineServices)
-            addRow(checkNameForService(svc.name), QString::fromLatin1(svc.name),
-                   QStringLiteral("%1\n%2").arg(api_->baseUrl(),
-                                                QString::fromLatin1(svc.description)));
+        for (StationSource *src : catalogs_->sources()) {
+            if (!src)
+                continue;
+            const QString service = QString::fromLatin1(src->serviceName());
+            const OnlineService *rec = findOnlineService(service);
+            const QString about = rec ? QString::fromLatin1(rec->description)
+                                      : tr("no description in the registry");
+            addRow(streamServiceCheckName(service), streamServiceLabel(service),
+                   QStringLiteral("%1\n%2").arg(src->baseUrl(), about), service);
+        }
+        setDisabledSources(catalogs_->disabled());
     }
 
     if (m3u_) {
@@ -128,11 +132,12 @@ void StreamServicesPanel::addSection(const QString &text)
 }
 
 void StreamServicesPanel::addRow(const QString &checkName, const QString &name,
-                                 const QString &detail)
+                                 const QString &detail, const QString &service)
 {
     rows_.append(ServiceRow{});   // тип явный: append({}) неоднозначен
     ServiceRow &row = rows_.last();
     row.checkName = checkName;
+    row.service = service;
     row.lastDetail = detail;
 
     auto *line = new QHBoxLayout;
@@ -154,6 +159,30 @@ void StreamServicesPanel::addRow(const QString &checkName, const QString &name,
     const QString target = checkName;
     connect(row.test, &QPushButton::clicked, this,
             [this, target]() { checkOne(target); });
+}
+
+QString StreamServicesPanel::detailText(const ServiceRow &row) const
+{
+    if (!row.off)
+        return row.lastDetail;
+    // Пометка о выключенном — не приговор: «выключен» пользователь решил сам,
+    // и отвечает ли каталог, — отдельный вопрос, на который у строки есть Test.
+    return QStringLiteral("%1\n%2").arg(row.lastDetail,
+                                        tr("turned off in preferences"));
+}
+
+void StreamServicesPanel::setDisabledSources(const QStringList &off)
+{
+    for (ServiceRow &row : rows_) {
+        if (row.service.isEmpty())
+            continue;   // M3U-репозиторий и git на эту настройку не завязаны
+        const bool now = off.contains(row.service);
+        if (row.off == now)
+            continue;
+        row.off = now;
+        if (row.detail)
+            row.detail->setText(detailText(row));
+    }
 }
 
 ServiceRow *StreamServicesPanel::rowFor(const QString &checkName)
@@ -238,7 +267,8 @@ void StreamServicesPanel::startRun(const QStringList &onlyNames)
     // Новый регистр на каждый прогон: набор проверок у «Check all» и у «Test»
     // разный, а проверки, добавленные в прошлый раз, PreflightRunner помнит.
     auto *runner = new PreflightRunner(this);
-    addStreamRefreshChecks(*runner, api_ ? api_->baseUrl() : QString(), m3u_, onlyNames);
+    static const OnlineCatalogList kNone;
+    addStreamRefreshChecks(*runner, catalogs_ ? *catalogs_ : kNone, m3u_, onlyNames);
     connect(runner, &PreflightRunner::finished, this, [this, runner]() {
         reportFindings(runner->report().findings());
         runner->deleteLater();
@@ -280,7 +310,7 @@ void StreamServicesPanel::applyFinding(const PreflightFinding &finding)
     QString shortNews = finding.problem;
     if (shortNews.isEmpty())
         shortNews = finding.technical.isEmpty() ? tr("ok") : finding.technical;
-    row->detail->setText(QStringLiteral("%1  \u2014  %2").arg(row->lastDetail, shortNews));
+    row->detail->setText(QStringLiteral("%1  \u2014  %2").arg(detailText(*row), shortNews));
 
     QString tip = finding.problem;
     if (!finding.remedy.isEmpty())

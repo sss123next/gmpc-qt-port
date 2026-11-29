@@ -27,6 +27,7 @@
 #include "browsers/browser-intent.h"
 #include "core/connection.h"
 #include "core/track-key.h"
+#include "streams/station-source.h"   // OnlineCatalogList — член класса ниже
 
 // Used by MediaKeyFilter::dispatchAction — enum class with int backing,
 // forward-declaration is sufficient for pointer/parameter usage.
@@ -209,6 +210,13 @@ private:
     StreamCache *streamCache_ = nullptr;
     RadioBrowserApi *radioBrowserApi_ = nullptr;
     LocalM3uCatalog *localM3uCatalog_ = nullptr;
+    /** @brief Онлайн-каталоги, которых спрашивает поиск, и что из них выключено.
+     *
+     *  Список лежит здесь, а не в браузере: спрашивают его и вкладка Streams,
+     *  и вкладка Sources, и слово «выключено» на двоих одно — иначе панель
+     *  показывала бы живой каталог, который поиск уже не зовёт.  Клиенты —
+     *  дети этого окна, поэтому живут и умирают вместе с ним. */
+    OnlineCatalogList onlineCatalogs_;
 
     // Keyboard shortcuts
     void setupShortcuts();
