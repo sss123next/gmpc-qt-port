@@ -26,7 +26,7 @@ MPD протоколы копятся в дистрибутивных форка
 
 ### Главное окно
 
-- **6 браузеров** с навигацией через боковую панель (BrowserStack):
+- **8 страниц** в стеке (BrowserStack), переключаются боковой панелью:
   - **Current Playlist** — табличная очередь (12 колонок, сортировка,
     перетаскивание DnD, контекстное меню)
   - **Database** — обзор базы master-detail: слева группы (любой тег из
@@ -51,6 +51,8 @@ MPD протоколы копятся в дистрибутивных форка
     обновление и проверка живости. См. раздел «Менеджер стримов»
   - **Now Playing** — отдельная страница с крупной обложкой, вкладками
     метаданных (Info / Artist / Album / Technical) и текстом песни
+  - **Services** — восьмая страница того же стека: вердикты по онлайн-каталогам,
+    M3U-репозиториям и `git`. См. раздел «Менеджер стримов»
 
 ### Менеджер стримов
 
@@ -227,11 +229,22 @@ MPD протоколы копятся в дистрибутивных форка
 
 ### Обложки и метаданные
 
-- **Каскад обложек**: SQLite-кеш → локальные файлы (cover.jpg,
-  folder.jpg, album.jpg…) → встроенные теги TagLib (включая Matroska) →
-  MusicBrainz/CAA → Last.FM → Deezer → Discogs
-- **Лирика**: SQLite-кеш → встроенные теги (USLT/LYRICS) →
-  LrcLib → LyricsOvh (fallback)
+- **Каскад обложек**: SQLite-кеш → локальные файлы (cover / folder / album /
+  front в `.jpg`/`.png` рядом с трэком) → встроенные теги TagLib (включая
+  Matroska) → MusicBrainz/CAA → Apple Music (iTunes Search, ключа не требует) →
+  Last.FM (только при заданном API-ключе; без него — сразу Deezer) → Deezer →
+  Discogs. `DeezerProvider` живёт не в `providers/`, а внутри `CoverProvider`
+- **Обложка на потоке**: ICY `StreamTitle` даёт Artist и Title, но не альбом, а
+  весь каскад завязан на artist+album. `TrackAlbumResolver` спрашивает iTunes
+  Search о *трэке* и берёт из ответа название релиза — после чего работают те же
+  каскад и тот же кеш `cover:artist:album`. Из ответа берётся только имя альбома:
+  картинку по-прежнему отдаёт каскад, а не Apple
+- **Лирика**: SQLite-кеш → встроенные теги (USLT/LYRICS) → LrcLib → lrc.red →
+  Lrcmux → Unison → LyricsOvh (fallback). У потока второй шаг пропущен: файла на
+  диске нет, каскад начинается сразу с сети
+- **Атрибуция лирики**: Unison по условиям сервиса отдаёт ссылку на страницу и
+  имя автора отдельным сигналом `lyricsAttribution`; в UI он пока ни к чему не
+  подключён — это долг, а не фича
 - **Кеширование**: все данные (обложки, лирика, метаданные) проходят
   через CacheSqlite — при повторном запросе того же artist/album
   сеть не дёргается
@@ -239,10 +252,13 @@ MPD протоколы копятся в дистрибутивных форка
   - `metadataEnabled` — мастер-выключатель: если выключен, метаданные
     не загружаются вообще (ни кеш, ни локальные файлы, ни сеть)
   - `metadataLocal` — разрешает локальные источники (встроенные теги
-    TagLib, файлы cover.jpg в директории трэка)
-  - `metadataOnline` — разрешает сетевые провайдеры (MusicBrainz, Last.FM,
-    Deezer, Discogs, LrcLib, LyricsOvh). Без этой галочки — только кеш
-    и локальные файлы
+    TagLib, файлы cover.jpg в директории трэка). Работает только когда MPD
+    играет файлы с этой же машины: на удалённом плеере путь до чужого
+    диска — чужой путь, и локальный поиск по нему отключается сам
+  - `metadataOnline` — разрешает сетевые провайдеры: обложки (MusicBrainz/CAA,
+    Apple Music, Last.FM, Deezer, Discogs) и лирика (LrcLib, lrc.red, Lrcmux,
+    Unison, LyricsOvh). Без этой галочки — только кеш и локальные файлы.
+    Подпись чекбокса в Preferences перечисляет часть этого списка
 - **CoverViewer** — полноэкранный просмотр обложки по клику
 - **TagReader** — извлечение встроенных изображений и текста песни
   из аудиофайлов (включая Matroska MKV/MKA)
@@ -285,10 +301,11 @@ MPD протоколы копятся в дистрибутивных форка
 ### IPC и одноинстансность
 
 - **QLocalServer** — второй экземпляр не стартует, а отправляет команду
-  первому через Unix-сокет (`$XDG_RUNTIME_DIR/gmpc-qt.sock`)
+  первому через Unix-сокет (`$XDG_RUNTIME_DIR/gmpc-qt.sock`, а если
+  переменной нет — `gmpc-qt.sock` в tmp)
 - CLI-флаги: `--toggle`, `--hide`, `--show`, `--quit`, `--preferences`,
   `--stream <url>`, `--url <address>`, `--show-notification`,
-  `--easycommand <text>`
+  `--bug-information`, `--easycommand <text>`
 - Позиционный аргумент без флага — сокращённый `--stream <url>`
 - Опция `allowMultiple` в конфиге (для отладки)
 
@@ -308,6 +325,10 @@ MPD протоколы копятся в дистрибутивных форка
   менеджером стримов
 - **История поиска** — Ctrl+↑/↓ в строке поиска (в рамках сессии)
 - **Add URL / Stream** — диалог добавления URL в очередь
+- **Переводы** — English (язык исходников), русский и 中文 (简体): `.ts` лежат в
+  `translations/`, `.qm` вшиваются в ресурс (`qt_add_translations`), язык
+  выбирается в Preferences; по умолчанию берётся из системной локали. Переводится
+  интерфейс, а не данные — теги MPD и имена станций показываются как приехали
 - Встроенные нотификации через System Tray
 
 ## Сборка / разработка
@@ -318,6 +339,10 @@ nix develop
 
 # Собрать
 cmake -B build && cmake --build build
+
+# Собрать с тестами (иначе ctest ответит «No tests were found»:
+# tests/ подключаются только под -DBUILD_TESTS=ON)
+cmake -B build -DBUILD_TESTS=ON && cmake --build build
 
 # Собрать документацию
 cmake --build build --target doc
@@ -331,17 +356,21 @@ nix build
 ## Тестирование
 
 ```bash
-# Все тесты (без сервера, 55 сьютов)
-cd build-tests && ctest
+# Все тесты (без сервера, 55 сьютов). Каталог — тот же, что в разделе сборки;
+# QT_QPA_PLATFORM не задаёт ни CMake, ни CI, поэтому на headless машине его
+# выдаёт рукой тот, кто запускает
+cmake -B build -DBUILD_TESTS=ON && cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build
 
 # Отдельный сьют
-./build-tests/tests/test-playlist-model
+./build/tests/test-playlist-model
 
 # С живым MPD
-GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest
+QT_QPA_PLATFORM=offscreen GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest --test-dir build
 
 # Мутационные тесты (только на одноразовом MPD!)
-GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
+QT_QPA_PLATFORM=offscreen GMPC_QT_TEST_MPD_MUTATE=1 \
+    GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest --test-dir build
 ```
 
 Статус на 2026-11: **55 тестовых сьюта, без сервера — зелёные** (`ctest`,
@@ -372,7 +401,7 @@ MPD через `GMPC_QT_TEST_MPD`; мутационная часть — тол�
 curl -o /tmp/yp.xml https://dir.xiph.org/yp.xml
 curl -o /tmp/channels.json https://api.somafm.com/channels.json
 GMPC_QT_TEST_YP_XML=/tmp/yp.xml GMPC_QT_TEST_SOMAFM_JSON=/tmp/channels.json \
-    ./build-tests/tests/test-stream-catalog-parsers
+    ./build/tests/test-stream-catalog-parsers
 ```
 
 Кейс на дампе проверяет инвариант, который баг и нарушал: каждая запись дампа обязана
@@ -390,7 +419,9 @@ GMPC_QT_TEST_YP_XML=/tmp/yp.xml GMPC_QT_TEST_SOMAFM_JSON=/tmp/channels.json \
 src/
 ├── core/          # Connection, MpdCommands, PlaylistModel, QueueSync,
 │                  # Config, IdleWatcher, SearchEngine, MpdEndpoint,
-│                  # StreamMeta, queue-diff
+│                  # StreamMeta, queue-diff, MpdEnv (MPD_*), MpdError,
+│                  # MediaSource, PlayerLocality, Preflight,
+│                  # ServerInfoLoader, TrackKey, MpdServerReads
 ├── gui/           # MainWindow, ControlBar, StatusBar, TrayIcon,
 │                  # MiniPlayer, BrowserStack, PreferencesDialog,
 │                  # AddUrlDialog, ColumnChooserDialog,
@@ -398,18 +429,24 @@ src/
 │                  # ServerInfoDialog
 ├── browsers/      # CurrentPlaylist, DatabaseBrowser, FileBrowser,
 │                  # SearchBrowser, PlaylistEditor, NowPlaying,
-│                  # BrowserIntent, MusicDatabaseModel, FileSystemModel
+│                  # BrowserIntent, MusicDatabaseModel,
+│                  # DatabaseTrackModel, FileSystemModel
 ├── widgets/       # VolumeWidget, ProgressSlider, SongInfo,
 │                  # CoverWidget, CoverViewer,
 │                  # TrackInfoPanel
-├── metadata/      # MetadataManager, CoverProvider, CacheSqlite, TagReader
-├── providers/     # LastFM, Discogs, Deezer, LrcLib, LyricsOvh, MusicBrainz
-├── streams/       # StreamCache, StreamCacheValidator, RadioBrowserApi,
-│                  # LocalM3uCatalog, StreamBrowser + модели фасетов,
-│                  # StreamServicesPanel (вкладка источников)
-│                  # и таблицы станций
+├── metadata/      # MetadataManager, CoverProvider (там же DeezerProvider),
+│                  # CacheSqlite, TagReader
+├── providers/     # LastFM, Discogs, MusicBrainz, AppleMusic,
+│                  # TrackAlbumResolver, LrcLib (lyrdb.*), LrcRed,
+│                  # Lrcmux, Unison, LyricsOvh
+├── streams/       # StreamCache, StreamCacheValidator, StreamPreflight,
+│                  # RadioBrowserApi, StationSource (+ radio-browser,
+│                  # somafm, icecast-yp), CatalogDump, LocalM3uCatalog,
+│                  # StreamBrowser + модели фасетов, дерева и таблицы
+│                  # станций, StreamServicesPanel (вкладка источников),
+│                  # stream-constants (реестры источников и пороги)
 ├── mpris/         # MprisPlayer, MetadataMap
-└── tools/         # AsyncDownload, IpcServer, Log
+└── tools/         # AsyncDownload, IpcServer, Log, Mem
 ```
 
 Ключевые архитектурные решения:
@@ -429,19 +466,23 @@ src/
   рабочий поток, минуя QSqlDatabase): WAL, батчи в одной транзакции, счётчики
   фасетов пересчитываются тремя полными проходами вместо запроса на каждый
   фасет
+- **StationSource** — общий интерфейс онлайн-каталога: вопрос — список
+  станций, отказ — текст. Реестр `kOnlineServices` (`stream-constants.h`) —
+  единственный источник правды: из него пьют цикл поиска, вкладка Services и
+  предпроверка, поэтому «а если это radio-browser» в общем коде нет места
 
 ## Технологии
 
 | Компонент         | Версия / детали                            |
 |-------------------|--------------------------------------------|
-| Qt6               | qtbase, qtsvg, qttools, qtwayland          |
+| Qt6               | Core, Gui, Widgets, Network, Svg, Concurrent; DBus — вне Windows (MPRIS), Test — в тестах. В dev-оболочке: qtbase, qtsvg, qttools (LinguistTools) |
 | Стандарт C++      | 20 (C++17 где Clang/GCC не сошлись)        |
 | CMake             | ≥ 3.20                                     |
-| libmpdclient      | ≥ 2.24                                     |
+| libmpdclient      | 2.24 — версия, на которой всё проверялось; CMake минимума не задаёт |
 | TagLib            | извлечение встроенных обложек и текста      |
 | SQLite3           | кеш метаданных (CacheSqlite), каталог станций (StreamCache) |
-| libcurl           | HTTP-загрузка (AsyncDownload)               |
-| Qt Network        | API каталога станций и валидатор станций    |
+| Qt Network        | AsyncDownload, провайдеры метаданных, API каталогов станций, валидатор |
+| libcurl           | линкуется (`PkgConfig::CURL`), но в `src/` не вызывается: весь HTTP — на Qt Network |
 | git               | клон и обновление M3U-каталога (QProcess)   |
 | Nix               | flake (nixos-unstable)                     |
 | Doxygen           | генерация API-документации с UML            |

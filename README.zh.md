@@ -18,7 +18,7 @@
 
 ### 主窗口
 
-- **6 个浏览器**，通过侧边栏导航（BrowserStack）：
+- **8 个页面**，通过侧边栏切换（BrowserStack）：
   - **当前播放列表** — 表格形式队列（12 列，排序，拖拽 DnD，右键菜单）
   - **音乐数据库** — 主从视图资料库：左边按任意标签分组（艺术家/风格/年份…）显示群组与专辑，含服务器端曲目计数与时长，延迟加载专辑，名称过滤；右边始终显示选中节点的歌曲表，配有封面、统计信息、过滤器和可自定义列
   - **文件浏览** — MPD 文件系统的双面板浏览器：左侧为目录树，
@@ -31,6 +31,8 @@
   - **流媒体（Streams）** — 流媒体管理器：本地 SQLite 电台目录、分面导航、可保存的
     多目录在线搜索、多个 M3U 来源、刷新与存活校验。详见「流媒体管理器」一节
   - **正在播放** — 独立页面，大尺寸封面，元数据标签页（信息/艺术家/专辑/技术信息）和歌词
+  - **Services** — 同一浏览器栈里的第八个页面：在线目录、M3U 仓库与 `git` 的可用性
+    判定。详见「流媒体管理器」一节
 
 ### 流媒体管理器
 
@@ -158,13 +160,28 @@
 
 ### 封面与元数据
 
-- **级联封面获取**：SQLite 缓存 → 本地文件（cover.jpg、folder.jpg、album.jpg…）→ TagLib 内嵌标签（含 Matroska）→ MusicBrainz/CAA → Last.FM → Deezer → Discogs
-- **歌词**：SQLite 缓存 → 内嵌标签（USLT/LYRICS）→ LrcLib → LyricsOvh（后备）
+- **级联封面获取**：SQLite 缓存 → 本地文件（曲目目录里的 cover / folder / album /
+  front 的 `.jpg`/`.png`）→ TagLib 内嵌标签（含 Matroska）→ MusicBrainz/CAA →
+  Apple Music（iTunes Search，无需密钥）→ Last.FM（仅在配了 API 密钥时，否则直接
+  Deezer）→ Deezer → Discogs。`DeezerProvider` 不在 `providers/` 里，而在
+  `CoverProvider` 内部
+- **流媒体的封面**：ICY `StreamTitle` 给出 Artist 和 Title，却没有 Album，而整个级联
+  都以 artist+album 为键。`TrackAlbumResolver` 用 iTunes Search 查*曲目*，从应答里取
+  专辑名 —— 之后走的仍是同一个级联和同一份 `cover:artist:album` 缓存。应答里只取专辑
+  名：图片仍由级联提供，而不是 Apple
+- **歌词**：SQLite 缓存 → 内嵌标签（USLT/LYRICS）→ LrcLib → lrc.red → Lrcmux →
+  Unison → LyricsOvh（后备）。流媒体没有第二步：磁盘上没有文件，级联直接从网络开始
+- **歌词署名**：按 Unison 的服务条款，它另将页面链接和作者姓名通过独立的
+  `lyricsAttribution` 信号送出；目前 UI 里还没有人连接它 —— 这是欠账，不是功能
 - **缓存**：所有数据（封面、歌词、元数据）都经过 CacheSqlite —— 重复请求相同 artist/album 时不再发起网络调用
 - **灵活开关**（偏好设置中的三级控制）：
   - `metadataEnabled` — 总开关：关闭则完全不加载元数据（无缓存、本地文件、网络）
-  - `metadataLocal` — 允许本地来源（TagLib 内嵌标签、曲目目录中的 cover.jpg 等）
-  - `metadataOnline` — 允许网络来源（MusicBrainz、Last.FM、Deezer、Discogs、LrcLib、LyricsOvh）。不勾选则仅使用缓存和本地文件
+  - `metadataLocal` — 允许本地来源（TagLib 内嵌标签、曲目目录中的 cover.jpg 等）。
+    仅当 MPD 播放本机的文件时才生效：播放器在远端时，指向别人磁盘的路径就是别人的路径，
+    本地查找会自行关闭
+  - `metadataOnline` — 允许网络来源：封面（MusicBrainz/CAA、Apple Music、Last.FM、
+    Deezer、Discogs）与歌词（LrcLib、lrc.red、Lrcmux、Unison、LyricsOvh）。不勾选则
+    仅使用缓存和本地文件。偏好设置里复选框的文案只列了这份清单的一部分
 - **CoverViewer** — 点击封面进入全屏查看
 - **TagReader** — 从音频文件中提取内嵌图片和歌词（含 Matroska MKV/MKA）
 - **Track Info** — 选中曲目的详细元数据窗口，含封面、标签页（详情/制作/ID与排序/技术信息）和歌词 — 与 Now Playing 页面相同的视觉体验
@@ -196,8 +213,9 @@
 
 ### IPC 与单实例
 
-- **QLocalServer** — 第二个实例不会启动，而是通过 Unix 套接字向第一个实例发送命令（`$XDG_RUNTIME_DIR/gmpc-qt.sock`）
-- CLI 参数：`--toggle`、`--hide`、`--show`、`--quit`、`--preferences`、`--stream <url>`、`--url <address>`、`--show-notification`、`--easycommand <text>`
+- **QLocalServer** — 第二个实例不会启动，而是通过 Unix 套接字向第一个实例发送命令
+  （`$XDG_RUNTIME_DIR/gmpc-qt.sock`；该变量不存在时退到 tmp 目录下的 `gmpc-qt.sock`）
+- CLI 参数：`--toggle`、`--hide`、`--show`、`--quit`、`--preferences`、`--stream <url>`、`--url <address>`、`--show-notification`、`--bug-information`、`--easycommand <text>`
 - 无标志的位置参数是 `--stream <url>` 的简写
 - 配置中的 `allowMultiple` 选项（用于调试）
 
@@ -216,6 +234,9 @@
   文件浏览器、音乐资料库和流媒体管理器
 - **搜索历史** — Ctrl+↑/↓ 在搜索框中（会话内）
 - **添加 URL / 流** — 添加 URL 到队列的对话框
+- **界面语言** — English（源码语言）、Русский 和 中文（简体）：`.ts` 放在
+  `translations/`，`.qm` 由 `qt_add_translations` 编进资源；语言在偏好设置里选，
+  默认跟随系统区域设置。翻译的是界面而不是数据 —— MPD 标签与电台名原样显示
 - 通过系统托盘的内置通知
 
 ## 构建 / 开发
@@ -226,6 +247,10 @@ nix develop
 
 # 构建
 cmake -B build && cmake --build build
+
+# 带测试构建（否则 ctest 回答「No tests were found」：tests/ 只在
+# -DBUILD_TESTS=ON 时才参与配置）
+cmake -B build -DBUILD_TESTS=ON && cmake --build build
 
 # 构建文档
 cmake --build build --target doc
@@ -239,17 +264,20 @@ nix build
 ## 测试
 
 ```bash
-# 全部测试（无需服务器，55 个套件）
-cd build-tests && ctest
+# 全部测试（无需服务器，55 个套件）。目录与「构建」一节相同；QT_QPA_PLATFORM
+# 既不在 CMake 里、也不在 CI 里设置，无头机器上得由人手动提供
+cmake -B build -DBUILD_TESTS=ON && cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build
 
 # 单个套件
-./build-tests/tests/test-playlist-model
+./build/tests/test-playlist-model
 
 # 使用真实 MPD
-GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest
+QT_QPA_PLATFORM=offscreen GMPC_QT_TEST_MPD=/path/to/mpd.sock ctest --test-dir build
 
 # 变异测试（仅在一次性 MPD 上！）
-GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
+QT_QPA_PLATFORM=offscreen GMPC_QT_TEST_MPD_MUTATE=1 \
+    GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest --test-dir build
 ```
 
 2026-11 状态：**55 个测试套件，无需服务器 —— 全部通过**（`ctest`，
@@ -274,7 +302,7 @@ GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
 curl -o /tmp/yp.xml https://dir.xiph.org/yp.xml
 curl -o /tmp/channels.json https://api.somafm.com/channels.json
 GMPC_QT_TEST_YP_XML=/tmp/yp.xml GMPC_QT_TEST_SOMAFM_JSON=/tmp/channels.json \
-    ./build-tests/tests/test-stream-catalog-parsers
+    ./build/tests/test-stream-catalog-parsers
 ```
 
 跑 dump 的那个用例检查的正是当初被 bug 破坏的不变量：dump 里的每条记录都必须落在
@@ -290,7 +318,9 @@ GMPC_QT_TEST_YP_XML=/tmp/yp.xml GMPC_QT_TEST_SOMAFM_JSON=/tmp/channels.json \
 src/
 ├── core/          # Connection, MpdCommands, PlaylistModel, QueueSync,
 │                  # Config, IdleWatcher, SearchEngine, MpdEndpoint,
-│                  # StreamMeta, queue-diff
+│                  # StreamMeta, queue-diff, MpdEnv (MPD_*), MpdError,
+│                  # MediaSource, PlayerLocality, Preflight,
+│                  # ServerInfoLoader, TrackKey, MpdServerReads
 ├── gui/           # MainWindow, ControlBar, StatusBar, TrayIcon,
 │                  # MiniPlayer, BrowserStack, PreferencesDialog,
 │                  # AddUrlDialog, ColumnChooserDialog,
@@ -298,17 +328,24 @@ src/
 │                  # ServerInfoDialog
 ├── browsers/      # CurrentPlaylist, DatabaseBrowser, FileBrowser,
 │                  # SearchBrowser, PlaylistEditor, NowPlaying,
-│                  # BrowserIntent, MusicDatabaseModel, FileSystemModel
+│                  # BrowserIntent, MusicDatabaseModel,
+│                  # DatabaseTrackModel, FileSystemModel
 ├── widgets/       # VolumeWidget, ProgressSlider, SongInfo,
 │                  # CoverWidget, CoverViewer,
 │                  # TrackInfoPanel
-├── metadata/      # MetadataManager, CoverProvider, CacheSqlite, TagReader
-├── providers/     # LastFM, Discogs, Deezer, LrcLib, LyricsOvh, MusicBrainz
-├── streams/       # StreamCache, StreamCacheValidator, RadioBrowserApi,
-│                  # LocalM3uCatalog, StreamBrowser + 分面树与电台表模型,
-│                  # StreamServicesPanel（来源面板）
+├── metadata/      # MetadataManager, CoverProvider（DeezerProvider 也住在这里）,
+│                  # CacheSqlite, TagReader
+├── providers/     # LastFM, Discogs, MusicBrainz, AppleMusic,
+│                  # TrackAlbumResolver, LrcLib (lyrdb.*), LrcRed,
+│                  # Lrcmux, Unison, LyricsOvh
+├── streams/       # StreamCache, StreamCacheValidator, StreamPreflight,
+│                  # RadioBrowserApi, StationSource（另有 radio-browser、
+│                  # somafm、icecast-yp）, CatalogDump, LocalM3uCatalog,
+│                  # StreamBrowser + 分面/节点/电台表三个模型,
+│                  # StreamServicesPanel（来源面板）,
+│                  # stream-constants（来源注册表与各种阈值）
 ├── mpris/         # MprisPlayer, MetadataMap
-└── tools/         # AsyncDownload, IpcServer, Log
+└── tools/         # AsyncDownload, IpcServer, Log, Mem
 ```
 
 关键架构决策：
@@ -322,19 +359,22 @@ src/
 - **StreamCache** — 电台目录直接用裸 `sqlite3`（每个工作线程一个连接，绕开
   QSqlDatabase）：WAL、批次写入合并进单个事务、分面计数用三次全表扫描重算，而不是
   每个分面一次查询
+- **StationSource** — 在线目录的统一接口：提问 → 电台列表，失败 → 一段文本。
+  注册表 `kOnlineServices`（`stream-constants.h`）是唯一的事实来源：搜索循环、
+  Services 面板与预检查都从它读取，所以公共代码里没有「万一这是 radio-browser」的容身之处
 
 ## 技术栈
 
 | 组件              | 版本 / 详情                              |
 |-------------------|------------------------------------------|
-| Qt6               | qtbase, qtsvg, qttools, qtwayland        |
+| Qt6               | Core, Gui, Widgets, Network, Svg, Concurrent；DBus 仅非 Windows（MPRIS），Test 仅测试。开发环境里对应 qtbase、qtsvg、qttools（LinguistTools） |
 | C++ 标准          | 20（Clang/GCC 未达成共识处使用 C++17）   |
 | CMake             | ≥ 3.20                                   |
-| libmpdclient      | ≥ 2.24                                   |
+| libmpdclient      | 2.24 —— 实际验证所用的版本；CMake 未规定下限 |
 | TagLib            | 提取内嵌封面和歌词                       |
 | SQLite3           | 元数据缓存（CacheSqlite）、电台目录（StreamCache） |
-| libcurl           | HTTP 下载（AsyncDownload）               |
-| Qt Network        | 电台目录 API 与电台存活校验器            |
+| Qt Network        | AsyncDownload、元数据来源、电台目录 API 与存活校验器 |
+| libcurl           | 参与链接（`PkgConfig::CURL`），但 `src/` 里并不调用：全部 HTTP 走 Qt Network |
 | git               | 克隆与更新 M3U 目录（经 QProcess 调用）  |
 | Nix               | flake (nixos-unstable)                   |
 | Doxygen           | 生成带 UML 的 API 文档                   |
