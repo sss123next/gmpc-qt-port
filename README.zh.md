@@ -16,7 +16,7 @@
 
 ### 主窗口
 
-- **5 个浏览器**，通过侧边栏导航（BrowserStack）：
+- **6 个浏览器**，通过侧边栏导航（BrowserStack）：
   - **当前播放列表** — 表格形式队列（12 列，排序，拖拽 DnD，右键菜单）
   - **音乐数据库** — 主从视图资料库：左边按任意标签分组（艺术家/风格/年份…）显示群组与专辑，含服务器端曲目计数与时长，延迟加载专辑，名称过滤；右边始终显示选中节点的歌曲表，配有封面、统计信息、过滤器和可自定义列
   - **文件浏览** — MPD 文件系统的双面板浏览器：左侧为目录树，
@@ -26,7 +26,58 @@
     （播放/添加/替换/打开文件夹…）在两侧面板皆可工作
   - **搜索** — 全文搜索，带历史记录（Ctrl+↑/↓），实时搜索（回车或随输入即时搜索），结果窗口与排序
   - **播放列表编辑** — 管理已保存的播放列表（新建/重命名/删除，拖拽排序，双击播放）
+  - **流媒体（Streams）** — 流媒体管理器：本地 SQLite 电台目录、分面导航、搜索、
+    刷新与存活校验。详见「流媒体管理器」一节
   - **正在播放** — 独立页面，大尺寸封面，元数据标签页（信息/艺术家/专辑/技术信息）和歌词
+
+### 流媒体管理器
+
+**Streams** 标签页是建立在 MPD 之上的本地 SQLite 电台目录：客户端只负责查找电台
+并把 URL 交给服务器，声音由 MPD 播放和解码，本程序不做任何代理转发。
+
+- **左侧分面树** — 流派、国家、语言三类分面，带电台计数、分面名称过滤与按名称排序。
+  计数是写入完成后由电台表重新统计出来的（`recountFacets`），而不是从网络单独请求。
+  电台数少于 5 的分面，以及「纯音乐」黑名单里的流派（talk、news、sports、
+  religion…）都不会进入树中。
+- **右侧电台表** — Name / Codec / Bitrate / Country / Language / Clicks /
+  Status（`ok` / `?` / `dead`，带图标）。任意列可排序，支持多选，工具提示显示主页与
+  标签；只有名称列自适应拉伸，其余列宽手动调整。
+- **电台搜索** — 在选中分面内按名称做 `LIKE` 查询，范围是整个分面，而不只是已加载到
+  屏幕上的那 5000 行。回车触发，也可开启边输入边搜索。超过约 5000 家电台的分面以
+  随机抽样显示：若按 `clickcount` 排序，只会偏向少数在线电台 —— 本地 M3U 电台的点击
+  计数永远为零。
+- **播放** — 双击某一行激活 `url_resolved`（没有解析结果时退回 `url`）；右键菜单
+  与其他浏览器共用（Play / Add to Queue / Replace Queue）。
+- **↻ 刷新** — 重建缓存：分页拉取 radio-browser.info 的完整电台索引（每页 5000，上限
+  200000，请求间隔 200 毫秒 —— 服务器自己要求的），并重新扫描本地 M3U 目录
+  （`git clone --depth=1` / `pull --ff-only`，约 2.4 GB）。git HEAD 哈希存进数据库，
+  仓库没变就完全不重新解析。全部在后台线程完成（解析在 `QThreadPool`，写入按批次放进
+  单个事务），因此下载要跑几分钟而界面绝不卡死；进度与错误同时显示在标签页状态行和
+  主窗口状态栏。首次克隆会明确征求同意 —— 悄悄吃掉 2.4 GB 磁盘实在失礼。
+- **✓ 校验** — 用 HEAD 探测检查缓存地址是否还活着（最多 5 个并发，一轮最多 500 家
+  电台），且只挑超过时限的那些。连续 3 次 HTTP 失败即标记为 dead，dead 电台到期后
+  清除。405/501 会用 GET 重发一次 —— 拒绝该方法的服务器并不等于电台已死（此前连续三
+  个这样的回答会活埋在线电台）。网络层错误不计入电台的失败次数：断网时本轮暂停，
+  按钮变成「✓ 重试」，每 30 秒自动探测一次网络，约 5 分钟后放弃。完全无法按 HTTP
+  解析的回答（裸 ICY）记为「已探测、无结论」：既不起死回生，也不落井下石。
+- **✕ 清空** — 彻底清空缓存（电台、分面、元数据），DDL 与 VACUUM 同样在后台线程。
+- **流媒体在其他界面的表现** — MPD 对电台既不给总时长也不能拖动进度，因此播放流时
+  进度条与倒计时按钮被禁用，时间只显示已播放时长，状态栏写成「Streaming — 128kbps
+  MP3」并且不显示位深：`status.audio` 报告的是 MPD 自己解码输出的格式（网络电台几乎
+  总是 float），并非电台的属性。ICY 的 `StreamTitle` 会整体塞进 `Title` 一个标签，
+  所以按第一个分隔符把它拆成 Artist/Title —— 否则缓存和在线提供方什么都搜不到，封面
+  和歌词都没有。`status` 里没有编码器名字，于是从 URL 里取（`/aac-128`、`radio.mp3`、
+  `;type=audio/ogg`），再不行从电台名里取（「Radio Paradise (128k aac)」）。
+- **低内存模式** — 切到其他标签页时会释放电台表：最多 5000 行连同各自的 QString 是
+  本页唯一的大块内存。选中的分面与搜索词都会保留，回到页面时从 SQLite 重新读取，
+  只需几毫秒。
+- **存放位置与设置**：缓存位于 `~/.cache/gmpc-qt/streams/streams.db`，M3U 克隆位于
+  `~/.cache/gmpc-qt/streams/m3u`。真正生效的设置只有 `streams/m3uPath`（偏好设置 →
+  Streams，留空即用默认路径）；校验器的阈值 —— 复检间隔 6 小时、失败 3 次、每批 500
+  台、dead 电台 30 天后清除 —— 是 `src/streams/stream-constants.h` 里的常量，
+  偏好设置中的「Validate interval」和「Purge dead after」目前对它们没有任何影响。
+- **这里刻意不写的部分** — 目录的数据来源：有几个、分别是什么、如何选择、过滤与
+  合并。这部分即将重构，现在把它写进 README，等于保证一周之后这里就是错的。
 
 ### 播放控制
 
@@ -91,7 +142,7 @@
 - **关闭到托盘** — 关闭窗口时折叠到系统托盘的选项
 - **低内存模式** — 窗口最小化时释放资源
 - **边输入边搜索** — 可选（默认回车搜索）。支持队列、搜索、
-  文件浏览器和音乐资料库
+  文件浏览器、音乐资料库和流媒体管理器
 - **搜索历史** — Ctrl+↑/↓ 在搜索框中（会话内）
 - **添加 URL / 流** — 添加 URL 到队列的对话框
 - 通过系统托盘的内置通知
@@ -133,6 +184,10 @@ GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
 2026-11 状态：**37 个测试套件，无需服务器 —— 全部通过**。
 集成测试（激活、队列、浏览器）在真实 MPD 上通过 `GMPC_QT_TEST_MPD` 运行；变异部分仅在一次性服务器上执行（会添加和删除曲目）。
 
+流媒体模块共 5 个套件（`test-stream-meta`、`test-m3u-parser`、`test-stream-cache-leak`、
+`test-stream-cache-sync`、`test-stream-cache-validator`），全部不依赖真实网络：校验器
+对着本地 `QTcpServer` 跑。
+
 ## 架构
 
 代码库相对于 gmpc 完全重写。架构原则：「摆脱 gmpc 内部架构，保留相似的界面」。
@@ -140,7 +195,8 @@ GMPC_QT_TEST_MPD_MUTATE=1 GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest
 ```
 src/
 ├── core/          # Connection, MpdCommands, PlaylistModel, QueueSync,
-│                  # Config, IdleWatcher, SearchEngine, MpdEndpoint, queue-diff
+│                  # Config, IdleWatcher, SearchEngine, MpdEndpoint,
+│                  # StreamMeta, queue-diff
 ├── gui/           # MainWindow, ControlBar, StatusBar, TrayIcon,
 │                  # MiniPlayer, BrowserStack, PreferencesDialog,
 │                  # AddUrlDialog, ColumnChooserDialog,
@@ -154,6 +210,8 @@ src/
 │                  # TrackInfoPanel
 ├── metadata/      # MetadataManager, CoverProvider, CacheSqlite, TagReader
 ├── providers/     # LastFM, Discogs, Deezer, LrcLib, LyricsOvh, MusicBrainz
+├── streams/       # StreamCache, StreamCacheValidator, RadioBrowserApi,
+│                  # LocalM3uCatalog, StreamBrowser + 分面树与电台表模型
 ├── mpris/         # MprisPlayer, MetadataMap
 └── tools/         # AsyncDownload, IpcServer, Log
 ```
@@ -166,6 +224,9 @@ src/
 - **SearchEngine** — 工作线程 + 独立连接，防抖 300 毫秒，按请求号取消
 - **BrowserStack** — 浏览器生命周期管理（切换标签时连接/断开）
 - **IpcServer** — QLocalServer 实现单实例和 CLI 命令
+- **StreamCache** — 电台目录直接用裸 `sqlite3`（每个工作线程一个连接，绕开
+  QSqlDatabase）：WAL、批次写入合并进单个事务、分面计数用三次全表扫描重算，而不是
+  每个分面一次查询
 
 ## 技术栈
 
@@ -176,8 +237,10 @@ src/
 | CMake             | ≥ 3.20                                   |
 | libmpdclient      | ≥ 2.24                                   |
 | TagLib            | 提取内嵌封面和歌词                       |
-| SQLite3           | 元数据缓存（CacheSqlite）                |
+| SQLite3           | 元数据缓存（CacheSqlite）、电台目录（StreamCache） |
 | libcurl           | HTTP 下载（AsyncDownload）               |
+| Qt Network        | 电台目录 API 与电台存活校验器            |
+| git               | 克隆与更新 M3U 目录（经 QProcess 调用）  |
 | Nix               | flake (nixos-unstable)                   |
 | Doxygen           | 生成带 UML 的 API 文档                   |
 | trompeloeil       | 测试中的 mock 框架（C++14/20）           |
