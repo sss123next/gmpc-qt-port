@@ -58,6 +58,7 @@ translations/*.qm
 # ── Codex / opencode tooling ──────────────────────────────────────────────────
 .opencode/
 .playwright-mcp/
+.qwen/
 
 # ── Local read-only clones of upstream sources (see .analysis/README.md) ──────
 .analysis/
