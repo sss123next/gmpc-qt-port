@@ -67,8 +67,24 @@ BrowserMenuActions menuActionsFor(const QVector<BrowserIntent> &intents,
             continue;
         }
 
-        if (intent.uri.isEmpty())
+        if (intent.uri.isEmpty()) {
+            // Пустой путь бывает у одной строки, которую добавлять есть смысл:
+            // видимый корень файлового дерева «/» — сам music_directory, и `add ""`
+            // берёт его целиком (замер на MPD 0.25.0: OK, 1088 трэков; `add "/"` тем
+            // же сервером — те же 1088, но путь строки пустой, поэтому команда берётся
+            // пустая; `findadd` без фильтра отбит как ACK [2@0] «too few arguments»).
+            // Играть каталог нельзя — трэка в строке нет, поэтому canPlay не ставим.
+            if (intent.kind == BrowserIntent::Kind::Directory) {
+                actions.canAdd = true;
+                // Скопировать есть что, только когда каталог музыки в настройках
+                // стоит: показывать строке нечего, кроме него. У самого пункта в
+                // addPathMenuItems источник другой — copyTextFor, — и расходиться с
+                // ним состав меню не правомочен.
+                if (!musicDirectory.isEmpty())
+                    actions.canCopyPath = true;
+            }
             continue;
+        }
 
         actions.canAdd = true;
         actions.canCopyPath = true;
@@ -91,6 +107,15 @@ QString folderToOpen(const QVector<BrowserIntent> &intents, const QString &music
             && intent.kind != BrowserIntent::Kind::Directory)
             continue;
 
+        // «/» — каталог музыки целиком: путь у строки пустой, а открыть хочется
+        // именно его. Без «music directory» в настройках пути нет — и подсказка
+        // пункта тогда ведёт в настройки, что и есть настоящая причина.
+        if (intent.kind == BrowserIntent::Kind::Directory && intent.uri.isEmpty()) {
+            if (!musicDirectory.isEmpty())
+                return QDir::cleanPath(musicDirectory);
+            continue;
+        }
+
         const QString path = localPathForMpdUri(intent.uri, musicDirectory);
         if (path.isEmpty())
             continue;
@@ -104,8 +129,16 @@ QString copyTextFor(const QVector<BrowserIntent> &intents, const QString &musicD
 {
     QStringList lines;
     for (const BrowserIntent &intent : intents) {
-        if (intent.kind == BrowserIntent::Kind::TagGroup || intent.uri.isEmpty())
+        if (intent.kind == BrowserIntent::Kind::TagGroup)
             continue;
+
+        if (intent.uri.isEmpty()) {
+            // Корень «/»: URI нет, показать можно только каталог из настроек — ровно
+            // тот путь, который «Add» сейчас отправит как `add ""`.
+            if (intent.kind == BrowserIntent::Kind::Directory && !musicDirectory.isEmpty())
+                lines << QDir::cleanPath(musicDirectory);
+            continue;
+        }
 
         const QString local = localPathForMpdUri(intent.uri, musicDirectory);
         lines << (local.isEmpty() ? intent.uri : local);

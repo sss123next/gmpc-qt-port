@@ -64,15 +64,23 @@ namespace {
 const char *colKeys[] = {"name", "type", "duration"};
 
 /** @brief Намерение строки файловой модели.
- *  @returns false, если активировать строку нечем (Root — сам корень дерева).
+ *  @returns false, если активировать строку нечем.
+ *
+ *  Пустой URI у одной строки означает не «пусто», а «всё сразу»: видимый корень
+ *  дерева «/» — это каталог music_directory, путь которого MPD отдаёт пустым, и
+ *  `add ""` добавляет базу целиком (замер на MPD 0.25.0: OK, очередь из 1088
+ *  трэков). Остальные типы с пустым путём содержать нечего, трэк без URI играть
+ *  нечем, а сохранённый список без имени — не список.
  */
 bool intentForFileIndex(const QModelIndex &idx, BrowserIntent *out)
 {
     const QString uri = idx.data(FileSystemModel::UriRole).toString();
-    if (uri.isEmpty())
+    const auto type = static_cast<FileNode::Type>(
+        idx.data(FileSystemModel::TypeRole).toInt());
+    if (uri.isEmpty() && type != FileNode::Directory)
         return false;
 
-    switch (static_cast<FileNode::Type>(idx.data(FileSystemModel::TypeRole).toInt())) {
+    switch (type) {
     case FileNode::Song:
         out->kind = BrowserIntent::Kind::Song;
         break;
@@ -84,7 +92,7 @@ bool intentForFileIndex(const QModelIndex &idx, BrowserIntent *out)
         out->kind = BrowserIntent::Kind::StoredPlaylist;
         break;
     default:
-        return false;
+        return false;   // Root — служебный узел модели, строкой в дереве не бывает
     }
 
     out->uri = uri;

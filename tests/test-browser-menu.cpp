@@ -134,6 +134,37 @@ TEST_CASE("Каталог и сохранённый список добавля�
     CHECK(p.canAdd);
 }
 
+TEST_CASE("Корень «/» добавляет всю базу")
+{
+    // Видимый корень файлового дерева — каталог music_directory, путь которого MPD
+    // отдаёт пустым. `add ""` берёт базу целиком: замер на MPD 0.25.0 — OK, очередь
+    // из 1088 трэков, тогда как `findadd` без фильтра тот же сервер отбивает как
+    // ACK [2@0] «too few arguments». Пустой URI отбраковывался до построения меню,
+    // поэтому правый клик по корню не показывал ничего.
+    const BrowserMenuActions root = menuActionsFor({dir(QString())}, "/music");
+    CHECK(root.canAdd);
+    CHECK(root.canReplace);
+    CHECK_FALSE(root.canPlay);       // играть каталог нельзя, трэка в строке нет
+    CHECK(root.canOpenFolder);       // открывать есть что: сам каталог музыки
+
+    // Пустой путь — свойство корня-каталога, а не свойство пустой строки: трэк без
+    // URI по-прежнему не предлагает ничего.
+    CHECK_FALSE(menuActionsFor({song(QString())}, "/music").canAdd);
+
+    // Путь строки — каталог музыки; без него в настройках открыть нечего, и
+    // подсказка меню тогда говорит правду («задайте каталог»), а не «'' не каталог».
+    CHECK(folderToOpen({dir(QString())}, "/music") == "/music");
+    CHECK(folderToOpen({dir(QString())}, "").isEmpty());
+    CHECK(copyTextFor({dir(QString())}, "/music") == "/music");
+    CHECK(copyTextFor({dir(QString())}, "").isEmpty());
+
+    // «Copy Path» в самом меню включает пункт по copyTextFor, не спрашивая нас, —
+    // поэтому canCopyPath обязан совпадать с ним на обоих исходах, иначе меню
+    // показывает серпункт, о котором состав меню сказал «его нет».
+    CHECK(root.canCopyPath);
+    CHECK_FALSE(menuActionsFor({dir(QString())}, "").canCopyPath);
+}
+
 TEST_CASE("Узел таг-браузера добавляется только со своими ограничениями")
 {
     const BrowserMenuActions with = menuActionsFor({group(true)}, "/music");

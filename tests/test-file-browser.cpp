@@ -10,6 +10,7 @@
  */
 
 #include <QApplication>
+#include <QItemSelectionModel>
 #include <QString>
 #include <QTreeView>
 
@@ -176,6 +177,35 @@ TEST_CASE("FileBrowser exposes both panes and ignores invalid activation")
 
     browser.enterDirectory({});   // невалидная строка правой панели — no-op
     CHECK_EQ(browser.contentView()->model()->rowCount({}), 1);  // корневой «/»
+}
+
+TEST_CASE("Корень «/» левого дерева — намерение «вся база»")
+{
+    MockConnection conn;
+    FileBrowser browser(&conn);
+    QTreeView *tree = browser.treeView();
+    REQUIRE(tree != nullptr);
+    REQUIRE(tree->model() != nullptr);
+
+    // Строка «/» — единственный верхний уровень прокси-модели каталогов.
+    const QModelIndex root = tree->model()->index(0, 0);
+    REQUIRE(root.isValid());
+    REQUIRE_EQ(tree->model()->data(root).toString(), QStringLiteral("/"));
+
+    // До правки пустой UriRole отбраковывался раньше, чем дело доходило до меню:
+    // выделение корня давало пустой список намерений, и правый клик по «/» не
+    // показывал ни одного пункта.
+    tree->selectionModel()->select(root, QItemSelectionModel::ClearAndSelect
+                                        | QItemSelectionModel::Rows);
+    const QVector<BrowserIntent> intents = browser.treeIntents();
+    REQUIRE_EQ(intents.size(), 1);
+    CHECK(intents[0].kind == BrowserIntent::Kind::Directory);
+    // Путь пуст — и это не «пусто», а команда: `add ""` берёт music_directory целиком.
+    CHECK(intents[0].uri.isEmpty());
+
+    // Пустое выделение остаётся пустым: меню не строится «на всякий случай по корню».
+    tree->selectionModel()->clearSelection();
+    CHECK(browser.treeIntents().isEmpty());
 }
 
 // ── Живой MPD: дерево файлов (политика тестирования, пункт «интеграция») ───
