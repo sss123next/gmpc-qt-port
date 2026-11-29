@@ -32,7 +32,14 @@ int main(int argc, char *argv[])
     // SIGPIPE (rc=141). Ignoring the signal leaves send() failing with EPIPE,
     // which classifyMpdError() already reports as a connection error worth
     // reopening the connection over.
+    //
+    // Guarded on the macro, not on the OS: UCRT (MSYS2 CLANG64) has no
+    // SIGPIPE at all — Winsock reports a dropped peer as a send() error
+    // (WSAECONNRESET) — while an msys-runtime build is Windows too yet does
+    // define it. Testing the signal itself is the only honest predicate.
+#ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);
+#endif
 
     // Must be created early so that QCommandLineParser can use it.
     QApplication app(argc, argv);
