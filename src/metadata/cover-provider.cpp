@@ -111,19 +111,22 @@ void CoverProvider::fetchCover(const QString &artist, const QString &album,
         }
     }
 
+    // Диск имеет смысл читать, только когда файлы плеера лежат на этой машине: для
+    // удалённого сервера music_directory — чужой путь, и поиск cover.jpg в нём
+    // выглядел бы как «обложки нет» (вердикт — core/player-locality.h).
+    const bool diskReadable = cfg.metadataLocal() && playerIsLocal_
+        && !uri.isEmpty() && !musicDir_.isEmpty()
+        && !StreamMeta::isStreamUri(uri);
+
     // Step 2 — local file alongside the song (cover.jpg, folder.jpg, etc.)
     // Skip entirely for remote streams — no filesystem to check.
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !StreamMeta::isStreamUri(uri)) {
-        if (tryLocalFile(uri)) {
-            return;
-        }
+    if (diskReadable && tryLocalFile(uri)) {
+        return;
     }
 
     // Step 3 — embedded cover art in the file's own tags
     // Also skip for remote streams (no local file to read tags from).
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
-        && !StreamMeta::isStreamUri(uri)) {
+    if (diskReadable) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         EmbeddedCover emb = readEmbeddedCover(absPath);
         if (!emb.data.isEmpty()) {

@@ -31,6 +31,7 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/core/mpd-commands.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-server-reads.cpp
     ${CMAKE_SOURCE_DIR}/src/core/server-info-loader.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/player-locality.cpp
     ${CMAKE_SOURCE_DIR}/src/core/idle-watcher.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-env.cpp
     ${CMAKE_SOURCE_DIR}/src/core/search-engine.cpp
@@ -638,6 +639,17 @@ target_link_libraries(test-status-bar PRIVATE Qt6::Widgets
     doctest::doctest PkgConfig::LIBMPDCLIENT)
 target_include_directories(test-status-bar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-status-bar COMMAND test-status-bar)
+
+# ── Проба «тот ли это компьютер»: вердикт и путь к нему ────────────────────
+# Классификатор проверяется без сервера — на нём главный обман (каталог с тем же
+# именем, но другой базой). Проба целиком идёт через игрушечный MPD: видно, что
+# выборка берётся из `lsinfo`, уходит в подкаталог и не путает отказ с чужим деревом.
+
+add_executable(test-player-locality test-player-locality.cpp)
+target_link_libraries(test-player-locality PRIVATE testcore Qt6::Widgets Qt6::Test
+    doctest::doctest PkgConfig::LIBMPDCLIENT)
+target_include_directories(test-player-locality PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-player-locality COMMAND test-player-locality)
 
 add_executable(test-control-bar test-control-bar.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/controlbar.cpp

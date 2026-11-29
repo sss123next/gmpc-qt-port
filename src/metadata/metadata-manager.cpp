@@ -415,8 +415,9 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
 
     // Try embedded lyrics from the audio file's own tags before hitting
     // the network — many files carry USLT or LYRICS tag.
-    // Skip for remote streams (no local file to read tags from).
-    if (cfg.metadataLocal() && !uri.isEmpty() && !musicDir_.isEmpty()
+    // Skip for remote streams (no local file to read tags from) and for a remote
+    // player: here music_directory is a path on somebody else's machine.
+    if (cfg.metadataLocal() && playerIsLocal_ && !uri.isEmpty() && !musicDir_.isEmpty()
         && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         const QString embedded = readEmbeddedLyrics(absPath);
@@ -441,7 +442,14 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
 
 void MetadataManager::setMusicDir(const QString &dir)
 {
+    musicDir_ = dir;
     coverProvider_->setMusicDir(dir);
+}
+
+void MetadataManager::setPlayerLocal(bool local)
+{
+    playerIsLocal_ = local;
+    coverProvider_->setPlayerLocal(local);
 }
 
 void MetadataManager::refreshCover(const QString &artist, const QString &album,
@@ -477,9 +485,10 @@ void MetadataManager::refreshLyrics(const QString &artist, const QString &title,
     pendingTitleLyrics_ = title;
 
     // Try embedded first (fast, local).  Skipped for remote streams — there is
-    // no file on disk whose tags could be read.
+    // no file on disk whose tags could be read — and for a remote player the file
+    // is not on this disk either, only its path is.
     bool triedEmbedded = false;
-    if (!uri.isEmpty() && !musicDir_.isEmpty()
+    if (playerIsLocal_ && !uri.isEmpty() && !musicDir_.isEmpty()
         && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
         const QString embedded = readEmbeddedLyrics(absPath);

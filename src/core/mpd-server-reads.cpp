@@ -1,7 +1,7 @@
 /**
  * @file mpd-server-reads.cpp
  * @brief Разбор ответов `stats`, `tagtypes`, `urlhandlers`, `decoders`, `commands`,
- *        `notcommands`, `listpartitions` и `count … group` поверх сырого handle.
+ *        `notcommands`, `listpartitions`, `lsinfo` и `count … group` поверх сырого handle.
  *
  * Отсюда у каждого читателя две непреложные правила: дочитывать ответ до конца (иначе
  * соединение падает в MPD_ERROR_STATE, который не лечится ничем) и не снимать
@@ -356,6 +356,50 @@ QString currentPartition(mpd_connection *conn, QString *error)
     mpd_status_free(st);
     setError(error, peekError(conn));
     return name;
+}
+
+bool dbFiles(mpd_connection *conn, int limit, QStringList &files, QString *error)
+{
+    if (conn == nullptr) {
+        setError(error, noConnection());
+        return false;
+    }
+
+    // Голое `listall` (NULL у mpd_send_command означает конец аргументов, а не пустую
+    // строку-аргумент) — обход индекса от корня, рекурсивно и одним ответом. Спускаться
+    // по `lsinfo` самому значит платить round trip за каждый уровень дерева.
+    if (!mpd_send_list_all(conn, nullptr)) {
+        setError(error, peekError(conn));
+        return false;
+    }
+
+    for (;;) {
+        struct mpd_entity *entity = mpd_recv_entity(conn);
+        if (entity == nullptr)
+            break;   // ответ дочитан либо сервер ошибся — различим ниже по mpd_error
+
+        // Каталоги нас не интересуют: рекурсию делает сервер, до файла он дойдёт сам.
+        if (mpd_entity_get_type(entity) == MPD_ENTITY_TYPE_SONG)
+            if (const struct mpd_song *song = mpd_entity_get_song(entity))
+                if (const char *uri = mpd_song_get_uri(song))
+                    files << QString::fromUtf8(uri);
+        mpd_entity_free(entity);
+
+        // Хватит: нужны пару реальных URI, а не база целиком. Обрыв намеренный —
+        // ответ остаётся недопитанным, и вторая команда на handle уже не уйдёт; по
+        // этой ветке выборка собрана, поэтому её и не отправляют.
+        if (files.size() >= limit)
+            return true;
+    }
+
+    // Сюда приходят и пустые базы: это не отказ, а ответ («файлов нет»), он годится
+    // для вывода о локальности.
+    const QString message = peekError(conn);
+    if (!message.isEmpty()) {
+        setError(error, message);
+        return false;
+    }
+    return true;
 }
 
 } // namespace mpdread

@@ -31,12 +31,18 @@ Connection::Status playing(int pos, int len)
     return s;
 }
 
-/// Метка с текстом статуса: метка соединения создаётся первой.
+/// Метка по её имени: порядок детей в строке состояния меняется (метка локальности
+/// встала между соединением и статусом), имена — дешевле, чем держаться за порядок.
+QLabel *label(const StatusBar &bar, const char *name)
+{
+    return bar.findChild<QLabel *>(QString::fromLatin1(name));
+}
+
+/// Метка с текстом статуса.
 QString infoText(const StatusBar &bar)
 {
-    const auto labels = bar.findChildren<QLabel *>(
-        QString(), Qt::FindDirectChildrenOnly);
-    return labels.size() > 1 ? labels.at(1)->text() : QString();
+    QLabel *info = label(bar, "info");
+    return info != nullptr ? info->text() : QString();
 }
 
 } // namespace
@@ -108,6 +114,39 @@ TEST_CASE("StatusBar: временное сообщение не перебив�
     bar.showMessage(QStringLiteral("hello"), 5000);
     bar.updateStatus(playing(2, 12));
     CHECK(infoText(bar) == QStringLiteral("hello"));
+}
+
+TEST_CASE("StatusBar: локальный и удалённый плеер показаны у соединения")
+{
+    StatusBar bar;
+    bar.showConnected();
+    QLabel *locality = label(bar, "locality");
+    REQUIRE(locality != nullptr);
+
+    bar.setPlayerLocality(PlayerLocality::Verdict::Local, QStringLiteral("/music"));
+    CHECK(locality->text().contains(QStringLiteral("Local player")));
+    CHECK(locality->toolTip() == QStringLiteral("/music"));
+
+    bar.setPlayerLocality(PlayerLocality::Verdict::Remote, QStringLiteral("nope"));
+    CHECK(locality->text().contains(QStringLiteral("Remote player")));
+}
+
+TEST_CASE("StatusBar: без вердикта метки локальности не видно")
+{
+    StatusBar bar;
+    bar.showConnected();
+    QLabel *locality = label(bar, "locality");
+    REQUIRE(locality != nullptr);
+
+    // Unknown — проба идёт либо сервер не ответил: выдумывать вердикт строка не стала.
+    bar.setPlayerLocality(PlayerLocality::Verdict::Unknown, QStringLiteral("err"));
+    CHECK(locality->isHidden());
+
+    // Показанную метку снимает и рассоединение: вердикт относился к прежнему серверу.
+    bar.setPlayerLocality(PlayerLocality::Verdict::Local, QStringLiteral("/music"));
+    CHECK_FALSE(locality->isHidden());
+    bar.showDisconnected();
+    CHECK(locality->isHidden());
 }
 
 int main(int argc, char *argv[])

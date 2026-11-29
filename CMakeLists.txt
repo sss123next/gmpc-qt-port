@@ -42,6 +42,8 @@ set(CORE_SOURCES
     src/core/mpd-server-reads.h
     src/core/server-info-loader.cpp
     src/core/server-info-loader.h
+    src/core/player-locality.cpp
+    src/core/player-locality.h
     src/core/preflight.cpp
     src/core/preflight.h
     src/core/config.cpp

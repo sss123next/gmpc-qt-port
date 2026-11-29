@@ -12,6 +12,7 @@
 #include "core/playlist-model.h"
 #include "core/queue-sync.h"
 #include "core/server-info-loader.h"
+#include "core/player-locality.h"
 #include "core/config.h"
 #include "core/mpd-env.h"
 #include "core/track-key.h"
@@ -249,6 +250,7 @@ MainWindow::MainWindow(QWidget *parent)
     , playlistModel_(new PlaylistModel(this))
     , queueSync_(new QueueSync(this))
     , serverLoader_(new ServerInfoLoader(this))
+    , locality_(new PlayerLocality(this))
 {
     setupUi();
     connectSignals();
@@ -749,12 +751,51 @@ void MainWindow::connectSignals()
             queueSync_->reload();
         // Окно статистики читается в третьем потоке — см. core/server-info-loader.h.
         serverLoader_->setEndpoint(endpoint);
+        // Проба локальности — в четвёртом потоке и на каждом подключении: каталог,
+        // отданный сервером, здесь мог и не читаться, а гадать по имени нельзя.
+        // Каталог к этому моменту уже мог прийти от MPD в onConnected() — слот
+        // подключения зарегистрирован раньше этого обработчика.
+        locality_->setEndpoint(endpoint);
+        locality_->setMusicDir(Config::instance().musicDirectory());
+        locality_->refresh();
     });
     connect(conn_, &Connection::disconnected, this, [this] {
         idle_->stop();
         queueSync_->reset();   // версия очереди прежнего соединения больше не действительна
         // Соединение worker'а живёт до конца задачи, а читать ему больше нечего.
         serverLoader_->cancel();
+        locality_->reset();    // вердикт относится к оборванному подключению
+    });
+
+    // Итог пробы расходится по двум местам: строка состояния говорит о нём вслух,
+    // а метаданные по нему решают, читать ли диск. Каталог, под которым файлы
+    // действительно прочитались, важнее настройки — под ним и читаем.
+    connect(locality_, &PlayerLocality::stateChanged, this,
+            [this](const PlayerLocality::State &st) {
+        const bool local = st.verdict == PlayerLocality::Verdict::Local;
+        metadataMgr_->setPlayerLocal(local);
+        if (local && !st.musicDir.isEmpty())
+            metadataMgr_->setMusicDir(st.musicDir);
+
+        QString detail;
+        switch (st.verdict) {
+        case PlayerLocality::Verdict::Local:
+            detail = tr("Music directory: %1\n%2 of %3 files from the player were "
+                        "read here").arg(st.musicDir).arg(st.matched).arg(st.sampled);
+            break;
+        case PlayerLocality::Verdict::Remote:
+            detail = !st.error.isEmpty() ? st.error
+                     : st.sampled == 0 ? tr("The player has no files to check "
+                                            "against this machine")
+                     : tr("Music directory: %1\n%2 of %3 files from the player were "
+                          "not found here")
+                           .arg(st.musicDir).arg(st.sampled - st.matched).arg(st.sampled);
+            break;
+        case PlayerLocality::Verdict::Unknown:
+            detail = st.error;
+            break;
+        }
+        statusBar_->setPlayerLocality(st.verdict, detail);
     });
 
     connect(idle_, &IdleWatcher::mixerChanged, conn_, &Connection::refreshNow);
@@ -778,6 +819,9 @@ void MainWindow::connectSignals()
     // дороже всего остального idle, а перестройка идёт пачками событий. Только не
     // молчим: врать про размеры уже перестроенной базы окно не должно.
     connect(idle_, &IdleWatcher::databaseChanged, this, [this] {
+        // Пустая база на момент подключения — не приговор «плеер далеко», а чаще «базы
+        // ещё нет». Как только она появится, проба без доказательств имеет смысл.
+        locality_->databaseChanged();
         if (serverInfo_ == nullptr)
             return;
         serverInfo_->markStale();

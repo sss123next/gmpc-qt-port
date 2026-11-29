@@ -55,6 +55,7 @@ struct MpdResolvedSettings;
 class IdleWatcher;
 class QueueSync;
 class ServerInfoLoader;
+class PlayerLocality;
 
 // Streams
 class StreamCache;
@@ -165,6 +166,8 @@ private:
     QueueSync *queueSync_ = nullptr;
     /// Данные окна статистики в своём потоке: переживает само окно, окно — его.
     ServerInfoLoader *serverLoader_ = nullptr;
+    /// Локален ли плеер — можно ли читать его файлы с диска (core/player-locality.h).
+    PlayerLocality *locality_ = nullptr;
     MetadataManager *metadataMgr_ = nullptr;
 
     // Browser navigation

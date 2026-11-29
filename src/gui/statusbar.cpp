@@ -20,11 +20,20 @@ StatusBar::StatusBar(QWidget *parent)
     lay->setContentsMargins(4, 0, 4, 0);
 
     connLabel_ = new QLabel(tr("Disconnected"), this);
+    connLabel_->setObjectName(QStringLiteral("connection"));
     connLabel_->setStyleSheet("color: #cc0000;");
 
+    // Локальность плеера — справочно слева от состояния подключения: она объясняет,
+    // почему обложка взялась из сети, а не из папки песни.
+    localityLabel_ = new QLabel(this);
+    localityLabel_->setObjectName(QStringLiteral("locality"));
+    localityLabel_->hide();
+
     infoLabel_ = new QLabel(this);
+    infoLabel_->setObjectName(QStringLiteral("info"));
 
     lay->addWidget(connLabel_, 0);
+    lay->addWidget(localityLabel_, 0);
     lay->addStretch();
     lay->addWidget(infoLabel_, 0);
 
@@ -121,6 +130,32 @@ void StatusBar::showDisconnected()
 {
     connLabel_->setText(tr("Disconnected"));
     connLabel_->setStyleSheet("color: #cc0000;");
+    // Прежний вердикт относится к оборванному подключению: на новом будет своя проба.
+    localityLabel_->hide();
+}
+
+void StatusBar::setPlayerLocality(PlayerLocality::Verdict verdict, const QString &detail)
+{
+    switch (verdict) {
+    case PlayerLocality::Verdict::Local:
+        localityLabel_->setText(tr("Local player"));
+        localityLabel_->setStyleSheet("color: #006600;");
+        break;
+    case PlayerLocality::Verdict::Remote:
+        // Не ошибка, а условие работы: обложки и тексты останутся сетевыми.
+        localityLabel_->setText(tr("Remote player"));
+        localityLabel_->setStyleSheet("color: #cc6600;");
+        break;
+    case PlayerLocality::Verdict::Unknown:
+        localityLabel_->hide();
+        localityLabel_->clear();
+        return;
+    }
+
+    // Каталог и число прочитанных файлов — в подсказке: в 24 пикселя строки они не
+    // помещаются, а без них «Remote player» выглядит догадкой.
+    localityLabel_->setToolTip(detail);
+    localityLabel_->show();
 }
 
 void StatusBar::showMessage(const QString &msg, int timeoutMs)

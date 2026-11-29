@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QTimer>
 #include "core/connection.h"
+#include "core/player-locality.h"
 
 /// Thin strip at the bottom of MainWindow.
 class StatusBar : public QWidget {
@@ -25,6 +26,14 @@ public:
     void showConnected();
     /// Set the connection indicator to "disconnected" (red).
     void showDisconnected();
+    /** @brief Say whether the player's files are on this machine.
+     *
+     *  Стоит рядом с индикатором подключения, а не в настройках: от этого зависит,
+     *  откуда вообще возьмётся обложка, и узнать это надо до первого пропуска, а не
+     *  после. Unknown — проба ещё идёт или сервер не ответил — метка молчит.
+     *  @param detail  подписать тултип (проверенный каталог, число прочитанных файлов). */
+    void setPlayerLocality(PlayerLocality::Verdict verdict,
+                           const QString &detail = QString());
     /// Show a transient message for the given duration.
     void showMessage(const QString &msg, int timeoutMs = 5000);
     /// Set the audio format label (e.g. "FLAC", "OPUS", "MP3").
@@ -35,6 +44,8 @@ public:
 
 private:
     QLabel *connLabel_ = nullptr;   ///< Connection-state indicator.
+    /// «Local player» / «Remote player» — можно ли читать файлы плеера с диска.
+    QLabel *localityLabel_ = nullptr;
     QLabel *infoLabel_ = nullptr;   ///< Playback info / messages.
     QTimer *msgTimer_ = nullptr;    ///< Timer to clear message and restore status.
     bool showingMessage_ = false;

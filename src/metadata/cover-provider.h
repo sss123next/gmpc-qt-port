@@ -44,6 +44,15 @@ public:
     /// Update music directory after construction (e.g. from MPD config).
     void setMusicDir(const QString &dir) { musicDir_ = dir; }
 
+    /** @brief Report whether the player's files live on this machine.
+     *
+     *  For a remote player musicDir_ is somebody else's path: scanning the song's
+     *  folder and parsing the file's own tags would read an unrelated tree (or
+     *  nothing at all) and report the miss as "no cover here".  Defaults to true
+     *  so a provider built without a PlayerLocality probe keeps its previous
+     *  behaviour; MainWindow feeds the verdict on every connect. */
+    void setPlayerLocal(bool local) { playerIsLocal_ = local; }
+
     // ── Test seams (exposed for fuzz testing) ──────────────────────────────
     /** @brief Inject artist/album so cacheKey() works without a prior
      *         fetchCover() call. */
@@ -104,6 +113,8 @@ private:
     QString artist_;
     QString album_;
     QString musicDir_;   ///< MPD music directory from Config.
+    /// Плеер на этой машине: читать обложки с диском вообще имеет смысл.
+    bool playerIsLocal_ = true;
     uint64_t seq_ = 0;   ///< Monotonically increasing request serial.
 };
 

@@ -58,6 +58,14 @@ public:
      *  Passes through to CoverProvider::setMusicDir(). */
     void setMusicDir(const QString &dir);
 
+    /** @brief Report whether the player's files live on this machine.
+     *
+     *  Lyrics and cover art carried by the file's own tags are worth reading only
+     *  when musicDir_ is a path of this machine; for a remote player the same path
+     *  belongs to another computer.  Forwarded to CoverProvider, kept here for the
+     *  embedded-lyrics gates.  Defaults to true — see CoverProvider::setPlayerLocal(). */
+    void setPlayerLocal(bool local);
+
     /** @brief Force re-fetch cover: invalidates cache and runs full provider pipeline.
      *  Emits coverReady/coverNotFound when done.
      *  @param title  See requestCover() — resolves a stream's album again. */
@@ -139,6 +147,8 @@ private:
     TrackAlbumResolver *albumResolver_ = nullptr;
     CacheSqlite      *cache_ = nullptr;
     QString           musicDir_;
+    /// Файлы плеера на этой машине — читать их теги вообще есть смысл.
+    bool              playerIsLocal_ = true;
 
     // Pending request state for signal forwarding
     QString pendingArtist_;
