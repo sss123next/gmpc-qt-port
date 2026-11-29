@@ -15,10 +15,23 @@
 #include <QLineEdit>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QTemporaryDir>
 #include <QTreeView>
 
 #include "browsers/search-browser.h"
+#include "core/config.h"
 #include "core/mpd-commands.h"
+
+/// Таблица сохраняет ширины в Config, а он лежит в общем INI профиля — уводим
+/// QSettings во временный каталог (приём test-mini-player.cpp), чтобы сьют не
+/// переписывал пользовательские настройки. Должно быть объявлено до любого
+/// Config::instance(): путь читается при его первом конструировании.
+namespace {
+QTemporaryDir g_configHome;
+struct PrivateConfigHome {
+    PrivateConfigHome() { qputenv("XDG_CONFIG_HOME", g_configHome.path().toUtf8()); }
+} privateConfigHome;
+} // namespace
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -142,13 +155,42 @@ TEST_CASE("Results table stretches the title, not the last column")
 
     auto *header = browser.treeView()->header();
     // `stretchLastSection(true)` отдавал весь избыток «Length»: 678 px из 894
-    // вьюпорта, и сузить её рукой было нельзя — режим ResizeToContents
-    // пересчитывал ширину на каждой раскладке.
+    // вьюпорта. Замер пробы до правки: 0:54 1:54 2:54 3:54 4:678.
     CHECK_FALSE(header->stretchLastSection());
     CHECK_EQ(header->sectionResizeMode(SearchResultModel::ColTitle),
              QHeaderView::Stretch);
-    CHECK_GT(header->sectionSize(SearchResultModel::ColTitle), 400);
-    CHECK_LT(header->sectionSize(SearchResultModel::ColDuration), 100);
+
+    int others = 0;
+    for (int c = 0; c < SearchResultModel::ColCount; ++c) {
+        if (c == SearchResultModel::ColTitle)
+            continue;
+        // Режим, а не только ширина: колонку, которую рука не сдвигает, нельзя
+        // назвать настраиваемой, каким бы правильным её размер ни выглядел.
+        // С этим проверкой на ширину «Length» ниже была бы самообманом —
+        // ResizeToContents давал 54 px ровно до того момента, как пользователь
+        // попытался бы их изменить.
+        CHECK_EQ(header->sectionResizeMode(c), QHeaderView::Interactive);
+        others += header->sectionSize(c);
+    }
+    // Тянущаяся одна, и она берёт остаток — тождеством, а не «больше 400».
+    CHECK_EQ(header->sectionSize(SearchResultModel::ColTitle),
+             header->width() - others);
+
+    // Ручная ширина. При ResizeToContents на всех колонках, кроме Title,
+    // присваивание молча откатывалось на ближайшей раскладке.
+    header->resizeSection(SearchResultModel::ColArtist, 200);
+    QCoreApplication::processEvents();
+    CHECK_EQ(header->sectionSize(SearchResultModel::ColArtist), 200);
+
+    // Сброс модели — это каждый новый запрос (`setResults`); подогнанное должно
+    // пережить его, иначе настройка живёт ровно до следующего поиска.
+    auto *proxy = static_cast<SearchResultProxy *>(browser.treeView()->model());
+    static_cast<SearchResultModel *>(proxy->sourceModel())->setResults({});
+    QCoreApplication::processEvents();
+    CHECK_EQ(header->sectionSize(SearchResultModel::ColArtist), 200);
+
+    // И перезапуск: те же ключи, что читаются в конструкторе.
+    CHECK_EQ(Config::instance().searchColumnWidth("artist", -1), 200);
 }
 
 TEST_CASE("SearchBrowser is a BrowserWidget subclass")

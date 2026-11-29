@@ -161,6 +161,11 @@ public:
     int fileBrowserColumnWidth(const QString &key, int defaultWidth = -1) const;
     void setFileBrowserColumnWidth(const QString &key, int width);
 
+    // ── Search result columns ───────────────────────────────────────
+    /// Ширина колонки таблицы результатов поиска.
+    int searchColumnWidth(const QString &key, int defaultWidth = -1) const;
+    void setSearchColumnWidth(const QString &key, int width);
+
     // ── Metadata ────────────────────────────────────────────────────
     QString discogsToken() const;
     void setDiscogsToken(const QString &t);

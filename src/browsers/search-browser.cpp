@@ -232,16 +232,39 @@ SearchBrowser::SearchBrowser(Connection *conn, MpdCommands *cmds, QWidget *paren
     view_->setSortingEnabled(true);
     view_->sortByColumn(-1, Qt::AscendingOrder);   // −1 — «как отдал сервер»
     // Не `true`: флаг отдал бы весь избыток последней колонке («Length»), и
-    // сузить её было бы нельзя — при ResizeToContents ширина пересчитывается на
-    // каждой раскладке. Замер пробы на 5 колонках и вьюпорте 894 px ровно это и
-    // показывает: 0:54 1:54 2:54 3:54 4:678. Заполняет «Title» — как в очереди,
-    // таблице трэков БД и потоках; с ним 0:54 1:678 2:54 3:54 4:54, а Length
-    // стоит по содержимому и рукой не тянется — это ResizeToContents, как и
-    // остальные колонки кроме Title (колонки здесь не прячут, absorber один).
-    view_->header()->setStretchLastSection(false);
-    view_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    view_->header()->setSectionResizeMode(SearchResultModel::ColTitle,
-                                          QHeaderView::Stretch);
+    // сузить её было бы нельзя — ширина пересчитывается на каждой раскладке.
+    // Замер пробы на 5 колонках и вьюпорте 894 px ровно это и показывает:
+    // 0:54 1:54 2:54 3:54 4:678. Избыток забирает «Title» — как в очереди,
+    // таблице трэков БД и потоках; с ним 0:54 1:678 2:54 3:54 4:54.
+    //
+    // Остальные — Interactive, не ResizeToContents: у того перетаскивание
+    // границы не работает в принципе, заголовок только выглядит ручкой. Мерить
+    // по содержимому здесь и нечего — колонки не прячутся, так что тянущаяся
+    // одна и та же всегда. Ширины живут в Config, как в правом крыле файлового
+    // браузера: запрос сбрасывает модель, а рестарт не должен обнулять то, что
+    // пользователь уже подогнал.
+    auto *header = view_->header();
+    header->setStretchLastSection(false);
+    header->setSectionResizeMode(QHeaderView::Interactive);
+    header->setSectionResizeMode(SearchResultModel::ColTitle, QHeaderView::Stretch);
+
+    static const char *colKeys[] = {"artist", "title", "album", "genre", "duration"};
+    static const int kDefaultWidth[] = {170, -1, 170, 110, 56};
+    for (int c = 0; c < SearchResultModel::ColCount; ++c) {
+        const int w = Config::instance().searchColumnWidth(QLatin1String(colKeys[c]),
+                                                          kDefaultWidth[c]);
+        if (w > 0)
+            header->resizeSection(c, w);
+    }
+    // «Title» в пропуске не для красоты: Stretch-секция получает sectionResized
+    // на каждой раскладке, и в файл уезжал бы номер, который Qt только что
+    // пересчитал, — а не то, что вытянула рука.
+    connect(header, &QHeaderView::sectionResized, view_,
+            [this](int logical, int, int width) {
+        if (logical >= 0 && logical < SearchResultModel::ColCount
+            && logical != SearchResultModel::ColTitle)
+            Config::instance().setSearchColumnWidth(QLatin1String(colKeys[logical]), width);
+    });
 
     // ── действия по клавишам на результатах (как Insert/Ctrl+Insert в оригинале) ──
     for (const QKeySequence &seq : {QKeySequence(Qt::Key_Return),

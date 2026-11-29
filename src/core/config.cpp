@@ -167,6 +167,12 @@ int Config::fileBrowserColumnWidth(const QString &key, int defaultWidth) const
 void Config::setFileBrowserColumnWidth(const QString &key, int width)
     { s_.setValue("fileBrowser/columnWidths/" + key, width); }
 
+// ── Search result columns ─────────────────────────────────────────────────
+int Config::searchColumnWidth(const QString &key, int defaultWidth) const
+    { return s_.value("search/columnWidths/" + key, defaultWidth).toInt(); }
+void Config::setSearchColumnWidth(const QString &key, int width)
+    { s_.setValue("search/columnWidths/" + key, width); }
+
 // ── Metadata ─────────────────────────────────────────────────────────────
 QString Config::discogsToken() const
     { return s_.value("metadata/discogsToken", "").toString(); }
