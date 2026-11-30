@@ -623,6 +623,7 @@ void MainWindow::setupCentralArea()
     databaseBrowser_->setSearchAsType(searchLive);
     fileBrowser_->setSearchAsType(searchLive);
     streamBrowser_->setSearchAsType(searchLive);
+    // serverInfo_ ещё не создан — применится в showServerInfo().
 
     // Order here defines the stack index and must match setupBrowserTabs(),
     browserStack_->addBrowser(nowPlaying_);
@@ -1128,8 +1129,10 @@ void MainWindow::showServerInfo()
 {
     // Окно немодальное и читает сервер по открытии и по кнопке: повторный пункт меню
     // обязан поднять уже открытое, а не плодить копии (указатель обнулится сам — QPointer).
-    if (serverInfo_ == nullptr)
+    if (serverInfo_ == nullptr) {
         serverInfo_ = new ServerInfoDialog(serverLoader_, this);
+        serverInfo_->setSearchAsType(Config::instance().searchAsType());
+    }
 
     serverInfo_->show();
     serverInfo_->raise();

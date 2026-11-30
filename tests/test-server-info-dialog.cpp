@@ -1,4 +1,4 @@
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
 /**
@@ -26,6 +26,7 @@
 #include <QEventLoop>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTableWidget>
 
@@ -34,11 +35,6 @@
 #include "core/mpd-server-reads.h"
 #include "core/server-info-loader.h"
 #include "gui/server-info-dialog.h"
-
-static int argc = 1;
-static char arg0[] = "gmpc-qt-test";
-static char *argv = arg0;
-static QApplication app(argc, &argv);
 
 namespace {
 
@@ -671,6 +667,156 @@ TEST_CASE("markStale предупреждает, ничего не перечи�
     }));
 }
 
+// ── Фильтр таблицы тегов и превью по клику ──────────────────────────────
+
+TEST_CASE("фильтр таблицы тегов создан и скрывает несовпадающие строки")
+{
+    FakeLoader loader;
+    ServerInfoDialog dlg(&loader);
+    settled(dlg, 2);
+
+    auto *filter = dlg.findChild<QLineEdit *>(QStringLiteral("tagFilter"));
+    REQUIRE(filter != nullptr);
+    CHECK(filter->isClearButtonEnabled());
+    CHECK(filter->placeholderText().contains(QStringLiteral("Filter")));
+
+    // По умолчанию все строки видимы.
+    auto *tbl = table(dlg);
+    REQUIRE_EQ(tbl->rowCount(), 2);
+    CHECK_FALSE(tbl->isRowHidden(0));
+    CHECK_FALSE(tbl->isRowHidden(1));
+
+    // Фильтр «Alpha»: первая строка остаётся, вторая скрывается.
+    filter->setText(QStringLiteral("Alpha"));
+    dlg.applyTagFilter();   // доступно дружественному тесту (.h не экспортирует — зовём через dlg)
+    CHECK_FALSE(tbl->isRowHidden(0));
+    CHECK(tbl->isRowHidden(1));
+
+    // Пустой фильтр показывает все.
+    filter->clear();
+    dlg.applyTagFilter();
+    CHECK_FALSE(tbl->isRowHidden(0));
+    CHECK_FALSE(tbl->isRowHidden(1));
+
+    // Фильтр «zzz»: все строки скрыты.
+    filter->setText(QStringLiteral("zzz"));
+    dlg.applyTagFilter();
+    CHECK(tbl->isRowHidden(0));
+    CHECK(tbl->isRowHidden(1));
+}
+
+TEST_CASE("setSearchAsType: returnPressed не срабатывает от textChanged")
+{
+    FakeLoader loader;
+    ServerInfoDialog dlg(&loader);
+    settled(dlg, 2);
+
+    // Умолчание — returnPressed (выставлено в setupUi).
+    dlg.setSearchAsType(false);
+
+    auto *filter = dlg.findChild<QLineEdit *>(QStringLiteral("tagFilter"));
+    REQUIRE(filter != nullptr);
+    auto *tbl = table(dlg);
+
+    filter->setText(QStringLiteral("Alpha"));
+    // После установки текста без Enter строки НЕ скрыты (returnPressed mode).
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    CHECK_FALSE(tbl->isRowHidden(0));
+    CHECK_FALSE(tbl->isRowHidden(1));
+
+    // Enter — фильтр применяется.
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(filter, &press);
+    CHECK_FALSE(tbl->isRowHidden(0));
+    CHECK(tbl->isRowHidden(1));
+}
+
+TEST_CASE("setSearchAsType: textChanged с дебаунсом фильтрует живьём")
+{
+    FakeLoader loader;
+    ServerInfoDialog dlg(&loader);
+    settled(dlg, 2);
+
+    dlg.setSearchAsType(true);
+
+    auto *filter = dlg.findChild<QLineEdit *>(QStringLiteral("tagFilter"));
+    REQUIRE(filter != nullptr);
+    auto *tbl = table(dlg);
+
+    // Вводим «Beta» — через дебаунс (200 ms) строка Alpha скрывается.
+    filter->setText(QStringLiteral("Beta"));
+    REQUIRE(waitUntil([&] { return tbl->isRowHidden(0); }, 1000));
+    CHECK_FALSE(tbl->isRowHidden(1));
+
+    // Очищаем — все снова видимы.
+    filter->clear();
+    REQUIRE(waitUntil([&] { return !tbl->isRowHidden(0) && !tbl->isRowHidden(1); }, 1000));
+}
+
+TEST_CASE("серверный блок: клик по полю версии открывает окно с информацией")
+{
+    FakeLoader loader;
+    ServerInfoDialog dlg(&loader);
+    settled(dlg, 2);
+
+    QLabel *verLabel = label(dlg, "version");
+    REQUIRE(verLabel != nullptr);
+    CHECK_EQ(verLabel->text(), QStringLiteral("0.26.0"));
+
+    // Симулируем клик по полю версии (внутри serverBox_).
+    const QPoint pos = verLabel->rect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(verLabel, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(verLabel, &release);
+
+    // Должно появиться модельное окно с заголовком «Server Information».
+    QDialog *preview = nullptr;
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+        if (auto *d = qobject_cast<QDialog *>(w);
+            d != nullptr && d != &dlg && d->windowTitle().contains(QStringLiteral("Server Information"))) {
+            preview = d;
+            break;
+        }
+    }
+    REQUIRE_MESSAGE(preview != nullptr, "TextPreviewDialog для блока Server не появился");
+    preview->close();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+}
+
+TEST_CASE("поле URL handlers: клик открывает полный список")
+{
+    FakeLoader loader;
+    loader.snapshot.stats.urlHandlers = {QStringLiteral("http://"),
+                                          QStringLiteral("https://"),
+                                          QStringLiteral("mms://")};
+    ServerInfoDialog dlg(&loader);
+    settled(dlg, 2);
+
+    QLabel *urlLabel = label(dlg, "urlHandlers");
+    REQUIRE(urlLabel != nullptr);
+    CHECK(urlLabel->text().contains(QStringLiteral("http://")));
+
+    // Симулируем клик по полю.
+    const QPoint pos = urlLabel->rect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(urlLabel, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(urlLabel, &release);
+
+    QDialog *preview = nullptr;
+    for (QWidget *w : QApplication::topLevelWidgets()) {
+        if (auto *d = qobject_cast<QDialog *>(w);
+            d != nullptr && d != &dlg && d->windowTitle().contains(QStringLiteral("URL handlers"))) {
+            preview = d;
+            break;
+        }
+    }
+    REQUIRE_MESSAGE(preview != nullptr, "TextPreviewDialog для URL handlers не появился");
+    preview->close();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+}
+
 // ── Живой кейс: настоящие stats, возможности и агрегат по тегу ──────────────
 
 TEST_CASE("живой сервер отдаёт статистику, возможности и агрегат по тегу")
@@ -730,4 +876,13 @@ TEST_CASE("живой сервер отдаёт статистику, возмо
     // Ни одна команда выше не ошиблась: иначе mpdread оставил бы текст на соединении.
     CHECK(error.isEmpty());
     conn.disconnect();
+}
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    doctest::Context ctx;
+    ctx.applyCommandLine(argc, argv);
+    const int result = ctx.run();
+    return result;
 }

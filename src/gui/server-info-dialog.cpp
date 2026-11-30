@@ -14,16 +14,20 @@
 
 #include <algorithm>
 
+#include <QApplication>
+#include <QClipboard>
 #include <QDateTime>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QTableWidgetItem>
+#include <QTextEdit>
 #include <QVBoxLayout>
 #include <mpd/tag.h>
 
@@ -87,6 +91,48 @@ public:
     }
 };
 
+/// Диалог с markdown-текстом для копирования: подпись в заголовке,
+/// тело в QTextEdit (только для чтения, markdown-рендеринг, выделение мышью).
+class TextPreviewDialog : public QDialog {
+public:
+    static void display(const QString &title, const QString &markdown, QWidget *parent)
+    {
+        auto *dlg = new TextPreviewDialog(title, markdown, parent);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->QDialog::show();
+    }
+
+private:
+    TextPreviewDialog(const QString &title, const QString &markdown, QWidget *parent)
+        : QDialog(parent)
+    {
+        setWindowTitle(title);
+        setMinimumSize(400, 300);
+        resize(600, 450);
+
+        auto *lay = new QVBoxLayout(this);
+        auto *text = new QTextEdit;
+        text->setReadOnly(true);
+        text->setMarkdown(markdown);
+        text->setTextInteractionFlags(Qt::TextSelectableByMouse
+                                      | Qt::TextSelectableByKeyboard);
+        lay->addWidget(text);
+
+        auto *btnLay = new QHBoxLayout;
+        btnLay->addStretch();
+        auto *copyBtn = new QPushButton(tr("Copy"));
+        auto *closeBtn = new QPushButton(tr("Close"));
+        btnLay->addWidget(copyBtn);
+        btnLay->addWidget(closeBtn);
+        lay->addLayout(btnLay);
+
+        connect(copyBtn, &QPushButton::clicked, this, [text] {
+            QApplication::clipboard()->setText(text->toPlainText());
+        });
+        connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+    }
+};
+
 } // namespace
 
 ServerInfoDialog::ServerInfoDialog(ServerInfoLoader *loader, QWidget *parent)
@@ -133,9 +179,9 @@ void ServerInfoDialog::setupUi()
     playtime_  = valueLabel("playtime");   serverForm->addRow(tr("Time playing"), playtime_);
     lastScan_  = valueLabel("lastScan");   serverForm->addRow(tr("Last database scan"), lastScan_);
 
-    auto *serverBox = new QGroupBox(tr("Server"));
-    serverBox->setLayout(serverForm);
-    root->addWidget(serverBox);
+    serverBox_ = new QGroupBox(tr("Server"));
+    serverBox_->setLayout(serverForm);
+    root->addWidget(serverBox_);
 
     // ── База: размеры меняются только вместе с базой ────────────────────
     auto *dbForm = new QFormLayout;
@@ -175,6 +221,15 @@ void ServerInfoDialog::setupUi()
     scanHint_ = valueLabel("scanHint");
     tagLay->addWidget(scanHint_);
 
+    tagFilterEdit_ = new QLineEdit;
+    tagFilterEdit_->setObjectName(QStringLiteral("tagFilter"));
+    tagFilterEdit_->setPlaceholderText(tr("Filter values…"));
+    tagFilterEdit_->setClearButtonEnabled(true);
+    tagLay->addWidget(tagFilterEdit_);
+
+    filterTimer_ = new QTimer(this);
+    filterTimer_->setSingleShot(true);
+
     table_ = new QTableWidget;
     table_->setObjectName(QStringLiteral("statsTable"));
     table_->setColumnCount(3);
@@ -211,6 +266,21 @@ void ServerInfoDialog::setupUi()
 
     connect(refreshButton_, &QPushButton::clicked, this, &ServerInfoDialog::refresh);
     connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
+
+    // При клике на блок «Server» или любое его поле — окно со всей информацией
+    // о сервере (кроме содержимого базы и статистики).
+    serverBox_->installEventFilter(this);
+    for (QObject *child : serverBox_->children())
+        child->installEventFilter(this);
+
+    // Поля секции Connection: клик вместо тултипа — окно с полным содержимым.
+    for (QLabel *field : {urlHandlers_, tagTypes_, decoders_, formats_, commands_,
+                          partition_}) {
+        field->installEventFilter(this);
+    }
+
+    // Режим фильтра по умолчанию: returnPressed (как в остальных браузерах).
+    setSearchAsType(false);
 }
 
 void ServerInfoDialog::applySnapshot(quint64 requestId, const ServerInfoSnapshot &snapshot,
@@ -222,6 +292,7 @@ void ServerInfoDialog::applySnapshot(quint64 requestId, const ServerInfoSnapshot
     // Приземлился свежий снимок — предупреждение «устарело» больше не о чем.
     hint_->setText(error.isEmpty() ? QString() : error);
     snapshotSeen_ = true;
+    currentSnapshot_ = snapshot;
 
     const ServerStats &stats = snapshot.stats;
     version_->setText(stats.version.isEmpty() ? QStringLiteral("—") : stats.version);
@@ -481,6 +552,9 @@ void ServerInfoDialog::endLoad(const QString &error)
     scanHint_->setText(loadedRows_ == 0
                            ? tr("No values")
                            : tr("%n value(s), longest first", "", loadedRows_));
+
+    // Обновить фильтр: новые строки могли не совпасть с текстом в tagFilterEdit_.
+    applyTagFilter();
 }
 
 void ServerInfoDialog::showDisconnected()
@@ -506,6 +580,7 @@ void ServerInfoDialog::showDisconnected()
 
 void ServerInfoDialog::clearFields()
 {
+    currentSnapshot_ = ServerInfoSnapshot();
     for (QLabel *field : {version_, uptime_, playtime_, lastScan_, dbPlaytime_, artists_,
                           albums_, songs_, urlHandlers_, tagTypes_, decoders_, formats_,
                           commands_, partition_}) {
@@ -519,4 +594,153 @@ void ServerInfoDialog::markStale()
     // Ничего не перечитываем: значения окна обновляются только по воле пользователя,
     // поэтому хотя бы не врите, что они свежие.
     hint_->setText(tr("The database changed — press Refresh"));
+}
+
+// ── Окна с полным содержимым (вместо обрезанных тултипов) ───────────────
+
+bool ServerInfoDialog::eventFilter(QObject *obj, QEvent *event)
+{
+    if (event->type() != QEvent::MouseButtonPress)
+        return QDialog::eventFilter(obj, event);
+
+    // Блок «Server»: клик в любом месте — полная информация о сервере (кроме базы и статистики).
+    if (serverBox_ != nullptr
+        && (obj == serverBox_ || serverBox_->isAncestorOf(qobject_cast<QWidget *>(obj)))) {
+        const ServerStats &s = currentSnapshot_.stats;
+        const QString version = s.version.isEmpty() ? version_->text() : s.version;
+        QString md;
+        md += QStringLiteral("### %1\n").arg(tr("Server"));
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Version")).arg(version);
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Uptime")).arg(uptime_->text());
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Time playing")).arg(playtime_->text());
+        md += QStringLiteral("- **%1:** %2\n\n").arg(tr("Last database scan")).arg(lastScan_->text());
+        md += QStringLiteral("### %1\n").arg(tr("Connection"));
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("URL handlers")).arg(urlHandlers_->text());
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Tag types")).arg(tagTypes_->text());
+        if (!currentSnapshot_.decoders.isEmpty()) {
+            md += QStringLiteral("- **%1:**\n").arg(tr("Decoders"));
+            for (const MpdDecoder &d : currentSnapshot_.decoders)
+                md += QStringLiteral("  - %1: %2\n").arg(d.plugin,
+                                                         d.suffixes.join(QChar::Space));
+        } else {
+            md += QStringLiteral("- **%1:** %2\n").arg(tr("Decoders")).arg(decoders_->text());
+        }
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Supported formats")).arg(formats_->text());
+        md += QStringLiteral("- **%1:** %2\n").arg(tr("Commands")).arg(commands_->text());
+        md += QStringLiteral("- **%1:** %2").arg(tr("Partition")).arg(partition_->text());
+        showTextPreview(tr("Server Information"), md);
+        return true;
+    }
+
+    // Поля секции Connection: полное содержимое без обрезания тултипа.
+    if (obj == urlHandlers_) {
+        const QStringList &items = currentSnapshot_.stats.urlHandlers;
+        showTextPreview(tr("URL handlers"),
+                        items.isEmpty() ? urlHandlers_->text()
+                                        : QStringLiteral("- %1")
+                                              .arg(items.join(QStringLiteral("\n- "))));
+        return true;
+    }
+    if (obj == tagTypes_) {
+        QStringList names;
+        for (const enum mpd_tag_type t : currentSnapshot_.tags) {
+            if (const char *n = mpd_tag_name(t))
+                names << QString::fromUtf8(n);
+        }
+        showTextPreview(tr("Tag types"),
+                        names.isEmpty() ? tagTypes_->text()
+                                        : QStringLiteral("- %1")
+                                              .arg(names.join(QStringLiteral("\n- "))));
+        return true;
+    }
+    if (obj == decoders_) {
+        QStringList lines;
+        for (const MpdDecoder &d : currentSnapshot_.decoders)
+            lines << QStringLiteral("%1: %2").arg(d.plugin,
+                                                  d.suffixes.join(QChar::Space));
+        showTextPreview(tr("Decoders"),
+                        lines.isEmpty() ? decoders_->text()
+                                        : lines.join(QStringLiteral("\n")));
+        return true;
+    }
+    if (obj == formats_) {
+        // Форматы собираются из суффиксов всех декодеров; полный список в currentSnapshot_.
+        QSet<QString> all;
+        for (const MpdDecoder &d : currentSnapshot_.decoders)
+            all.unite(QSet<QString>(d.suffixes.begin(), d.suffixes.end()));
+        QStringList sorted(all.cbegin(), all.cend());
+        sorted.sort(Qt::CaseInsensitive);
+        showTextPreview(tr("Supported formats"),
+                        sorted.isEmpty() ? formats_->text()
+                                         : QStringLiteral("- %1")
+                                               .arg(sorted.join(QStringLiteral("\n- "))));
+        return true;
+    }
+    if (obj == commands_) {
+        QStringList lines;
+        lines << tr("Allowed (%1):").arg(currentSnapshot_.allowedCommands.size());
+        for (const QString &c : currentSnapshot_.allowedCommands)
+            lines << QStringLiteral("  - %1").arg(c);
+        lines << QStringLiteral("");
+        lines << tr("Forbidden (%1):").arg(currentSnapshot_.restrictedCommands.size());
+        for (const QString &c : currentSnapshot_.restrictedCommands)
+            lines << QStringLiteral("  - %1").arg(c);
+        showTextPreview(tr("Commands"),
+                        lines.isEmpty() ? commands_->text()
+                                        : lines.join(QStringLiteral("\n")));
+        return true;
+    }
+    if (obj == partition_) {
+        const QStringList &parts = currentSnapshot_.partitions;
+        showTextPreview(tr("Partition"),
+                        parts.isEmpty() ? partition_->text()
+                                        : QStringLiteral("- %1")
+                                              .arg(parts.join(QStringLiteral("\n- "))));
+        return true;
+    }
+
+    return QDialog::eventFilter(obj, event);
+}
+
+void ServerInfoDialog::showTextPreview(const QString &title, const QString &markdown)
+{
+    TextPreviewDialog::display(title, markdown, this);
+}
+
+// ── Фильтр таблицы тегов ────────────────────────────────────────────────
+
+void ServerInfoDialog::setSearchAsType(bool on)
+{
+    searchAsType_ = on;
+    if (tagFilterEdit_ == nullptr)
+        return;
+
+    disconnect(tagFilterEdit_, &QLineEdit::returnPressed,
+               this, &ServerInfoDialog::applyTagFilter);
+    disconnect(tagFilterEdit_, &QLineEdit::textChanged, this, nullptr);
+    disconnect(filterTimer_, &QTimer::timeout, this, &ServerInfoDialog::applyTagFilter);
+
+    if (on) {
+        connect(tagFilterEdit_, &QLineEdit::textChanged, this, [this] {
+            filterTimer_->start(200);
+        });
+        connect(filterTimer_, &QTimer::timeout, this, &ServerInfoDialog::applyTagFilter);
+    } else {
+        connect(tagFilterEdit_, &QLineEdit::returnPressed,
+                this, &ServerInfoDialog::applyTagFilter);
+    }
+}
+
+void ServerInfoDialog::applyTagFilter()
+{
+    if (tagFilterEdit_ == nullptr || table_ == nullptr)
+        return;
+
+    const QString text = tagFilterEdit_->text().trimmed();
+    for (int row = 0; row < table_->rowCount(); ++row) {
+        QTableWidgetItem *item = table_->item(row, 0);
+        const QString value = item ? item->text() : QString();
+        table_->setRowHidden(row, !text.isEmpty()
+                                    && !value.contains(text, Qt::CaseInsensitive));
+    }
 }

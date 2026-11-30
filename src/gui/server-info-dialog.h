@@ -23,9 +23,12 @@
 
 #include <QComboBox>
 #include <QDialog>
+#include <QGroupBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTimer>
 
 #include "core/server-info-loader.h"
 
@@ -42,6 +45,14 @@ public:
     /// Заполнить все поля готовым снимком (публично — им же пользуются ответы loader'а).
     void applySnapshot(quint64 requestId, const ServerInfoSnapshot &snapshot,
                        const QString &error);
+
+    /// Live-фильтр таблицы тегов: true — textChanged с дебаунсом, false — returnPressed.
+    void setSearchAsType(bool on);
+    /// Применить текущий фильтр таблицы тегов (скрыть/показать строки). Публичен для тестов.
+    void applyTagFilter();
+
+protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
 
 public slots:
     /** @brief Перечитать всё: `stats`, возможности соединения и таблицу по тегам.
@@ -89,10 +100,13 @@ private:
     void endLoad(const QString &error);
     /// Все поля в «—» / пусто, кроме подписи состояния.
     void clearFields();
+    /// Показать диалог с markdown-текстом @p markdown и заголовком @p title.
+    void showTextPreview(const QString &title, const QString &markdown);
 
     ServerInfoLoader *loader_ = nullptr;
 
     // Секции Server / Database
+    QGroupBox *serverBox_ = nullptr;         ///< группа «Server» (для event filter)
     QLabel *version_ = nullptr;
     QLabel *uptime_ = nullptr;
     QLabel *playtime_ = nullptr;
@@ -125,4 +139,9 @@ private:
     bool snapshotSeen_ = false;             ///< по этому запросу снимок уже приходил
     int loadedRows_ = 0;                    ///< строк в таблице (она растёт порциями)
     quint64 maxPlay_ = 0;                   ///< делитель доли; максимум уже вставленных
+
+    ServerInfoSnapshot currentSnapshot_;    ///< копия последнего принятого снимка (для превью)
+    QLineEdit *tagFilterEdit_ = nullptr;   ///< фильтр таблицы тегов
+    QTimer *filterTimer_ = nullptr;        ///< дебаунс фильтра (200 мс)
+    bool searchAsType_ = false;            ///< режим фильтра: true — textChanged, false — returnPressed
 };
