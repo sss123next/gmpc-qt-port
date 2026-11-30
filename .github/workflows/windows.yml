@@ -153,8 +153,9 @@ jobs:
         run: |
           Compress-Archive -Path build/gmpc-qt.exe, build/*.dll, build/platforms, build/styles, build/imageformats, build/iconengines, build/tls -DestinationPath gmpc-qt-windows-x86_64.zip
 
+      # v6+ runs on Node 24; v5 was still built for Node 20 (runner warning).
       - name: Upload build artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: gmpc-qt-windows-x86_64
           path: gmpc-qt-windows-x86_64.zip
