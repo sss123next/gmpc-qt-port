@@ -66,6 +66,18 @@ bool waitUntil(Predicate pred, int budgetMs)
     return pred();
 }
 
+/** @brief Дожидается, пока фоновая читалка не выложит в таблицу @p rows строк.
+ *
+ *  Список станций читается вне GUI-потока, поэтому сразу после выбора узла
+ *  таблица пуста — это норма, а не поломка.  Ждать не значит соглашаться:
+ *  предикат сравнивает точное число, лишняя или недостающая строка тест всё
+ *  равно валит, просто уже после того, как ответ успел вернуться. */
+bool stationsShown(StreamBrowser &ui, int rows, int budgetMs = 5000)
+{
+    return waitUntil([&]() { return ui.stationView()->model()->rowCount() == rows; },
+                     budgetMs);
+}
+
 /** @brief Локальный HTTP-сервер с заготовленными ответами по пути запроса.
  *
  *  Помнит строку запроса: «потолок снят» — утверждение про URL, а не про
@@ -460,7 +472,7 @@ QByteArray ypXml(const QVector<QPair<QString, QString>> &stations, int emptyUrls
  *  под ним (и под узлом сохранённого запроса), вне его та же строка — локальный
  *  фильтр того, что уже в таблице. */
 QVector<CachedStation> askAll(Harness &h, const QString &query,
-                              int budgetMs = 20000)
+                              int budgetMs = 12000)
 {
     selectNode(h.ui, treeModel(h.ui)->index(0, StreamBrowserModel::kName));
     auto *line = lineAt(h.ui, 1);
@@ -482,18 +494,22 @@ TEST_CASE("онлайн-поиск: тот же текст поднимаетс�
     REQUIRE(id > 0);
 
     selectNode(h.ui, treeModel(h.ui)->indexForSearchId(id));
-    CHECK(h.ui.stationView()->model()->rowCount() == 3);
+    CHECK(stationsShown(h.ui, 3));
     CHECK(h.server.requests() == 0);
 
     auto *query = lineAt(h.ui, 1);
     query->setText(QStringLiteral("lofi hip hop"));
     Q_EMIT query->returnPressed();
-    QCoreApplication::processEvents();
 
     INFO("доклады в статус: " << h.status.dump().toStdString());
+    // Подпись «прошлый ответ» — признак того, что снимок подняли из базы. Её и
+    // ждём: читалка асинхронная, и число строк само по себе не отличило бы
+    // «подняли» от «ничего не сделали, оставили как было».
+    CHECK(waitUntil([&]() {
+        return h.status.contains(QStringLiteral("kept from the last update"));
+    }, 5000));
     CHECK(h.server.requests() == 0);   // вся проба — один SELECT
     CHECK(h.ui.stationView()->model()->rowCount() == 3);
-    CHECK(h.status.contains(QStringLiteral("kept from the last update")));
     CHECK(statusLabel(h.ui)->text().contains(QStringLiteral("lofi hip hop")));
 }
 
@@ -524,9 +540,10 @@ TEST_CASE("онлайн-поиск: новый запрос уходит без 
 
     const int asked = h.server.requests();
     Q_EMIT query->returnPressed();
-    QCoreApplication::processEvents();
+    CHECK(waitUntil([&]() {
+        return h.status.contains(QStringLiteral("kept from the last update"));
+    }, 5000));
     CHECK(h.server.requests() == asked);
-    CHECK(h.status.contains(QStringLiteral("kept from the last update")));
 }
 
 TEST_CASE("онлайн-поиск: ⟳ над узлом переспрашивает, хотя снимок лежит в базе")
@@ -539,7 +556,7 @@ TEST_CASE("онлайн-поиск: ⟳ над узлом переспрашив
 
     const QModelIndex node = treeModel(h.ui)->indexForSearchId(id);
     selectNode(h.ui, node);
-    CHECK(h.ui.stationView()->model()->rowCount() == 2);
+    CHECK(stationsShown(h.ui, 2));
 
     auto *query = lineAt(h.ui, 1);
     query->setText(QStringLiteral("jazz"));
@@ -571,7 +588,7 @@ TEST_CASE("фильтр снимка: режет локально, Enter или 
     selectNode(h.ui, treeModel(h.ui)->indexForSearchId(id));
     auto *filter = lineAt(h.ui, 2);
     CHECK_FALSE(filter->isHidden());   // поле нужно ровно этому узлу
-    CHECK(h.ui.stationView()->model()->rowCount() == 4);
+    CHECK(stationsShown(h.ui, 4));
 
     // Поиск по мере ввода включён: буква — и таблица уже порезана.
     h.ui.setSearchAsType(true);
@@ -598,6 +615,84 @@ TEST_CASE("фильтр снимка: режет локально, Enter или 
     selectNode(h.ui, treeModel(h.ui)->index(0, StreamBrowserModel::kName));
     CHECK(filter->text().isEmpty());
     CHECK(filter->isHidden());
+}
+
+/**
+ * Список станций читается вне GUI-потока, и пока читалка в пути, пользователь
+ * успевает выбрать другой узел.  Ответ прежнего заказа обязан быть выброшен,
+ * иначе таблица останется с узлом, которого на дереве уже нет.
+ *
+ * Первый снимок нарочно велик (20000 строк — около 58 мс чтения): только так
+ * второй выбор попадает внутрь первого заказа, а не ставится после его ответа.
+ * Между выборами нет ни одного витка цикла событий — заказ B должен быть отдан
+ * раньше, чем вернулся A.
+ */
+TEST_CASE("сменили узел, пока читалка в пути — старый ответ в таблицу не попадает")
+{
+    Harness h(0);
+    QStringList many;
+    many.reserve(20000);
+    for (int i = 0; i < 20000; ++i)
+        many << QStringLiteral("Slow %1").arg(i);
+    const int slow = seedSnapshot(h.ui, h.cache, QStringLiteral("slow"), many);
+    const int quick = seedSnapshot(h.ui, h.cache, QStringLiteral("quick"),
+                                   {QStringLiteral("One"), QStringLiteral("Two"),
+                                    QStringLiteral("Three")});
+    REQUIRE(slow > 0);
+    REQUIRE(quick > 0);
+
+    auto *tree = treeView(h.ui);
+    auto *proxy = qobject_cast<QSortFilterProxyModel *>(tree->model());
+    REQUIRE(proxy);
+    const auto pick = [&](int id) {
+        const QModelIndex src = treeModel(h.ui)->indexForSearchId(id);
+        REQUIRE(src.isValid());
+        const QModelIndex p = proxy->mapFromSource(src);
+        REQUIRE(p.isValid());
+        if (p.parent().isValid())
+            tree->expand(p.parent());
+        tree->setCurrentIndex(p);      // currentChanged → onFacetSelected — всё сразу
+    };
+
+    pick(slow);
+    pick(quick);
+
+    // Пик строк за время ожидания, а не только финальное число: запоздалый
+    // ответ A попадает в таблицу независимо от того, успел ли он вернуться
+    // раньше ответа B.  Порядок прихода тут не важен — важен сам факт, что
+    // чужой снимок в таблице мелькнул.
+    int peak = 0;
+    const auto sample = [&]() {
+        peak = qMax(peak, h.ui.stationView()->model()->rowCount());
+        return h.ui.stationView()->model()->rowCount() == 3;
+    };
+    const bool settled = waitUntil(sample, 15000);
+    // processEvents ничего не ждёт — он разбирает то, что уже в очереди, а
+    // запоздалый ответ идёт десятки миллисекунд.  Поэтому хвост читается
+    // фиксированным отрезком времени, а не «одним витком».
+    QElapsedTimer tail;
+    tail.start();
+    while (tail.elapsed() < 1500) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        sample();
+    }
+
+    // Чужой снимок считается по числу строк, а не по их именам: проба, которая
+    // провалилась, как раз и показывает 20000 строк, и печать их списка —
+    // мегабайты вывода и минуты работы вместо секунд.
+    const int rows = h.ui.stationView()->model()->rowCount();
+    int stolen = 0;
+    for (int r = 0; r < rows; ++r) {
+        if (h.ui.stationView()->model()->index(r, 0).data().toString()
+                .startsWith(QStringLiteral("Slow")))
+            ++stolen;
+    }
+    INFO("статус: " << statusLabel(h.ui)->text().toStdString());
+    CHECK(settled);
+    CHECK_MESSAGE(peak == 3, "пик строк в таблице: " << peak);
+    CHECK_MESSAGE(rows == 3, "строк в таблице в конце: " << rows);
+    CHECK_MESSAGE(stolen == 0, "строк чужого снимка в таблице: " << stolen);
+    CHECK(statusLabel(h.ui)->text().contains(QStringLiteral("quick")));
 }
 
 /**

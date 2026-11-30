@@ -61,6 +61,10 @@ class QSplitter;
 class QLabel;
 class QSortFilterProxyModel;
 class QTimer;
+class QThreadPool;
+/// Открытое соединение SQLite — его даёт читалке openWorkerDb(), чтобы не
+/// тащить <sqlite3.h> в заголовок вкладки.
+struct sqlite3;
 
 /// What the pre-flight allowed for one M3U repository during this refresh.
 /// The answer is per source on purpose: one repository being down costs that
@@ -171,6 +175,34 @@ private:
     /// Re-query cache with facet + name filter for cross-5000-search.
     void reloadStationsWithFilter(const QString &query);
 
+    /** @brief Читает список станций вне GUI-потока, показывает ответ на этом же.
+     *
+     *  @p query выполняется в worker-потоке на собственном соединении и обязан
+     *  пользоваться статическими читалками StreamCache (экземплярные ходят в
+     *  db_, который принадлежит GUI-потоку).  @p apply вызывается в GUI-потоке
+     *  и только если заказ старше него не было.
+     *
+     *  Мера вещей (1.3 млн станций, Qt 6.12, sqlite 3.53.3): фасет страны —
+     *  18 мс, без фасета — 78 мс, жанр — 296 мс, фасет + имя — 314 мс; и
+     *  последнее — на каждое нажатие клавиши, когда включено «искать по мере
+     *  ввода»: декодера у строки нет, textChanged ведёт в запрос сразу.
+     *  Остальные читалки остались в GUI-потоке, потому что дороже переспроса
+     *  ничего и не стоят: stats() — 7 мс, дерево фасетов — 7 мс, пакет
+     *  валидатора — 1.3 мс (после idx_alive_check), снимок поиска — 58 мс с
+     *  20000 строк. */
+    void readStationsAsync(std::function<QVector<CachedStation>(struct sqlite3 *)> query,
+                           std::function<void(const QVector<CachedStation> &)> apply);
+    /** @brief Делает недействительным ответ читалки, заказанный до этого момента.
+     *
+     *  Обязательна везде, где таблица заполняется мимо readStationsAsync:
+     *  ответ, который ещё в пути, иначе зальёт станции под узел, где их быть не
+     *  должно (корень Online, результат сетевого поиска, удалённый узел). */
+    void dropStationReads() { stationReadSeq_.fetch_add(1, std::memory_order_relaxed); }
+    /** @brief Кладёт строки в таблицу станций напрямую, снимая предваряющий их
+     *         заказ читалки.  Единственный способ заполнить таблицу не из
+     *         продолжения readStationsAsync — обходить его нельзя. */
+    void setStationsDirect(const QVector<CachedStation> &rows);
+
     // ── Online search (the Online branch) ─────────────────────────────
     /// Whether an online search may spend a request on it.
     enum class SearchMode {
@@ -198,6 +230,10 @@ private:
     /// Writes the «n of m» line for the snapshot now in the table, counting the
     /// rows the filter left.  Recomputes nothing from the database.
     void announceSearchStatus();
+    /// Строка «это прошлый ответ, а не свежий» для узла сохранённого поиска.
+    /// Нужна двум местам: продолжению читалки снимка и ветке, где читалки не
+    /// было вовсе — узел уже выбран, currentChanged не родится.
+    static QString keptSnapshotText(const QString &query, int rows);
     /// Re-runs the query behind a saved search, replacing its snapshot.
     void refreshSearch(int searchId);
     /// Re-runs every saved search, one after another, paced by the API queue.
@@ -292,6 +328,13 @@ private:
     int apiRetries_ = 0;             ///< Requests retried by the API client
     bool apiFetchFailed_ = false;    ///< A request gave up — cache is partial
 
+    // ── Фоновые читалки списка станций ────────────────────────────────
+    /// Свой пул, не global(): только его можно опустошить вместе с вкладкой, не
+    /// сняв очередь писателей M3U-скана (см. readStationsAsync).
+    QThreadPool *stationReads_ = nullptr;
+    /// Поколение заказа: ответ младшего поколения не показывается.
+    std::atomic<quint64> stationReadSeq_{0};
+
     // Current facet selection (for DB-level search)
     QString currentFacetKind_;
     QString currentFacetValue_;
@@ -303,6 +346,10 @@ private:
     /// Строк в этом снимке до фильтра — знаменатель «n из m», чтобы не перечитывать
     /// БД на каждое нажатие клавиши в поле фильтра.
     int activeSearchTotal_ = 0;
+    /// Запрос, ради которого подняли готовый снимок: следующая читалка снимка
+    /// обязана подписать его «это прошлый ответ», а не «свежий».  Забирается в
+    /// момент заказа — см. StreamBrowser::loadSearchResults.
+    QString snapshotKeptQuery_;
     QVector<int> searchQueue_;          ///< «Обновить все»: ids still to refresh
 
     // Search-as-you-type connection tracking

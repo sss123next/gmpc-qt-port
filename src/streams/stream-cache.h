@@ -90,6 +90,23 @@ public:
     /// The database file path (empty if not opened).
     QString dbPath() const { return dbPath_; }
 
+    /** @brief True when the composite indexes of schema v3 are not built yet.
+     *
+     *  open() skips them on a database large enough for the build to show up
+     *  as a freeze — 4.9 s per 1.3 M rows measured, and open() runs on the GUI
+     *  thread from MainWindow.  The owner is expected to run upgradeSchema() on
+     *  a worker thread; until it finishes, reads work exactly as they did
+     *  before v3, so waiting costs speed and nothing else. */
+    bool schemaUpgradePending() const { return schemaUpgradePending_; }
+
+    /** @brief Builds the v3 indexes off the GUI thread (see schemaUpgradePending()).
+     *
+     *  Opens and closes @p dbPath on its own connection, so it never touches
+     *  the handle another thread owns; WAL lets readers keep going while the
+     *  indexes are written.  Idempotent, and a no-op once the database reports
+     *  version 3. */
+    static bool upgradeSchema(const QString &dbPath);
+
     // -- Batch writes (transactional) ----------------------------------------
     /// Upsert a batch of stations in a single transaction.
     void upsertStations(const QVector<CachedStation> &stations);
@@ -108,6 +125,31 @@ public:
                               const QVector<CachedFacet> &facets);
     /// Set a source_meta key on an externally-owned connection.
     static void setMeta(sqlite3 *db, const QString &key, const QString &value);
+
+    // -- Static read helpers (usable from any thread) -----------------------
+    /** @brief Читалки станций на externally-owned соединении — те же три
+     *         выборки, что экземплярные stations(), searchStations() и
+     *         searchResults(), и обязательно одной с ними формой SQL.
+     *
+     *  Экземплярные версии ходят в StreamCache::db_, а он открыт в GUI-потоке.
+     *  SQLite собран с THREADSAFE=1 (проверено: sqlite3_threadsafe() == 1,
+     *  sqlite 3.53.3), так что второй поток данные не испортит — но заплатит за
+     *  тот же замок, то есть GUI встанет ровно тем ожиданием, от которого его и
+     *  спасают.  Поэтому фоновый читатель открывает своё соединение: вместе с
+     *  прагмами это 0.24 мс на файл в 808 МБ, тогда как сам запрос стоит
+     *  18–314 мс (см. StreamBrowser::readStationsAsync).  WAL пускает читателя
+     *  рядом с писателем.
+     *
+     *  @p db принадлежит вызывающему потоку — он его и закрывает. */
+    static QVector<CachedStation> stations(sqlite3 *db, const QString &kind,
+                                          const QString &value,
+                                          int limit = 0, int offset = 0);
+    static QVector<CachedStation> searchStations(sqlite3 *db, const QString &kind,
+                                                const QString &value,
+                                                const QString &query,
+                                                int limit, int offset);
+    static QVector<CachedStation> searchResults(sqlite3 *db, int searchId);
+
     /// Retrieve a metadata value.
     QString meta(const QString &key, const QString &defaultValue = {}) const;
 
@@ -119,13 +161,13 @@ public:
      *  If tag is empty, returns non-dead stations.
      *  @param kind   "genre" matches tags field, "country" matches countrycode, etc.
      *  @param limit  Max rows (0 = no limit).
-     *  @param offset Skip N rows.
-     *  @param randomOrder  If true, order by stationuuid (≈ random) instead of
-     *                      clickcount.  Useful for large facets (>5000 stations)
-     *                      to show a representative sample. */
+     *  @param offset Skip N rows.  A representative sample of a facet larger
+     *                than the limit is a random offset, not a random order:
+     *                only the ordered walk can stop at the limit, so ordering
+     *                by a second key cost a full scan (see
+     *                StreamBrowser::loadStationsForFacet). */
     QVector<CachedStation> stations(const QString &kind, const QString &value,
-                                    int limit = 0, int offset = 0,
-                                    bool randomOrder = false) const;
+                                    int limit = 0, int offset = 0) const;
 
     /// Search stations by name substring (LIKE %query%).
     QVector<CachedStation> searchStations(const QString &query,
@@ -233,10 +275,14 @@ signals:
 
 private:
     void migrateSchema();
-    QVector<CachedStation> readStationsRaw(sqlite3_stmt *stmt) const;
+    /// Разбирает текущий шаг @p stmt по позициям колонок stations.  Static:
+    /// им пользуются и экземплярные читалки, и статические (см. выше).
+    static QVector<CachedStation> readStationsRaw(sqlite3_stmt *stmt);
 
     bool open_ = false;
     QString dbPath_;
+    /// open() нашёл базу старше v3 и оставил сборку индексов фоновой задаче.
+    bool schemaUpgradePending_ = false;
     // We use raw sqlite3 directly (as CacheSqlite does) to avoid QSqlDatabase
     // thread-safety issues. For the validator thread, a second connection
     // will be opened on the same file.

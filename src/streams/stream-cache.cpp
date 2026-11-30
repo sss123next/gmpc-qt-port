@@ -138,6 +138,135 @@ CREATE INDEX IF NOT EXISTS idx_search_stations_search_id
     ON search_stations(search_id);
 )";
 
+/** @brief v3: индексы под чтение вкладки Streams. Ни одного нового поля.
+ *
+ *  Каждый построен так, чтобы одним обходом отдать и фильтр, и порядок
+ *  сортировки: тогда `LIMIT 5000` обрывает обход, а не откладывается до
+ *  «отсортировано всё».  Прежний план для фасета — полный обход 1.2 млн
+ *  строк плюс `USE TEMP B-TREE FOR ORDER BY`.
+ *
+ *  Измерено на 1.3 млн станций (716 МБ, SQLite 3.53.3, Qt 6.12), чтение
+ *  5000 строк: фасет по стране 2216 мс → 11 мс, по языку 2298 → 8, без
+ *  фасета 2156 → 11, поиск по имени с LIMIT 50 479 → 0.3, пачка валидатора
+ *  729 → 1.9.
+ *
+ *  Индексы на `(dead, …)`, а не на одной колонке, потому что любой запрос
+ *  вкладки начинается с `dead = 0`: одиночный idx_stations_dead помогает
+ *  ровно настолько, насколько помогает любой фильтр, после которого строки
+ *  всё равно перебирают вслепую.
+ *
+ *  LOWER(countrycode) = LOWER(?) индекса не даёт никогда: LOWER от колонки
+ *  planner с ключом индекса не сопоставляет.  Запись
+ *  `countrycode = ? COLLATE NOCASE` остаётся сравнением колоночного ключа, и
+ *  план получается настоящим двухколоночным seek:
+ *  `SEARCH stations USING INDEX idx_alive_country (dead=? AND countrycode=?)`.
+ *
+ *  idx_alive_genre — единственная уступка: жанр лежит CSV-строкой, и
+ *  «',' || tags || ',' LIKE ?» не сворачивается в равенство.  Индекс хотя бы
+ *  идёт по убывающему clickcount, поэтому LIMIT останавливает обход на
+ *  набранном — 331 мс вместо 2152 на «rock» (7% строк).
+ *
+ *  Сборка стоит 4.9 с на 1.3 млн строк (0.75/0.75/1.10/1.06 с на индекс +
+ *  1.2 с ANALYZE; база растёт с 716 МБ до 808 МБ), поэтому она и выполняется
+ *  вне open() — см. runSchemaV3().
+ */
+static const char *kSchemaV3 = R"(
+CREATE INDEX IF NOT EXISTS idx_alive_country ON stations(dead, countrycode COLLATE NOCASE, clickcount DESC);
+CREATE INDEX IF NOT EXISTS idx_alive_lang    ON stations(dead, language    COLLATE NOCASE, clickcount DESC);
+CREATE INDEX IF NOT EXISTS idx_alive_genre   ON stations(dead, clickcount DESC, tags);
+CREATE INDEX IF NOT EXISTS idx_alive_check   ON stations(dead, lastcheckok, last_check_time);
+ANALYZE;
+)";
+
+/** @brief Метки времени прежних версий — к форме, с которой их сравнивает SQL.
+ *
+ *  stationsNeedingCheck() и purgeDead() сравнивают last_check_time и
+ *  last_ok_time с datetime('now') как строки.  Версии до этой правки писали
+ *  туда toString(Qt::ISODate) = «2026-11-30T05:32:02Z»; «T» больше пробела,
+ *  поэтому такая строка лексически «новее» любого «now» этих суток — станция
+ *  не попадала в выборку валидатора до полуночи и никогда не чистилась по
+ *  сроку давности.  Текущие писатели это исправили (datetime('now')), запись
+ *  нужна для строк, оставленных старыми версиями.
+ *
+ *  Одна инструкция, а не две: иначе по таблице 1.3 млн проходов вместо
+ *  одного.  Цена — 0.67 с на 65 тысяч испорченных строк, тоже вне open().
+ */
+static const char *kSchemaV3TimeFix = R"(
+UPDATE stations
+   SET last_check_time = CASE WHEN last_check_time LIKE '____-__-__T%'
+                              THEN substr(last_check_time, 1, 10) || ' ' || substr(last_check_time, 12, 8)
+                              ELSE last_check_time END,
+       last_ok_time    = CASE WHEN last_ok_time LIKE '____-__-__T%'
+                              THEN substr(last_ok_time, 1, 10) || ' ' || substr(last_ok_time, 12, 8)
+                              ELSE last_ok_time END
+ WHERE last_check_time LIKE '____-__-__T%'
+    OR last_ok_time    LIKE '____-__-__T%';
+)";
+
+/** @brief Строк, при которых v3 строится прямо в open().
+ *
+ *  Сборка линейна по числу строк: 3.7 мкс на строку (4.9 с с ANALYZE на
+ *  1.3 млн, измерено).  50000 — это ~190 мс один раз при запуске, то есть за
+ *  порог попадает и живой каталог radio-browser (~38 тысяч станций): обычный
+ *  пользователь платит свои 0.2 с один раз и ни одного чтения без индексов
+ *  не видит.  Откладывается только то, ради чего вся правка и затеяна, — база
+ *  на сотни тысяч строк, где open() стал бы тем самым freeze: он вызывается
+ *  из MainWindow на GUI-потоке. */
+static const int kInlineSchemaUpgradeRows = 50000;
+
+/** @brief True when stations has more than @p limit rows.
+ *
+ *  OFFSET внутри подзапроса обрывает обход, так что проба стоит десятки
+ *  миллисекунд на 50000 строк и не зависит от размера базы дальше — полный
+ *  обход ей не грозит ни на какой базе. */
+static bool moreRowsThan(sqlite3 *db, int limit)
+{
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = QStringLiteral(
+        "SELECT (SELECT 1 FROM stations LIMIT 1 OFFSET %1) IS NOT NULL").arg(limit);
+    if (sqlite3_prepare_v2(db, sql.toUtf8().constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    const bool more = sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) == 1;
+    sqlite3_finalize(stmt);
+    return more;
+}
+
+/** @brief Переход v3 целиком: индексы, ANALYZE, чистка меток, версия.
+ *
+ *  Операторы идут отдельными autocommit-транзакциями, а не одной: писатель из
+ *  GUI-потока (обновление каталога, вердикт валидатора) должен иметь возможность
+ *  вставиться между ними, а не ждать 6.8 с на sqlite3_busy_timeout.
+ *
+ *  Идемпотентна: CREATE INDEX IF NOT EXISTS, а WHERE чистки меток после
+ *  первого прохода не находит ничего.  Версия поднимается только когда
+ *  прошёл весь набор, — сорванная на SQLITE_BUSY миграция повторится целиком.
+ */
+static bool runSchemaV3(sqlite3 *db)
+{
+    char *err = nullptr;
+    bool ok = true;
+    for (const char *sql : {kSchemaV3, kSchemaV3TimeFix}) {
+        if (sqlite3_exec(db, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+            qWarning() << "StreamCache: v3 migration failed:" << err;
+            sqlite3_free(err);
+            ok = false;
+        }
+    }
+    if (!ok)
+        return false;
+
+    err = nullptr;
+    if (sqlite3_exec(db,
+            "DELETE FROM schema_version;"
+            "INSERT INTO schema_version (version) VALUES (3);",
+            nullptr, nullptr, &err) != SQLITE_OK) {
+        qWarning() << "StreamCache: v3 version bump failed:" << err;
+        sqlite3_free(err);
+        return false;
+    }
+    return true;
+}
+
 // Static helpers to avoid repeating QByteArray conversions
 namespace {
 
@@ -151,17 +280,94 @@ QString e(const QString &s) {
 
 QByteArray toUtf8(const QString &s) { return s.toUtf8(); }
 
+/** @brief Предикат фасета для выборок вида `WHERE dead = 0 AND <фасет>`.
+ *
+ *  Общая у StreamCache::stations() и StreamCache::searchStations(): обе
+ *  выборки обязаны писать фасет одной формой, иначе та из них, что написана
+ *  иначе, теряет индекс.  LOWER(col) = LOWER(?) индекса не даёт никогда —
+ *  выражение от колонки planner с ключом idx_alive_* не сопоставляет, и план
+ *  получается «обход таблицы + temp b-tree».  COLLATE на стороне значения
+ *  оставляет сравнение колоночным:
+ *  `SEARCH stations USING INDEX idx_alive_country (dead=? AND countrycode=?)`.
+ *
+ *  Genre живёт CSV-строкой, поэтому здесь (и только здесь) остаётся LIKE: он
+ *  не сворачивается в равенство, и индексу достаётся лишь порядок обхода.
+ */
+void appendFacetPredicate(QString &sql, QVector<QString> &binds,
+                          const QString &kind, const QString &value)
+{
+    if (kind.isEmpty() || value.isEmpty())
+        return;
+    if (kind == QStringLiteral("genre")) {
+        if (value == QStringLiteral("Unsorted")) {
+            // Special pseudo-facet: stations with no tags
+            sql += QStringLiteral(" AND tags = ''");
+        } else {
+            // genres are stored in tags CSV — search with LIKE
+            sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
+            binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
+        }
+    } else if (kind == QStringLiteral("country")) {
+        sql += QStringLiteral(" AND countrycode = ? COLLATE NOCASE");
+        binds.append(value);
+    } else if (kind == QStringLiteral("language")) {
+        sql += QStringLiteral(" AND language = ? COLLATE NOCASE");
+        binds.append(value);
+    }
+}
+
+/// Длина «2026-11-30 05:32:02» — канонической формы времени в этой базе.
+/// Всё, что короче (в том числе «» = «никогда не проверяли»), меткой не является.
+constexpr int kSqlUtcLength = 19;
+
 /** @brief Разбирает метку времени SQLite (`datetime('now')`) как UTC.
  *
  *  SQLite считает время в UTC и не пишет ни часового пояса, ни смещения, —
- *  сравнивать его надо с QDateTime::currentDateTimeUtc(), а не с локальным. */
+ *  сравнивать его надо с QDateTime::currentDateTimeUtc(), а не с локальным.
+ *
+ *  QDateTime::fromString здесь не при чём не из-за вкуса, а из-за измерений
+ *  (Qt 6.12, sqlite 3.53.3, 1.3 млн станций): 148 мкс на вызов с Qt::ISODate и
+ *  393 мкс с явным форматом «yyyy-MM-dd HH:mm:ss».  Меток две на строку,
+ *  строк — до kStreamStationQueryLimit, итого ~1.5 с из ~2.0 с, которые стоит
+ *  открытие фасета, — причём ни одна из этих меток в таблице станций не
+ *  показывается.  Разбор по фиксированным позициям стоит 0.44 мкс. */
 QDateTime sqlUtcToDateTime(const QString &text)
 {
-    const QDateTime local = QDateTime::fromString(
-        text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    if (!local.isValid())
+    if (text.size() < kSqlUtcLength)
         return {};
-    return QDateTime(local.date(), local.time(), Qt::UTC);
+    bool ok = false;
+    const int year   = text.mid(0, 4).toInt(&ok);
+    const int month  = ok ? text.mid(5, 2).toInt(&ok) : 0;
+    const int day    = ok ? text.mid(8, 2).toInt(&ok) : 0;
+    const int hour   = ok ? text.mid(11, 2).toInt(&ok) : 0;
+    const int minute = ok ? text.mid(14, 2).toInt(&ok) : 0;
+    const int second = ok ? text.mid(17, 2).toInt(&ok) : 0;
+    if (!ok)
+        return {};
+    // Разделители не проверяются намеренно: на позициях 0..18 совпадают
+    // «2026-11-30 05:32:02» (пишет SQLite) и «2026-11-30T05:32:02Z» (писал Qt
+    // до того, как время стало общим для чтения и записи — см. kSqlUtcLength);
+    // хвост «.zzzZ» просто отбрасывается.
+    return QDateTime(QDate(year, month, day), QTime(hour, minute, second), Qt::UTC);
+}
+
+/** @brief Метка времени в той же форме, что пишет SQLite своим `datetime('now')`.
+ *
+ *  Форма должна быть общей для чтения и записи: выборка валидатора
+ *  (StreamCache::stationsNeedingCheck) сравнивает last_check_time с
+ *  datetime('now') как со строкой, а `toString(Qt::ISODate)` даёт
+ *  «2026-11-30T05:32:02Z» — лексически это больше любого «2026-11-30 05:32:02»
+ *  тех же суток («T» > пробела).  Проверенную станцию такой хвост делал
+ *  «свежей» до конца календарных суток независимо от
+ *  kStreamValidatorMinAgeSec, а в ORDER BY last_check_time ASC она навсегда
+ *  уходила в конец очереди.
+ *
+ *  Форматирование, в отличие от разбора, дорогое место не занимает: 0.67 мкс. */
+QString sqlUtcToString(const QDateTime &dt)
+{
+    if (!dt.isValid())
+        return {};
+    return dt.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
 }
 
 } // anonymous namespace
@@ -269,6 +475,18 @@ void StreamCache::migrateSchema()
         }
     }
 
+    // v3 — поля те же, только индексы да чистка меток.  На наполненной базе их
+    // сборка стоит секунды, а open() вызывается из MainWindow на GUI-потоке,
+    // поэтому такая база получает их из фоновой задачи (upgradeSchema()).
+    // Откладывается скорость, не правильность: до сборки чтение работает ровно
+    // как работало до v3.
+    if (version < 3) {
+        if (moreRowsThan(db_, kInlineSchemaUpgradeRows))
+            schemaUpgradePending_ = true;
+        else
+            runSchemaV3(db_);
+    }
+
     // Data fix, not a schema change: «radioparadise» used to be a source of its
     // own although it is just another host inside the same M3U clone, and no
     // filter ever keyed on it.  Idempotent — after the first run the WHERE
@@ -302,6 +520,38 @@ void StreamCache::migrateSchema()
         qWarning() << "StreamCache: stale head-hash key removal failed:" << err;
         sqlite3_free(err);
     }
+}
+
+bool StreamCache::upgradeSchema(const QString &dbPath)
+{
+    // Своё соединение: этот вызов живёт на QThreadPool, а db_ принадлежит
+    // GUI-потоку.  WAL пускает читающего рядом со строящим индекс, поэтому
+    // вкладки продолжают выбирать станции всё время сборки.
+    sqlite3 *db = openWorkerDb(dbPath);
+    if (!db) {
+        qWarning() << "StreamCache: cannot open" << dbPath << "for the v3 upgrade";
+        return false;
+    }
+
+    int version = 0;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db,
+            "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1",
+            -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            version = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    if (version >= 3) {
+        // Кто-то уже построил (или open() построил сам, если база под порогом).
+        sqlite3_close(db);
+        return true;
+    }
+
+    const bool ok = runSchemaV3(db);
+    sqlite3_close(db);
+    qInfo() << "StreamCache: v3 indexes" << (ok ? "built" : "FAILED") << "for" << dbPath;
+    return ok;
 }
 
 // ── Batch writes (static helpers — thread-safe, take explicit sqlite3 handle) ──
@@ -420,10 +670,8 @@ void StreamCache::upsertStations(sqlite3 *db, const QVector<CachedStation> &stat
         // бы весь только что загруженный каталог от первой же проверки.
         // Колонки NOT NULL, поэтому именно '' , а не NULL — constData() у
         // пустого QByteArray указывает на терминирующий ноль, а не на nullptr.
-        const QByteArray checkTime = toUtf8(s.lastCheckTime.isValid()
-                                        ? s.lastCheckTime.toString(Qt::ISODate) : QString());
-        const QByteArray okTime    = toUtf8(s.lastOkTime.isValid()
-                                        ? s.lastOkTime.toString(Qt::ISODate) : QString());
+        const QByteArray checkTime = toUtf8(sqlUtcToString(s.lastCheckTime));
+        const QByteArray okTime    = toUtf8(sqlUtcToString(s.lastOkTime));
         sqlite3_bind_text(stmt, 19, checkTime.constData(),  -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 20, okTime.constData(),     -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt,  21, s.consecutiveFailures);
@@ -570,40 +818,32 @@ QVector<CachedFacet> StreamCache::facets(const QString &kind) const
 }
 
 QVector<CachedStation> StreamCache::stations(const QString &kind, const QString &value,
-                                            int limit, int offset,
-                                            bool randomOrder) const
+                                            int limit, int offset) const
+{
+    return stations(db_, kind, value, limit, offset);
+}
+
+QVector<CachedStation> StreamCache::stations(sqlite3 *db, const QString &kind,
+                                            const QString &value, int limit, int offset)
 {
     QVector<CachedStation> out;
-    if (!db_) return out;
+    if (!db) return out;
 
     // Build query based on kind
     QString sql = QStringLiteral("SELECT * FROM stations WHERE dead = 0");
     QVector<QString> binds;
 
-    if (!kind.isEmpty() && !value.isEmpty()) {
-        if (kind == QStringLiteral("genre")) {
-            if (value == QStringLiteral("Unsorted")) {
-                // Special pseudo-facet: stations with no tags
-                sql += QStringLiteral(" AND tags = ''");
-            } else {
-                // genres are stored in tags CSV — search with LIKE
-                sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
-                binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
-            }
-        } else if (kind == QStringLiteral("country")) {
-            sql += QStringLiteral(" AND LOWER(countrycode) = LOWER(?)");
-            binds.append(value);
-        } else if (kind == QStringLiteral("language")) {
-            sql += QStringLiteral(" AND LOWER(language) = LOWER(?)");
-            binds.append(value);
-        }
-    }
+    appendFacetPredicate(sql, binds, kind, value);
 
-    // Random order uses stationuuid (≈ random, MD5-based), backed by PK index.
-    if (randomOrder)
-        sql += QStringLiteral(" ORDER BY stationuuid");
-    else
-        sql += QStringLiteral(" ORDER BY clickcount DESC");
+    // Порядок всегда один — по убывающему clickcount: он совпадает с порядком
+    // ключей idx_alive_country / _lang / _genre, поэтому LIMIT обрывает обход,
+    // а не ждёт, пока отсортировано всё.  Прежний «случайный» порядок по
+    // stationuuid обрезке не поддаётся: без фасета снимок в 5000 станций стоит
+    // 78 мс окном OFFSET против 500 мс таким порядком, а стоит добавить индекс
+    // на (dead, stationuuid) — и план скатывается к обходу всех живых строк за
+    // 2.6 с.  Окно вместо порядка держит цену одинаковой при любом фасете;
+    // живёт оно в StreamBrowser::loadStationsForFacet().
+    sql += QStringLiteral(" ORDER BY clickcount DESC");
 
     if (limit > 0)
         sql += QStringLiteral(" LIMIT ?");
@@ -612,7 +852,7 @@ QVector<CachedStation> StreamCache::stations(const QString &kind, const QString 
 
     // Prepare and bind
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
         return out;
 
     int idx = 1;
@@ -656,8 +896,16 @@ QVector<CachedStation> StreamCache::searchStations(const QString &kind,
                                                    const QString &query,
                                                    int limit, int offset) const
 {
+    return searchStations(db_, kind, value, query, limit, offset);
+}
+
+QVector<CachedStation> StreamCache::searchStations(sqlite3 *db, const QString &kind,
+                                                   const QString &value,
+                                                   const QString &query,
+                                                   int limit, int offset)
+{
     QVector<CachedStation> out;
-    if (!db_ || query.isEmpty()) return out;
+    if (!db || query.isEmpty()) return out;
 
     // Build query: facet filter + name LIKE
     QString sql = QStringLiteral("SELECT * FROM stations WHERE dead = 0 AND name LIKE ?");
@@ -665,27 +913,12 @@ QVector<CachedStation> StreamCache::searchStations(const QString &kind,
     const QString like = QStringLiteral("%") + query + QStringLiteral("%");
     binds.append(like);
 
-    if (!kind.isEmpty() && !value.isEmpty()) {
-        if (kind == QStringLiteral("country")) {
-            sql += QStringLiteral(" AND LOWER(countrycode) = LOWER(?)");
-            binds.append(value);
-        } else if (kind == QStringLiteral("language")) {
-            sql += QStringLiteral(" AND LOWER(language) = LOWER(?)");
-            binds.append(value);
-        } else if (kind == QStringLiteral("genre")) {
-            if (value == QStringLiteral("Unsorted")) {
-                sql += QStringLiteral(" AND tags = ''");
-            } else {
-                sql += QStringLiteral(" AND ',' || tags || ',' LIKE ?");
-                binds.append(QStringLiteral("%,") + value + QStringLiteral(",%"));
-            }
-        }
-    }
+    appendFacetPredicate(sql, binds, kind, value);
 
     sql += QStringLiteral(" ORDER BY clickcount DESC LIMIT ? OFFSET ?");
 
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
         return out;
 
     int idx = 1;
@@ -881,8 +1114,13 @@ QVector<SavedSearch> StreamCache::listSearches() const
 
 QVector<CachedStation> StreamCache::searchResults(int searchId) const
 {
+    return searchResults(db_, searchId);
+}
+
+QVector<CachedStation> StreamCache::searchResults(sqlite3 *db, int searchId)
+{
     QVector<CachedStation> out;
-    if (!db_ || searchId <= 0) return out;
+    if (!db || searchId <= 0) return out;
 
     // Колонки перечислены в том же порядке, что у stations: readStationsRaw
     // читает по позиции.  В сохранённом поиске нет ни истории проверок, ни
@@ -897,7 +1135,7 @@ QVector<CachedStation> StreamCache::searchResults(int searchId) const
         " FROM search_stations WHERE search_id = ?1 ORDER BY clickcount DESC");
 
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
         return out;
     sqlite3_bind_int(stmt, 1, searchId);
     out = readStationsRaw(stmt);
@@ -941,26 +1179,25 @@ void StreamCache::updateCheckResult(const QString &uuid, bool ok)
 {
     if (!db_) return;
 
-    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    // Время считает сама база.  datetime('now') — та же форма строки, с которой
+    // это поле сравнивает stationsNeedingCheck; метка вида «…T…Z», которую
+    // раньше приносил Qt, лексически оказывалась свежее любого «now» тех же
+    // суток, и проверенная станция не попадала в следующую выборку до полуночи.
     sqlite3_stmt *stmt = nullptr;
 
     if (ok) {
         if (sqlite3_prepare_v2(db_,
-                "UPDATE stations SET lastcheckok = 1, last_check_time = ?, "
-                "last_ok_time = ?, consecutive_failures = 0 WHERE stationuuid = ?",
+                "UPDATE stations SET lastcheckok = 1, last_check_time = datetime('now'), "
+                "last_ok_time = datetime('now'), consecutive_failures = 0 WHERE stationuuid = ?",
                 -1, &stmt, nullptr) != SQLITE_OK) return;
     } else {
         if (sqlite3_prepare_v2(db_,
-                "UPDATE stations SET lastcheckok = 0, last_check_time = ?, "
+                "UPDATE stations SET lastcheckok = 0, last_check_time = datetime('now'), "
                 "consecutive_failures = consecutive_failures + 1 WHERE stationuuid = ?",
                 -1, &stmt, nullptr) != SQLITE_OK) return;
     }
 
-    sqlite3_bind_text(stmt, 1, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
-    if (ok)
-        sqlite3_bind_text(stmt, 2, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
-    const int bindIdx = ok ? 3 : 2;
-    sqlite3_bind_text(stmt, bindIdx, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 1, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 }
@@ -971,14 +1208,12 @@ void StreamCache::touchChecked(const QString &uuid)
 
     // Только отметка времени: lastcheckok и consecutive_failures остаются
     // как были — вердикта на этот ответ не было.
-    const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(db_,
-            "UPDATE stations SET last_check_time = ? WHERE stationuuid = ?",
+            "UPDATE stations SET last_check_time = datetime('now') WHERE stationuuid = ?",
             -1, &stmt, nullptr) != SQLITE_OK) return;
 
-    sqlite3_bind_text(stmt, 1, toUtf8(now).constData(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 2, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 1, toUtf8(uuid).constData(), -1, SQLITE_TRANSIENT);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 }
@@ -1294,7 +1529,7 @@ void StreamCache::clearAll(sqlite3 *db)
 
 // ── Internal helper ─────────────────────────────────────────────────────────
 
-QVector<CachedStation> StreamCache::readStationsRaw(sqlite3_stmt *stmt) const
+QVector<CachedStation> StreamCache::readStationsRaw(sqlite3_stmt *stmt)
 {
     QVector<CachedStation> out;
     while (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -1323,8 +1558,8 @@ QVector<CachedStation> StreamCache::readStationsRaw(sqlite3_stmt *stmt) const
         s.clicktrend     = sqlite3_column_int(stmt, col++);
         s.votes          = sqlite3_column_int(stmt, col++);
         s.source         = txt(col++);
-        s.lastCheckTime  = QDateTime::fromString(txt(col++), Qt::ISODate);
-        s.lastOkTime     = QDateTime::fromString(txt(col++), Qt::ISODate);
+        s.lastCheckTime  = sqlUtcToDateTime(txt(col++));
+        s.lastOkTime     = sqlUtcToDateTime(txt(col++));
         s.consecutiveFailures = sqlite3_column_int(stmt, col++);
         s.dead           = sqlite3_column_int(stmt, col++) != 0;
         out.append(s);

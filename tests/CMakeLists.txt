@@ -675,6 +675,12 @@ target_link_libraries(test-stream-online-search PRIVATE testcore
     PkgConfig::SQLITE3 doctest::doctest)
 target_include_directories(test-stream-online-search PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-stream-online-search COMMAND test-stream-online-search)
+# Проба про гонку читалок заводит снимок в 20000 строк и полтора секунды
+# подсматривает в таблицу, пока запоздалый ответ долетит; плюс локальные
+# HTTP-серверы с запасом на ответ в 8 с. В норме весь бинарник укладывается в
+# секунды — потолок нужен, чтобы зависшая (а не медленная) читалка повесила
+# сьют здесь, а не на всю CI-почку без таймаута.
+set_tests_properties(test-stream-online-search PROPERTIES TIMEOUT 120)
 
 # ── Вкладка источников стримов ───────────────────────────────────────────────
 # Строки, приговоры и кольцо лога. Кнопок Test / Check all тест не касается:

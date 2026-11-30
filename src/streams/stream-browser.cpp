@@ -46,12 +46,14 @@
 #include <QFileInfo>
 #include <QCryptographicHash>
 #include <QtConcurrent>
+#include <QFutureWatcher>
 #include <QDebug>
 #include <QThreadPool>
 #include <QMutex>
 #include <QWaitCondition>
 #include <QQueue>
 #include <QLocale>
+#include <QRandomGenerator>
 #include <atomic>
 
 // ── Helper: open a sqlite3 connection for background writes ─────────────────
@@ -226,11 +228,34 @@ StreamBrowser::StreamBrowser(Connection *conn, MpdCommands *cmds,
     , catalogs_(catalogs)
     , m3u_(m3u)
 {
+    // Две нитки: пока одна читает, вторая принимает новый заказ, не дожидаясь,
+    // пока доработает тот, что уже устарел.  Больше — значит отбирать CPU у
+    // писателя, а он во время обновления как раз и занят.
+    stationReads_ = new QThreadPool(this);
+    stationReads_->setMaxThreadCount(2);
+
     setupUi();
+
+    // Индексы v3 на большой базе строятся секунды, а StreamCache::open() — на
+    // GUI-потоке из MainWindow, поэтому он их оставил этой задаче.  Общий пул,
+    // своё соединение; всё время сборки вкладки продолжают читать (WAL), а
+    // готовый индекс план SQLite берёт на следующем prepare — перезагружать
+    // дерево или таблицу не нужно, ускорение наступает само.
+    if (cache_ && cache_->schemaUpgradePending()) {
+        const QString path = cache_->dbPath();
+        // QFuture здесь не нужен: у задачи нет продолжения, ей нечего отменять
+        // и некуда сообщать о конце.
+        (void)QtConcurrent::run([path]() { StreamCache::upgradeSchema(path); });
+    }
 }
 
 StreamBrowser::~StreamBrowser()
 {
+    // Читалка может быть в разгаре — самая дорогая стоит ~300 мс, и столько же
+    // вкладка переживает саму себя.  Свой пул для того и свой: clear() по
+    // глобальному снял бы очередь писателей M3U-скана.
+    stationReads_->clear();
+    stationReads_->waitForDone();
 }
 
 // ── UI setup ────────────────────────────────────────────────────────────────
@@ -494,7 +519,7 @@ void StreamBrowser::onDeactivate()
     // kStreamStationQueryLimit станций, у каждой свои QString. На другой вкладке
     // они не нужны никому: выбранный фасет и строка поиска помнятся, на возврате
     // строки перечитаются из кэша (onActivate).
-    stationModel_->setStations({});
+    setStationsDirect({});
     // Дерево фасетов остаётся: сотни узлов против тысяч строк, а сброс стоил бы
     // раскрытого состояния левой панели.
 }
@@ -563,7 +588,7 @@ void StreamBrowser::onFacetSelected(const QModelIndex &proxyIndex)
         // Корень Online — режим, а не список станций: показывать под ним нечего,
         // пока пользователь не ввёл запрос.
         activeSearchId_ = 0;
-        stationModel_->setStations({});
+        setStationsDirect({});
         stationProxy_->setFilterFixedString({});
         statusLabel_->setText(
             tr("Type a query and press Enter — the result is saved under Online"));
@@ -646,24 +671,35 @@ void StreamBrowser::onSnapshotFilterChanged(const QString &text)
 }
 
 /** @brief Re-query the cache with facet filter + name LIKE, replace station model.
- *  Called on search-text change and facet selection when a query is active. */
+ *  Called on search-text change and facet selection when a query is active.
+ *
+ *  Главный путь отклика на клавишу: при «искать по мере ввода» сюда ведёт каждое
+ *  нажатие, а запрос фасета с именем стоит 314 мс на базе в 1.3 млн станций — в
+ *  GUI-потоке это очередь из Freeze'ов на слово.  Отсюда readStationsAsync();
+ *  ответ, для которого поле успели переписать, выбрасывается по поколению. */
 void StreamBrowser::reloadStationsWithFilter(const QString &query)
 {
     if (!cache_ || !cache_->isOpen() || query.isEmpty()) return;
     if (currentFacetKind_.isEmpty() || currentFacetValue_.isEmpty()) return;
 
-    const auto stations = cache_->searchStations(
-        currentFacetKind_, currentFacetValue_, query,
-        kStreamStationQueryLimit, 0);
-    stationModel_->setStations(stations);
+    // kind/value пишутся в запрос копией: к ответу currentFacet* могут уйти на
+    // другой узел, а подпись обязана описывать те строки, что легли в таблицу.
+    const QString kind = currentFacetKind_;
+    const QString value = currentFacetValue_;
+    readStationsAsync(
+        [kind, value, query](sqlite3 *db) {
+            return StreamCache::searchStations(db, kind, value, query,
+                                               kStreamStationQueryLimit, 0);
+        },
+        [this, kind, value](const QVector<CachedStation> &rows) {
+            stationModel_->setStations(rows);
+            statusLabel_->setText(
+                tr("Search in %1: %2 — %3 matching stations")
+                .arg(kind).arg(value).arg(rows.size()));
 
-    statusLabel_->setText(
-        tr("Search in %1: %2 — %3 matching stations")
-        .arg(currentFacetKind_).arg(currentFacetValue_)
-        .arg(stations.size()));
-
-    // Clear the proxy filter — stationModel already has only matching items.
-    stationProxy_->setFilterFixedString({});
+            // Clear the proxy filter — stationModel already has only matching items.
+            stationProxy_->setFilterFixedString({});
+        });
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -695,11 +731,22 @@ void StreamBrowser::runOnlineSearch(const QString &query,
         if (known > 0) {
             if (!treeModel_->indexForSearchId(known).isValid())
                 treeModel_->reloadSearches();  // база помнит узел, а модель — ещё нет
-            if (!selectSearchNode(known))
+            // Подпись «это прошлый ответ, а не свежий» относится к следующему
+            // заказу снимка, а заказать его может и selectSearchNode() — через
+            // onFacetSelected.  Заметка живёт ровно до этих двух строк:
+            // loadSearchResults() забирает её себе, и пережить свой заказ не
+            // может.  Число строк подставляет уже продолжение читалки.
+            snapshotKeptQuery_ = want;
+            const bool selected = selectSearchNode(known);
+            if (!selected)
                 loadSearchResults(known);      // узел под фильтром дерева — просто показываем
-            announce(tr("\u201c%1\u201d — %2 stations, kept from the last update. "
-                        "Choose \u21bb Update over the node to ask the services again")
-                         .arg(want).arg(activeSearchTotal_), 9000);
+            snapshotKeptQuery_.clear();
+            if (selected && activeSearchId_ == known) {
+                // Узел был выбран и раньше: currentChanged не родился, читалки
+                // не было — строки в таблице лежат те самые, а сказать «это
+                // прошлый ответ» больше некому.
+                announce(keptSnapshotText(want, activeSearchTotal_), 9000);
+            }
             if (done) done(true, known);
             return;
         }
@@ -751,7 +798,7 @@ void StreamBrowser::runOnlineSearch(const QString &query,
                 if (activeSearchId_ == known) {
                     activeSearchTotal_ = 0;
                     snapshotFilter_->clear();
-                    stationModel_->setStations({});
+                    setStationsDirect({});
                     stationProxy_->setFilterFixedString({});
                 }
             }
@@ -774,7 +821,7 @@ void StreamBrowser::runOnlineSearch(const QString &query,
         // выключенном search-as-you-type clear() сигнал не раздаёт.
         snapshotFilter_->clear();
         stationProxy_->setFilterFixedString({});
-        stationModel_->setStations(rows);
+        setStationsDirect(rows);
         statusLabel_->setText(
             tr("Online: %1 — %2 stations").arg(want).arg(rows.size()));
         selectSearchNode(*id);
@@ -849,19 +896,50 @@ QString StreamBrowser::savedSearchQuery(int searchId) const
     return {};
 }
 
+/** @brief Подпись снимка, поднятого из базы: это прошлый ответ, а не свежий.
+ *
+ *  Отдельной функцией, потому что сказать её должны два места: продолжение
+ *  читалки (снимок только что подняли) и runOnlineSearch, где узел был выбран
+ *  и раньше — читалки не было, и сообщить об этом больше некому. */
+QString StreamBrowser::keptSnapshotText(const QString &query, int rows)
+{
+    return tr("\u201c%1\u201d — %2 stations, kept from the last update. "
+              "Choose \u21bb Update over the node to ask the services again")
+        .arg(query).arg(rows);
+}
+
 void StreamBrowser::loadSearchResults(int searchId)
 {
     activeSearchId_ = searchId;
+    // Заметка забирается здесь, а не в продолжении: между заказом и ответом
+    // окно успевает запросить другой снимок, и тогда подпись уехала бы не туда.
+    const QString keptQuery = snapshotKeptQuery_;
+    snapshotKeptQuery_.clear();
+
     if (!cache_ || !cache_->isOpen() || searchId <= 0) {
         activeSearchTotal_ = 0;
-        stationModel_->setStations({});
+        setStationsDirect({});
         return;
     }
 
-    const auto rows = cache_->searchResults(searchId);
-    stationModel_->setStations(rows);
-    activeSearchTotal_ = rows.size();
-    announceSearchStatus();
+    // Снимок — самая большая из читалок (58 мс на 20000 строк), и она же
+    // единственная, где ответ обязан сообразоваться не только с поколением
+    // заказа, но и с тем, какой узел выбран сейчас: activeSearchId_ меняют и
+    // мимо очереди (сетевой поиск пишет таблицу прямо из ответа сервиса).
+    readStationsAsync(
+        [searchId](sqlite3 *db) {
+            return StreamCache::searchResults(db, searchId);
+        },
+        [this, searchId, keptQuery](const QVector<CachedStation> &rows) {
+            if (activeSearchId_ != searchId)
+                return;
+            activeSearchTotal_ = rows.size();
+            stationModel_->setStations(rows);
+            if (!keptQuery.isEmpty())
+                announce(keptSnapshotText(keptQuery, rows.size()), 9000);
+            else
+                announceSearchStatus();
+        });
 }
 
 /** @brief Status line for the snapshot the table is showing: «n of m».
@@ -943,7 +1021,7 @@ void StreamBrowser::removeSearch(int searchId)
         activeSearchId_ = 0;
         currentFacetKind_.clear();
         currentFacetValue_.clear();
-        stationModel_->setStations({});
+        setStationsDirect({});
         stationProxy_->setFilterFixedString({});
         statusLabel_->setText(tr("Saved search removed"));
     } else {
@@ -1241,7 +1319,7 @@ void StreamBrowser::onClearClicked()
         return;
 
     // Show clearing state before the background thread starts.
-    stationModel_->setStations({});
+    setStationsDirect({});
     // clearAll() роняет и таблицу поисков: узлы, которые дерево пока показывает,
     // уже ничего не держат.
     activeSearchId_ = 0;
@@ -1327,28 +1405,111 @@ void StreamBrowser::onValidationFinished(int checked, int total, bool ranToCompl
 
 // ── Private helpers ─────────────────────────────────────────────────────────
 
+// ══════════════════════════════════════════════════════════════════════════════
+// ── Фоновые читалки списка станций ───────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+
+/** @brief Читает список станций вне GUI-потока (см. объявление в заголовке).
+ *
+ *  Соединение открывается под каждую читалку, а не держится общим: на файле в
+ *  808 МБ это 0.24 мс (замер), зато у читалки нет состояния, переживающего
+ *  вкладку, и две нитки пула не делят один handle.  Прагмы — те же, что у
+ *  писателей этого файла, а WAL пускает читателя рядом с писателем.
+ *
+ *  Отмена — поколением, а не sqlite3_interrupt(): прерванный запрос всё равно
+ *  ответил бы SQLITE_INTERRUPTED в нитке, которая сама никуда не торопится, а
+ *  эффект один и тот же — ответ не показан.  Тем же способом проверяется и
+ *  задача, которая ждала свободной нитки: бросить её до первого шага дешевле,
+ *  чем читать 5000 строк в пустоту. */
+void StreamBrowser::readStationsAsync(std::function<QVector<CachedStation>(struct sqlite3 *)> query,
+                                      std::function<void(const QVector<CachedStation> &)> apply)
+{
+    if (!cache_ || !cache_->isOpen())
+        return;
+    const QString path = cache_->dbPath();
+    if (path.isEmpty())
+        return;
+
+    const quint64 seq = stationReadSeq_.fetch_add(1, std::memory_order_relaxed) + 1;
+
+    // Watcher — ребёнок вкладки: вместе с ней он теряет и своё соединение с
+    // будущим, и продолжение, так что apply() не придёт в уничтоженное окно.
+    auto *watcher = new QFutureWatcher<QVector<CachedStation>>(this);
+    connect(watcher, &QFutureWatcher<QVector<CachedStation>>::finished, this,
+            [this, watcher, seq, apply]() {
+                watcher->deleteLater();
+                if (stationReadSeq_.load(std::memory_order_relaxed) != seq)
+                    return;   // тем временем заказали более свежее
+                apply(watcher->result());
+            });
+
+    watcher->setFuture(QtConcurrent::run(stationReads_, [this, path, seq, query]() {
+        if (stationReadSeq_.load(std::memory_order_relaxed) != seq)
+            return QVector<CachedStation>{};
+        sqlite3 *db = openWorkerDb(path);
+        if (!db)
+            return QVector<CachedStation>{};
+        QVector<CachedStation> rows = query(db);
+        sqlite3_close(db);
+        return rows;
+    }));
+}
+
+void StreamBrowser::setStationsDirect(const QVector<CachedStation> &rows)
+{
+    // Раз строки кладёт не читалка, любой её ответ в пути устарел: без этого
+    // он прилетит позже и зальёт станции поверх пустой таблицы или чужого
+    // снимка (корень Online, ответ сетевого поиска, удалённый узел).
+    dropStationReads();
+    stationModel_->setStations(rows);
+}
+
 void StreamBrowser::loadStationsForFacet(const QString &kind, const QString &value,
                                         int totalCount)
 {
     if (!cache_ || !cache_->isOpen()) return;
 
-    // For large facets, use random ordering (≈ uniform sample) instead of
-    // top-N by clickcount (which is always 0 for M3U stations, biasing the
-    // sample toward the few API stations that have any clickcount at all).
-    const bool randomOrder = (totalCount > kStreamStationQueryLimit);
-    QVector<CachedStation> stations = cache_->stations(kind, value,
-        kStreamStationQueryLimit, 0, randomOrder);
-    stationModel_->setStations(stations);
+    // Большому фасету нужен снимок, а не верхушка: top-N по clickcount всегда
+    // смещён — у станций из M3U clickcount нулевой у всех, и наверх лезут
+    // единицы из API.  Раньше снимок делался порядком по stationuuid как по
+    // «≈ случайному» ключу; такой обход нельзя обрезать LIMIT'ом, и без фасета
+    // он стоит 500 мс против 78 мс у окна OFFSET (а с индексом по uuid план
+    // вообще скатывался к 2.6 с).  Окно поверх обычного порядка по clickcount
+    // даёт тот же разброс и стоит 18 мс на стране, 78 мс без фасета, 296 мс на
+    // жанре — CSV-фильтру индекс не подвластен, он задаёт лишь порядок обхода.
+    const bool sampled = totalCount > kStreamStationQueryLimit;
+    int offset = 0;
+    if (sampled)
+        offset = QRandomGenerator::global()->bounded(
+            totalCount - kStreamStationQueryLimit + 1);
 
-    if (totalCount > kStreamStationQueryLimit) {
-        statusLabel_->setText(
-            tr("%1: %2 — showing %3 of %4 stations (random sample)")
-            .arg(kind).arg(value).arg(stations.size()).arg(totalCount));
-    } else {
-        statusLabel_->setText(
-            tr("%1: %2 — %3 stations")
-            .arg(kind).arg(value).arg(stations.size()));
-    }
+    readStationsAsync(
+        [kind, value, offset, sampled](sqlite3 *db) {
+            auto rows = StreamCache::stations(db, kind, value,
+                                              kStreamStationQueryLimit, offset);
+            if (rows.isEmpty() && sampled) {
+                // stationcount из таблицы facets — число, пережившее последнее
+                // обновление, а станции за это время могли умереть или уйти под
+                // purge.  Окно за концом выборки отвечает пустотой — тогда в
+                // начало.  Обе попытки в одной задаче: вторая на GUI-потоке
+                // означала бы, что вкладка ждёт её столько же, сколько первой.
+                rows = StreamCache::stations(db, kind, value,
+                                             kStreamStationQueryLimit, 0);
+            }
+            return rows;
+        },
+        [this, kind, value, totalCount](const QVector<CachedStation> &rows) {
+            stationModel_->setStations(rows);
+            if (totalCount > kStreamStationQueryLimit) {
+                statusLabel_->setText(
+                    tr("%1: %2 — showing %3 of %4 stations (random sample)")
+                    .arg(kind).arg(value).arg(rows.size()).arg(totalCount));
+            } else {
+                statusLabel_->setText(
+                    tr("%1: %2 — %3 stations")
+                    .arg(kind).arg(value).arg(rows.size()));
+            }
+        });
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
