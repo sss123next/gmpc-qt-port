@@ -21,6 +21,7 @@
 #include <QListView>
 #include <QLabel>
 #include <QFontComboBox>
+#include <QStringList>
 #include "core/config.h"
 
 class MpdCommands;
@@ -31,10 +32,27 @@ class PreferencesDialog : public QDialog {
 public:
     explicit PreferencesDialog(QWidget *parent = nullptr);
 
-    /// Apply current UI values to Config and sync to disk.
+    /// Apply current UI values to Config and sync to disk — unless `problems()`
+    /// has something to say, in which case Ok/Cancel is asked first.
     void accept() override;
     /// Save geometry even on cancel.
     void reject() override;
+
+    /** @brief Что в выставленных значениях выглядит безумным; пусто — сохраняем молча.
+     *
+     *  Только читает: ни диалогов, ни записи. Предупреждение показывает `accept()`,
+     *  иначе список нельзя было бы проверить, не кликая по модальному окну.
+     *  Строки — законченные предложения, готовые в `<informativeText>`: каждая
+     *  называет поле и суть (нет директории, пустая, нет прав, порт в хосте...),
+     *  потому что «значение неверно» пользователю не о чем говорит.
+     *
+     *  Пустое поле-путь — ненастроенная опция, а не безумное значение: ропщем
+     *  на то, что пользователь выставил, и на противоречия между галочками.
+     *  С адресом строже: `MPD_HOST`/`MPD_PORT`/`MPD_PASSWORD` соединяют и без
+     *  настроек (mpd-env.h), поэтому пустой адрес — претензия только когда
+     *  окружение тоже молчит.
+     */
+    QStringList problems() const;
 
     /** @brief Привязать транспорт сервера: fading, выходы и ReplayGain живут на нём,
      *  а не в Config — их значение читается у MPD при открытии окна.
@@ -51,6 +69,19 @@ public slots:
 private:
     void setupUi();
     void loadFromConfig();
+
+    /** @brief Претензия к директории музыки; пусто — не указана или в порядке.
+     *
+     *  Поле факультативное (оно служит для локального поиска обложек и тегов),
+     *  поэтому пустое значение — не проблема, а ненастроенная опция.
+     */
+    QString musicDirProblem() const;
+    /** @brief Претензия к полю-пути: пробелы по краям, `~`, относительный путь.
+     *
+     *  Ни Qt, ни MPD `~` не раскрывают, а путь с висячим пробелом существует
+     *  только в глазах того, кто его набирал.
+     */
+    static QString pathFormatProblem(const QString &label, const QString &value);
 
     // Connection group
     QComboBox    *connectionMode_ = nullptr;   ///< "TCP" or "Unix socket"

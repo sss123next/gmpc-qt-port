@@ -1,6 +1,7 @@
 #include "preferences-dialog.h"
 #include "core/config.h"
 #include "core/mpd-commands.h"
+#include "core/mpd-env.h"
 #include "streams/stream-constants.h"
 
 #include <QSignalBlocker>
@@ -8,6 +9,9 @@
 #include <QScrollArea>
 #include <QFormLayout>
 #include <QLabel>
+#include <QMessageBox>
+#include <QFileInfo>
+#include <QDirIterator>
 #include <QStackedWidget>
 #include <QFontComboBox>
 #include <QColorDialog>
@@ -827,8 +831,152 @@ void PreferencesDialog::loadFromConfig()
     }
 }
 
+QString PreferencesDialog::pathFormatProblem(const QString &label,
+                                             const QString &value)
+{
+    if (value.trimmed().isEmpty())
+        return QString();                       // поле просто не заполнено
+    if (value != value.trimmed())
+        return tr("%1 “%2” has leading or trailing spaces — that is not the path.")
+            .arg(label, value);
+    if (value.startsWith(QLatin1Char('~')))
+        return tr("%1 does not expand “~”; “%2” has to be written out in full.")
+            .arg(label, value);
+    if (!QDir::isAbsolutePath(value))
+        return tr("%1 “%2” is not an absolute path.").arg(label, value);
+    return QString();
+}
+
+QString PreferencesDialog::musicDirProblem() const
+{
+    const QString raw = musicDirectory_->text();
+    const QString path = raw.trimmed();
+    if (path.isEmpty())
+        return QString();       // опция не включена — это не ошибка
+
+    // Сначала форма: «директории нет» — ложный диагноз для пути, у которого
+    // висячий пробел или нераскрытая тильда.
+    if (const QString format = pathFormatProblem(tr("Music directory"), raw);
+        !format.isEmpty())
+        return format;
+
+    const QFileInfo info(path);
+    if (!info.exists())
+        return tr("Music directory “%1” does not exist.").arg(path);
+    if (!info.isDir())
+        return tr("Music directory “%1” is a file, not a directory.").arg(path);
+    if (!info.isReadable())
+        return tr("Music directory “%1” cannot be read — check its permissions.")
+                   .arg(path);
+
+    // Хватит и первого ребёнка: перечислять полмиллиона записей ради вопроса
+    // «пусто ли» — расточительство.
+    QDirIterator entries(path, QDir::AllEntries | QDir::Hidden | QDir::System
+                              | QDir::NoDotAndDotDot);
+    if (!entries.hasNext())
+        return tr("Music directory “%1” is empty.").arg(path);
+    return QString();
+}
+
+QStringList PreferencesDialog::problems() const
+{
+    QStringList why;
+
+    if (const QString dir = musicDirProblem(); !dir.isEmpty())
+        why << dir;
+
+    // Адрес.  Пустое поле — ещё не пустота: mpd-env.h берёт сохранённое
+    // значение, затем MPD_HOST/MPD_PORT/MPD_PASSWORD и лишь потом localhost:6600,
+    // так что окружение соединяет и без всяких настроек. Претензия тогда одна:
+    // ни в окне, ни в окружении ничего нет — мы сохраняем адрес, которого нет.
+    const MpdEnvSettings env = mpdEnvFromEnvironment();
+    const bool fromEnv = !env.host.isEmpty() || env.port > 0
+                      || !env.password.isEmpty();
+
+    if (connectionMode_->currentIndex() == 1)
+    {
+        const QString path = socketPath_->text();
+        if (path.trimmed().isEmpty())
+        {
+            // Режим обещает сокет, а открывать нечего: connect() уйдёт на
+            // TCP-дефолт, то есть сделает ровно наоборот тому, что выбрано.
+            if (!fromEnv)
+                why << tr("No socket path given — the mode promises a Unix socket, "
+                          "but the connection would go to TCP localhost instead.");
+        }
+        else if (const QString bad = pathFormatProblem(tr("Socket path"), path);
+                 !bad.isEmpty())
+            why << bad;
+    }
+    else
+    {
+        const QString h = host_->text();
+        const int colon = h.indexOf(QLatin1Char(':'));
+        // Хост с портом вместо адреса — классика вставки из браузера. Квадратные
+        // скобки и вторая двоеточная пара оставляют в покое IPv6.
+        const bool portInHost = colon > 0
+            && colon == h.lastIndexOf(QLatin1Char(':'))
+            && !h.startsWith(QLatin1Char('['))
+            && !h.mid(colon + 1).isEmpty()
+            && std::all_of(h.cbegin() + colon + 1, h.cend(),
+                           [](QChar c) { return c.isDigit(); });
+
+        if (h.trimmed().isEmpty())
+        {
+            if (!fromEnv)
+                why << tr("No host given — neither the settings nor MPD_HOST name "
+                          "a server, so MPD would be looked for at localhost:6600.");
+        }
+        else if (h != h.trimmed())
+            why << tr("Host “%1” has leading or trailing spaces.").arg(h);
+        else if (h.contains(QLatin1String("://")))
+            why << tr("Host “%1” looks like a URL; MPD wants a bare host name.")
+                       .arg(h);
+        else if (portInHost)
+            why << tr("Host “%1” carries the port — %2 belongs in the Port field.")
+                       .arg(h, h.mid(colon + 1));
+    }
+
+    if (proxyEnabled_->isChecked() && proxyHost_->text().trimmed().isEmpty())
+        why << tr("The proxy is switched on but has no host.");
+
+    if (const QString m3u = streamM3uPath_->text(); !m3u.trimmed().isEmpty())
+    {
+        // Каталога пока может не быть — он создаётся на первой выгрузке, так что
+        // проверяется только форма пути.
+        if (const QString bad = pathFormatProblem(tr("M3U directory"), m3u);
+            !bad.isEmpty())
+            why << bad;
+    }
+
+    // Скрытое окно поднимает только иконка в трее; без неё приложение остаётся
+    // невидимым, и достать его можно разве что убив процесс.
+    if (startHidden_->isChecked() && !trayEnabled_->isChecked())
+        why << tr("The window starts hidden and the tray is off — nothing can bring it back.");
+
+    return why;
+}
+
 void PreferencesDialog::accept()
 {
+    // Ok сохраняет и безумные значения — пользователь мог знать лучше проверки;
+    // Cancel оставляет в окне, чтобы исправить.  По умолчанию выбран Cancel:
+    // Enter не должен записывать то, о чём только что предупредили.
+    if (const QStringList why = problems(); !why.isEmpty())
+    {
+        QStringList lines;
+        for (const QString &problem : why)
+            lines << QStringLiteral("• ") + problem;
+
+        QMessageBox box(QMessageBox::Warning, tr("Check the settings"),
+                        tr("These settings look wrong:"),
+                        QMessageBox::Ok | QMessageBox::Cancel, this);
+        box.setInformativeText(lines.join(QLatin1Char('\n')));
+        box.setDefaultButton(QMessageBox::Cancel);
+        if (box.exec() != QMessageBox::Ok)
+            return;
+    }
+
     auto &cfg = Config::instance();
 
     if (connectionMode_->currentIndex() == 1) {

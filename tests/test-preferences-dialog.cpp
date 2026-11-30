@@ -13,24 +13,39 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QWidget>
+
+#include <unistd.h>
 
 #include "gui/preferences-dialog.h"
 #include "core/config.h"
 #include "core/connection.h"
 #include "core/mpd-commands.h"
 
-/// Reset all config keys to their defaults, so tests don't leak across runs.
+/** @brief Сбрасывает ключи к разумному состоянию, чтобы тесты не текли друг
+ *  в друга.
+ *
+ *  Хост остаётся заполненным нарочно: окно, которому не на что жаловаться, —
+ *  исходное состояние почти всех кейсов этого файла. С пустым адресом `accept()`
+ *  показывал бы предупреждение, и четыре старых теста про запись настроек
+ *  зависли бы на модальце.
+ */
 static void resetConfig()
 {
     auto &cfg = Config::instance();
-    cfg.setHost(QString());
-    cfg.setPort(0);
+    cfg.setHost(QStringLiteral("127.0.0.1"));
+    cfg.setPort(6600);
     cfg.setSocketPath(QString());
     cfg.setPassword(QString());
     cfg.setAutoConnect(true);
@@ -595,6 +610,382 @@ TEST_CASE("живой MPD: окно показывает выходы и мен�
     // Возвращаем сервер как был — он служебный и переживёт этот тест.
     list->item(0)->setCheckState(wasEnabled ? Qt::Checked : Qt::Unchecked);
     conn.disconnect();
+}
+
+// ── Валидация значений при нажатии Ok ───────────────────────────────────────
+
+/// Поле-путь по тексту его подсказки — так поля ищут и выше по этому файлу.
+static QLineEdit *pathField(PreferencesDialog &dlg, const QString &needle)
+{
+    const QList<QLineEdit *> lines = dlg.findChildren<QLineEdit *>();
+    for (QLineEdit *line : lines)
+        if (line->placeholderText().contains(needle, Qt::CaseInsensitive))
+            return line;
+    return nullptr;
+}
+
+static QCheckBox *checkBox(PreferencesDialog &dlg, const QString &needle)
+{
+    const QList<QCheckBox *> boxes = dlg.findChildren<QCheckBox *>();
+    for (QCheckBox *box : boxes)
+        if (box->text().contains(needle, Qt::CaseInsensitive))
+            return box;
+    return nullptr;
+}
+
+/// Первый QComboBox — переключатель TCP / Unix socket (тот же приём выше по файлу).
+static QComboBox *modeCombo(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QComboBox *>();
+}
+
+/** @brief Окно в состоянии, где жаловаться не на что.
+ *
+ *  `resetConfig()` приводит не все ключи — прокси, каталог M3U и трей он не
+ *  касается, так что в окно они приехали бы из настоящего config машины, на
+ *  которой крутится тест; «чистый» кейс ловил бы чужие настройки.
+ */
+static void makeSane(PreferencesDialog &dlg)
+{
+    QLineEdit *music = pathField(dlg, "path/to/music");
+    REQUIRE(music != nullptr);
+    music->clear();
+    if (QLineEdit *m3u = pathField(dlg, "streams/m3u"))
+        m3u->clear();
+    if (QCheckBox *proxy = checkBox(dlg, "HTTP proxy"))
+        proxy->setChecked(false);
+    if (QCheckBox *hidden = checkBox(dlg, "Start hidden"))
+        hidden->setChecked(false);
+    QCheckBox *tray = checkBox(dlg, "system tray");
+    REQUIRE(tray != nullptr);
+    tray->setChecked(true);
+}
+
+/** @brief Время от времени тесту нужно владеет MPD_* — и отдать их обратно.
+ *
+ *  Тот же приём, что в test-mpd-env.cpp: переменные гасятся и до, и после,
+ *  чтобы собственный MPD_HOST разработчика не протёк в результат и не остался
+ *  висеть для следующих кейсов.
+ */
+struct OwnMpdEnv
+{
+    OwnMpdEnv() { clear(); }
+    ~OwnMpdEnv() { clear(); }
+
+    static void clear()
+    {
+        qputenv("MPD_HOST", "");
+        qputenv("MPD_PORT", "");
+        qputenv("MPD_PASSWORD", "");
+        qputenv("MPD_TIMEOUT", "");
+    }
+    static void host(const char *v) { qputenv("MPD_HOST", v); }
+    static void port(const char *v) { qputenv("MPD_PORT", v); }
+};
+
+/// Что показал модальный диалог, пока тест в него кликал.
+struct BoxAnswer
+{
+    bool shown = false;
+    QString info;
+    QMessageBox::StandardButton clicked = QMessageBox::NoButton;
+};
+
+/** @brief Выполняет @p action, отвечая @p wanted в первом же модальном QMessageBox.
+ *
+ *  Таймер заводится до действия: `QMessageBox::exec()` крутит собственный
+ *  вложенный цикл событий, и тик попадает именно в него — заведённый после
+ *  `accept()` он не сработал бы никогда и тест повис на предупреждении (тот же
+ *  приём, что в test-stream-preflight.cpp).
+ */
+template <typename Action>
+static BoxAnswer clickThrough(Action action, QMessageBox::StandardButton wanted)
+{
+    BoxAnswer answer;
+    QTimer poll;
+    poll.setInterval(20);
+    QObject::connect(&poll, &QTimer::timeout, [&poll, &answer, wanted]() {
+        const QList<QWidget *> tops = QApplication::topLevelWidgets();
+        for (QWidget *w : tops)
+        {
+            auto *box = qobject_cast<QMessageBox *>(w);
+            if (!box || !box->isVisible())
+                continue;
+            answer.shown = true;
+            answer.info = box->informativeText();
+            const QList<QAbstractButton *> buttons = box->buttons();
+            for (QAbstractButton *b : buttons)
+                if (box->standardButton(b) == wanted)
+                {
+                    answer.clicked = wanted;
+                    poll.stop();
+                    b->click();
+                    return;
+                }
+            // Кнопки нет: закрываем как есть, чтобы провалившийся тест выдал
+            // отчёт, а не висел до конца сборочного задания.
+            poll.stop();
+            box->close();
+            return;
+        }
+    });
+    poll.start();
+    action();
+    poll.stop();
+    return answer;
+}
+
+TEST_CASE("пустой адрес при пустом окружении — единственная претензия")
+{
+    resetConfig();
+    auto &cfg = Config::instance();
+    cfg.setHost(QString());
+    cfg.setPort(0);
+    cfg.sync();
+
+    OwnMpdEnv env;      // и окружение молчит: адрес брать неоткуда
+    PreferencesDialog dlg;
+    makeSane(dlg);
+
+    const QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    // Не «подключаться некуда»: при пустом адресе libmpdclient сама берёт
+    // localhost:6600 — честно сказать именно то, что сохранено ничего.
+    CHECK(why.first().contains(QStringLiteral("localhost:6600")));
+}
+
+TEST_CASE("MPD_HOST и MPD_PORT гасят предупреждение о пустом адресе")
+{
+    resetConfig();
+    auto &cfg = Config::instance();
+    cfg.setHost(QString());
+    cfg.setPort(0);
+    cfg.sync();
+
+    OwnMpdEnv env;
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    QLineEdit *host = dlg.findChild<QLineEdit *>(QStringLiteral("prefHost"));
+    REQUIRE(host != nullptr);
+
+    env.host("mpd.internal");
+    CHECK(dlg.problems().isEmpty());
+
+    env.clear();
+    env.port("10088");
+    CHECK(dlg.problems().isEmpty());
+
+    // Явное значение важнее окружения (mpd-env.h, приоритет 1): раз поле
+    // заполнено, спрос с него — даже когда MPD_HOST прикрывает адрес.
+    host->setText(QStringLiteral("http://mpd.internal"));
+    const QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("looks like a URL")));
+}
+
+TEST_CASE("режим сокета без пути ругается, только если окружение молчит")
+{
+    resetConfig();
+    OwnMpdEnv env;
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    modeCombo(dlg)->setCurrentIndex(1);
+
+    QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("promises a Unix socket")));
+
+    env.host("/run/mpd/socket");
+    CHECK(dlg.problems().isEmpty());
+}
+
+TEST_CASE("директории нет — и о том же сказано в предупреждении")
+{
+    resetConfig();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    pathField(dlg, "path/to/music")->setText(QStringLiteral("/no/such/music/here"));
+
+    const QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("does not exist")));
+}
+
+TEST_CASE("пустая директория названа пустой, а не отсутствующей")
+{
+    resetConfig();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    pathField(dlg, "path/to/music")->setText(dir.path());
+
+    const QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("is empty")));
+    // Ложный диагноз стоил бы пользователю похода в файловый менеджер за
+    // директорией, которая на месте.
+    CHECK_FALSE(why.first().contains(QStringLiteral("does not exist")));
+}
+
+TEST_CASE("не директория и директория без прав названы своими словами")
+{
+    resetConfig();
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    QLineEdit *music = pathField(dlg, "path/to/music");
+
+    QFile track(dir.filePath("one.mp3"));
+    REQUIRE(track.open(QIODevice::WriteOnly));
+    track.close();
+    music->setText(track.fileName());
+    QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("is a file, not a directory")));
+
+    if (geteuid() == 0)
+    {
+        MESSAGE("под root любой каталог читаем — проверка прав пропущена");
+        return;
+    }
+    const QString locked = dir.path() + QStringLiteral("/locked");
+    REQUIRE(QDir(dir.path()).mkpath(QStringLiteral("locked")));
+    REQUIRE(QFile::setPermissions(locked, QFileDevice::Permissions(0)));
+    music->setText(locked);
+    why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("cannot be read")));
+    // Без прав QTemporaryDir не сможет удалить за собой дерево.
+    QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+}
+
+TEST_CASE("путь с пробелом, тильдой или без начала — диагноз про форму пути")
+{
+    resetConfig();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    QLineEdit *music = pathField(dlg, "path/to/music");
+
+    auto complainAbout = [&](const QString &value, const QString &phrase) {
+        music->setText(value);
+        const QStringList why = dlg.problems();
+        INFO(value);
+        REQUIRE_EQ(why.size(), 1);
+        CHECK(why.first().contains(phrase));
+        // «Директории нет» — ложь для пути, у которого висячий пробел или
+        // нераскрытая тильда: на диске он ищет «~/music», а не домашний каталог.
+        CHECK_FALSE(why.first().contains(QStringLiteral("does not exist")));
+    };
+
+    complainAbout(QStringLiteral(" /tmp "), QStringLiteral("spaces"));
+    complainAbout(QStringLiteral("~/music"), QStringLiteral("does not expand"));
+    complainAbout(QStringLiteral("music"), QStringLiteral("not an absolute path"));
+}
+
+TEST_CASE("адрес: порт и URL в поле хоста, IPv6 и чужой режим в покое")
+{
+    resetConfig();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    QLineEdit *host = dlg.findChild<QLineEdit *>(QStringLiteral("prefHost"));
+    REQUIRE(host != nullptr);
+
+    auto complainAbout = [&](const QString &value, const QString &phrase) {
+        host->setText(value);
+        const QStringList why = dlg.problems();
+        INFO(value);
+        REQUIRE_EQ(why.size(), 1);
+        CHECK(why.first().contains(phrase));
+    };
+
+    complainAbout(QStringLiteral("mpd.example.com:6600"), QStringLiteral("carries the port"));
+    complainAbout(QStringLiteral("http://mpd.example.com"), QStringLiteral("looks like a URL"));
+    complainAbout(QStringLiteral(" mpd "), QStringLiteral("spaces"));
+
+    // Двойное двоеточие и квадратные скобки — IPv6; трогать их нельзя: проверка
+    // срабатывает ровно на один разделитель без скобок.
+    host->setText(QStringLiteral("fe80::1"));
+    CHECK(dlg.problems().isEmpty());
+    host->setText(QStringLiteral("[::1]:6600"));
+    CHECK(dlg.problems().isEmpty());
+
+    // В режиме сокета поле хоста не участвует: ругаться на него — выдумывать
+    // проблему в настройке, которая сейчас закрыта.
+    QLineEdit *sock = pathField(dlg, "mpd.sock");
+    REQUIRE(sock != nullptr);
+    modeCombo(dlg)->setCurrentIndex(1);
+    sock->setText(QStringLiteral("/run/mpd/socket"));
+    host->setText(QStringLiteral("http://mpd.example.com"));
+    CHECK(dlg.problems().isEmpty());
+
+    sock->setText(QStringLiteral("~/mpd.sock"));
+    QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("does not expand")));
+    sock->setText(QStringLiteral("/run/mpd/socket"));
+    CHECK(dlg.problems().isEmpty());
+}
+
+TEST_CASE("противоречия: прокси без хоста и скрытый старт без трея")
+{
+    resetConfig();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+
+    checkBox(dlg, "HTTP proxy")->setChecked(true);
+    QStringList why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("proxy is switched on")));
+    QLineEdit *proxyHost = pathField(dlg, "proxy.example.com");
+    REQUIRE(proxyHost != nullptr);
+    proxyHost->setText(QStringLiteral("proxy.internal"));
+    CHECK(dlg.problems().isEmpty());
+
+    // Скрытое окно поднимает только иконка в трее — без неё приложение
+    // недоступно до убийства процесса. С треем же всё в порядке: ровно так
+    // окно и живёт, когда его убирают в лоток при закрытии.
+    checkBox(dlg, "HTTP proxy")->setChecked(false);
+    checkBox(dlg, "Start hidden")->setChecked(true);
+    CHECK(dlg.problems().isEmpty());
+
+    checkBox(dlg, "system tray")->setChecked(false);
+    why = dlg.problems();
+    REQUIRE_EQ(why.size(), 1);
+    CHECK(why.first().contains(QStringLiteral("nothing can bring it back")));
+
+    checkBox(dlg, "Start hidden")->setChecked(false);
+    CHECK(dlg.problems().isEmpty());
+}
+
+TEST_CASE("Ok записывает вопреки предупреждению, Отмена — нет")
+{
+    resetConfig();
+    auto &cfg = Config::instance();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    QLineEdit *host = dlg.findChild<QLineEdit *>(QStringLiteral("prefHost"));
+    REQUIRE(host != nullptr);
+    host->setText(QStringLiteral("http://mpd.example.com"));
+
+    const BoxAnswer cancelled =
+        clickThrough([&dlg] { dlg.accept(); }, QMessageBox::Cancel);
+    CHECK(cancelled.shown);
+    CHECK(cancelled.info.contains(QStringLiteral("looks like a URL")));
+    CHECK_EQ(cfg.host().toStdString(), "127.0.0.1");   // из resetConfig — не тронут
+    CHECK_EQ(dlg.result(), 0);   // окно осталось, есть что исправить
+
+    const BoxAnswer ok =
+        clickThrough([&dlg] { dlg.accept(); }, QMessageBox::Ok);
+    CHECK(ok.shown);
+    CHECK_EQ(cfg.host().toStdString(), "http://mpd.example.com");
+    CHECK_EQ(dlg.result(), QDialog::Accepted);
+
+    resetConfig();   // не оставляем в config адрес-URL
 }
 
 int main(int argc, char *argv[])

@@ -1487,601 +1487,696 @@ Based on the original gmpc (C) Qball Cow 2003-2011</source>
 <context>
     <name>PreferencesDialog</name>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="24"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="28"/>
         <source>Preferences</source>
         <translation>Настройки</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="71"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="75"/>
         <source>Connection</source>
         <translation>Подключение</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="75"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="79"/>
         <source>TCP (host:port)</source>
         <translation>TCP (хост:порт)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="76"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="80"/>
         <source>Unix socket</source>
         <translation>Unix-сокет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="77"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="81"/>
         <source>Mode:</source>
         <translation>Режим:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="88"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="154"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="92"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="158"/>
         <source>Host:</source>
         <translation>Хост:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="89"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="155"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="93"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="159"/>
         <source>Port:</source>
         <translation>Порт:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="93"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="97"/>
         <source>/path/to/mpd.sock</source>
         <translation>/путь/до/mpd.sock</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="98"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="102"/>
         <source>Connect automatically at startup</source>
         <translation>Подключаться при запуске</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="105"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="109"/>
         <source>Address:</source>
         <translation>Адрес:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="107"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="111"/>
         <source>Password:</source>
         <translation>Пароль:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="116"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="120"/>
         <source>Playback</source>
         <translation>Воспроизведение</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="118"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="122"/>
         <source>Stop playback on exit</source>
         <translation>Останавливать при выходе</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="123"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="127"/>
         <source>Window</source>
         <translation>Окно</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="125"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="129"/>
         <source>Start hidden (to tray if enabled)</source>
         <translation>Скрытый старт (в трей, если включён)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="127"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="131"/>
         <source>Start minimized to taskbar</source>
         <translation>Старт свёрнутым в панель задач</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="131"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="135"/>
         <source>System default (auto)</source>
         <translation>Системная (авто)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="135"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="139"/>
         <source>Language:</source>
         <translation>Язык:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="140"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="144"/>
         <source>Proxy</source>
         <translation>Прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="143"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="147"/>
         <source>Enable HTTP proxy</source>
         <translation>Использовать HTTP-прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="150"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="154"/>
         <source>proxy.example.com</source>
         <translation>proxy.example.com</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="165"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="169"/>
         <source>Server</source>
         <translation>Сервер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="169"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="173"/>
         <source>/path/to/music (optional)</source>
         <translation>/путь/до/музыки (опционально)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="170"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="174"/>
         <source>Music directory:</source>
         <translation>Каталог музыки:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="174"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="180"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="178"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="184"/>
         <source> ms</source>
         <translation> мс</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="176"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="180"/>
         <source>Reconnect delay:</source>
         <translation>Задержка переподключения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="182"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="186"/>
         <source>Connection timeout:</source>
         <translation>Таймаут подключения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="190"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="194"/>
         <source>Fading &amp; Outputs (server)</source>
         <translation>Затухание и выходы (сервер)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="198"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="202"/>
         <source>Cross-fading</source>
         <translation>Перекрёстное затухание</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="203"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="207"/>
         <source>Fade between tracks (server-side)</source>
         <translation>Затухание между треками (на сервере)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="206"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="210"/>
         <source> s</source>
         <translation> с</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="207"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="211"/>
         <source>Fade time:</source>
         <translation>Длительность затухания:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="212"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="216"/>
         <source>Off</source>
         <translation>Выкл</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="212"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="216"/>
         <source>Track</source>
         <translation>Трек</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="212"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="216"/>
         <source>Album</source>
         <translation>Альбом</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="212"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="216"/>
         <source>Auto</source>
         <translation>Авто</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="213"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="217"/>
         <source>Replay Gain:</source>
         <translation>Replay Gain:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="224"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="228"/>
         <source>Outputs:</source>
         <translation>Выходы:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="250"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="254"/>
         <source>Tray Icon</source>
         <translation>Значок в трее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="252"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="256"/>
         <source>Enable system tray icon</source>
         <translation>Показывать значок в трее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="254"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="258"/>
         <source>Close to tray instead of quitting</source>
         <translation>Сворачивать в трей вместо выхода</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="256"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="260"/>
         <source>Notify on track change (system balloon)</source>
         <translation>Уведомлять при смене трека</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="261"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="265"/>
         <source>Mini Player</source>
         <translation>Мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="265"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="269"/>
         <source>Enable Mini Player</source>
         <translation>Включить мини-плеер</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="271"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="275"/>
         <source>Center</source>
         <translation>Центр</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="272"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="276"/>
         <source>Top‑left</source>
         <translation>Верхний левый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="273"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="277"/>
         <source>Top‑right</source>
         <translation>Верхний правый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="274"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="278"/>
         <source>Bottom‑left</source>
         <translation>Нижний левый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="275"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="279"/>
         <source>Bottom‑right</source>
         <translation>Нижний правый</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="276"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="280"/>
         <source>Custom (drag)</source>
         <translation>Произвольно</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="277"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="281"/>
         <source>Position:</source>
         <translation>Положение:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="281"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="285"/>
         <source>Primary</source>
         <translation>Основной</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="285"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="289"/>
         <source>Screen %1</source>
         <translation>Экран %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="286"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="290"/>
         <source>Screen:</source>
         <translation>Экран:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="292"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="296"/>
         <source>X: </source>
         <translation>X:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="293"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="298"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="297"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="302"/>
         <source> px</source>
         <translation> пкс</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="297"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="301"/>
         <source>Y: </source>
         <translation>Y:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="301"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="305"/>
         <source>Margin:</source>
         <translation>Отступ:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="306"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="310"/>
         <source> sec</source>
         <translation> сек</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="308"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="312"/>
         <source>Timeout:</source>
         <translation>Таймаут:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="312"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="316"/>
         <source>Dark</source>
         <translation>Тёмная</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="313"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="317"/>
         <source>Light</source>
         <translation>Светлая</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="314"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="318"/>
         <source>Style:</source>
         <translation>Стиль:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="317"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="321"/>
         <source>Show album cover</source>
         <translation>Показывать обложку</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="319"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="323"/>
         <source>Show transport buttons</source>
         <translation>Кнопки управления</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="322"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="326"/>
         <source>Draggable (reposition with mouse)</source>
         <translation>Перетаскивание мышью</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="325"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="329"/>
         <source>Hide on click</source>
         <translation>Скрывать по клику</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="331"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="335"/>
         <source>%</source>
         <translation>%</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="333"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="337"/>
         <source>Opacity:</source>
         <translation>Прозрачность:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="338"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="342"/>
         <source>Playlist</source>
         <translation>Плейлист</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="342"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="346"/>
         <source>e.g. $artist — $album ($year)</source>
         <translation>напр. $artist — $album ($year)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="343"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="347"/>
         <source>Header markup:</source>
         <translation>Разметка заголовка:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="348"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="352"/>
         <source>Click to choose highlight colour</source>
         <translation>Нажмите, чтобы выбрать цвет выделения</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="359"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="480"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="363"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="486"/>
         <source>×</source>
         <translation>×</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="360"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="481"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="364"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="487"/>
         <source>Reset to default</source>
         <translation>Сбросить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="368"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="372"/>
         <source>Highlight colour:</source>
         <translation>Цвет выделения:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="379"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="383"/>
         <source>Search as you type (live filter)</source>
         <translation>Поиск по мере ввода</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="373"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="377"/>
         <source>Performance</source>
         <translation>Производительность</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="376"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="380"/>
         <source>Low Memory Mode: unload hidden tabs, defer queue/database loading</source>
         <translation>Экономия памяти: выгружать скрытые вкладки, отложенная загрузка очереди/БД</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="384"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="388"/>
         <source>Streams</source>
         <translation>Потоки</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="389"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="393"/>
         <source> hours</source>
         <translation> ч.</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="390"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="394"/>
         <source>How old a cached station must be before the validator re-checks it</source>
         <translation>Сколько может лежать в кэше станция, прежде чем валидатор проверит её заново</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="391"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="395"/>
         <source>Validate interval:</source>
         <translation>Интервал проверки:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="395"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="399"/>
         <source> days</source>
         <translation> дн.</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="396"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="400"/>
         <source>Remove dead stations after this many days</source>
         <translation>Через сколько дней удалять станции, отмеченные как мёртвые</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="397"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="401"/>
         <source>Purge dead after:</source>
         <translation>Удалять мёртвые через:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="401"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="405"/>
         <source>Default: ~/.cache/gmpc-qt/streams/m3u</source>
         <translation>По умолчанию: ~/.cache/gmpc-qt/streams/m3u</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="402"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="406"/>
         <source>Browse…</source>
         <translation>Обзор…</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="405"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="409"/>
         <source>M3U path:</source>
         <translation>Путь к M3U:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="409"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="413"/>
         <source>Choose M3U clone directory</source>
         <translation>Выберите каталог с клоном M3U</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="434"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="438"/>
         <source>M3U sources:</source>
         <translation>Источники M3U:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="455"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="461"/>
         <source>Online sources:</source>
         <translation>Онлайн-источники:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="460"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="466"/>
         <source>Metadata</source>
         <translation>Метаданные</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="464"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="470"/>
         <source>Font:</source>
         <translation>Шрифт:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="469"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="475"/>
         <source>Click to choose colour</source>
         <translation>Нажмите, чтобы выбрать цвет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="489"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="495"/>
         <source>Colour:</source>
         <translation>Цвет:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="492"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="498"/>
         <source>Discogs Personal Access Token</source>
         <translation>Персональный токен Discogs</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="493"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="499"/>
         <source>Discogs token:</source>
         <translation>Токен Discogs:</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="496"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="502"/>
         <source>Enable metadata loading</source>
         <translation>Загружать метаданные</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="500"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="506"/>
         <source>Local metadata (embedded tags, local cover files)</source>
         <translation>Локальные метаданные (теги, файлы обложек)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="504"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="510"/>
         <source>Online metadata services (MusicBrainz, Last.FM, Deezer, lyrics)</source>
         <translation>Сетевые метаданные (MusicBrainz, Last.FM, Deezer, тексты)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="511"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="517"/>
         <source>Multimedia Keys</source>
         <translation>Мультимедиа-клавиши</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="516"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="522"/>
         <source>Enable global media-key hotkeys</source>
         <translation>Глобальные горячие клавиши</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="537"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="543"/>
         <source>None</source>
         <translation>Нет</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="538"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="544"/>
         <source>Play</source>
         <translation>Играть</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="539"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="545"/>
         <source>Pause</source>
         <translation>Пауза</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="540"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="546"/>
         <source>Play/Pause</source>
         <translation>Играть/Пауза</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="541"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="547"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="542"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="548"/>
         <source>Next</source>
         <translation>Далее</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="543"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="549"/>
         <source>Previous</source>
         <translation>Назад</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="544"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="550"/>
         <source>Rewind</source>
         <translation>Перемотка назад</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="545"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="551"/>
         <source>Forward</source>
         <translation>Перемотка вперёд</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="560"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="566"/>
         <source>Connection Profiles</source>
         <translation>Профили подключения</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="568"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="574"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="569"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="575"/>
         <source>Remove</source>
         <translation>Удалить</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="586"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="592"/>
         <source>(new profile)</source>
         <translation>(новый профиль)</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="643"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="649"/>
         <source>Not connected</source>
         <translation>Не подключено</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="672"/>
-        <location filename="../src/gui/preferences-dialog.cpp" line="803"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="678"/>
+        <location filename="../src/gui/preferences-dialog.cpp" line="809"/>
         <source>(unnamed)</source>
         <translation>(без имени)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="840"/>
+        <source>%1 “%2” has leading or trailing spaces — that is not the path.</source>
+        <translation>%1 «%2» содержит пробелы по краям — это не путь.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="843"/>
+        <source>%1 does not expand “~”; “%2” has to be written out in full.</source>
+        <translation>%1: символ «~» не раскрывается — путь «%2» нужно записать целиком.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="846"/>
+        <source>%1 “%2” is not an absolute path.</source>
+        <translation>%1 «%2» — не абсолютный путь.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="859"/>
+        <source>Music directory</source>
+        <translation>Каталог музыки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="865"/>
+        <source>Music directory “%1” does not exist.</source>
+        <translation>Каталог музыки «%1» не существует.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="867"/>
+        <source>Music directory “%1” is a file, not a directory.</source>
+        <translation>Каталог музыки «%1» — файл, а не каталог.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="869"/>
+        <source>Music directory “%1” cannot be read — check its permissions.</source>
+        <translation>Каталог музыки «%1» не читается — проверьте его права.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="877"/>
+        <source>Music directory “%1” is empty.</source>
+        <translation>Каталог музыки «%1» пуст.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="904"/>
+        <source>No socket path given — the mode promises a Unix socket, but the connection would go to TCP localhost instead.</source>
+        <translation>Путь к сокету не задан — режим обещает Unix-сокет, а подключение уйдёт на TCP localhost.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="907"/>
+        <source>Socket path</source>
+        <translation>Путь к сокету</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="927"/>
+        <source>No host given — neither the settings nor MPD_HOST name a server, so MPD would be looked for at localhost:6600.</source>
+        <translation>«Хост не задан — ни в настройках, ни в MPD_HOST сервера нет; MPD будет искаться на localhost:6600.»</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="931"/>
+        <source>Host “%1” has leading or trailing spaces.</source>
+        <translation>Хост «%1» содержит пробелы по краям.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="933"/>
+        <source>Host “%1” looks like a URL; MPD wants a bare host name.</source>
+        <translation>Хост «%1» похож на URL; MPD ждёт просто имя сервера.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="936"/>
+        <source>Host “%1” carries the port — %2 belongs in the Port field.</source>
+        <translation>В хосте «%1» уже указан порт — %2 нужно писать в поле «Порт».</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="941"/>
+        <source>The proxy is switched on but has no host.</source>
+        <translation>Прокси включён, но хост не указан.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="947"/>
+        <source>M3U directory</source>
+        <translation>Каталог M3U</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="955"/>
+        <source>The window starts hidden and the tray is off — nothing can bring it back.</source>
+        <translation>Окно запускается скрытым, а трей выключен — поднять его нечем.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="971"/>
+        <source>Check the settings</source>
+        <translation>Проверьте настройки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/preferences-dialog.cpp" line="972"/>
+        <source>These settings look wrong:</source>
+        <translation>Эти настройки выглядят неверно:</translation>
     </message>
 </context>
 <context>
@@ -3464,13 +3559,13 @@ Data will be re-fetched on the next refresh.</source>
         <translation>выключено в настройках</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-services-panel.cpp" line="257"/>
+        <location filename="../src/streams/stream-services-panel.cpp" line="265"/>
         <source>a check is already running</source>
         <translation>проверка уже выполняется</translation>
     </message>
     <message>
-        <location filename="../src/streams/stream-services-panel.cpp" line="312"/>
-        <location filename="../src/streams/stream-services-panel.cpp" line="330"/>
+        <location filename="../src/streams/stream-services-panel.cpp" line="320"/>
+        <location filename="../src/streams/stream-services-panel.cpp" line="338"/>
         <source>ok</source>
         <translation>в порядке</translation>
     </message>
