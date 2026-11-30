@@ -258,15 +258,16 @@ MainWindow::MainWindow(QWidget *parent)
     , serverLoader_(new ServerInfoLoader(this))
     , locality_(new PlayerLocality(this))
 {
-    // Намерение подключения существует раньше, чем любое меню: и меню «Connection»
-    // (его галка), и пункт «Connect», и стартовое автоподключение спрашивают адрес
-    // у него, а не у Config напрямую.
+    // Намерение подключения существует раньше, чем любое меню: и подменю владельцев
+    // адреса (его галка), и пункт «Connect», и стартовое автоподключение спрашивают
+    // адрес у него, а не у Config напрямую.
     target_ = new ConnectionTarget(conn_, this);
 
     // Пункты «Server» вешает один построитель: их принимает и строка меню (её
     // создаёт setupUi, то есть вызов обязан предшествовать ей), и меню трей-иконки,
-    // которая строится гораздо позже.
-    serverMenu_ = new ServerMenu(conn_, cmds_, this);
+    // которая строится гораздо позже.  Цель подключения передаётся сюда же: меню
+    // рисует по ней список владельцев адреса (gui/server-menu.h).
+    serverMenu_ = new ServerMenu(conn_, cmds_, target_, this);
 
     setupUi();
     connectSignals();
@@ -450,69 +451,11 @@ void MainWindow::setupMenuBar()
     file->addAction(tr("&Preferences..."), this, &MainWindow::showPreferences);
     file->addSeparator();
 
-    // ── Чей адрес действителен: окружение, профиль или ручные настройки ───
-    //
-    // Здесь один переключатель выбора. Адреса правятся в Preferences, а
-    // «Connect»/«Disconnect» и действия над базой живут в меню «Server».
-    //
-    // Галка ставилась по условию `label == active`, где `label` к этому моменту
-    // уже нёс префикс «✓ » — сравнение было ложным всегда, и ни один пункт не
-    // выглядел выбранным. Теперь состояние и подпись независимы.
-    auto *profileMenu = file->addMenu(tr("Connection"));
-    connect(profileMenu, &QMenu::aboutToShow, this, [this, profileMenu] {
-        profileMenu->clear();
-        const auto profiles = Config::instance().profiles();
-        const QString active = target_->activeProfile();
+    // Переключатель владельца адреса (ручные настройки / `MPD_*` / профиль) отсюда
+    // уехал в меню «Server»: исполняет его пункт «Connect», который живёт там, а
+    // выбор в соседнем меню отвечал за то же намерение вдвоём с ним.
+    // См. gui/server-menu.h.
 
-        QAction *manualAct = profileMenu->addAction(tr("Manual settings"));
-        manualAct->setCheckable(true);
-        manualAct->setChecked(active.isEmpty());
-        manualAct->setToolTip(tr("Address from Preferences → Connection "
-                                 "(and MPD_HOST/MPD_PORT when they are empty)"));
-        manualAct->setData(QString());   // пустое имя = ручной режим
-
-        // Второй служебный владелец: адрес целиком дают `MPD_*`. Пункт есть
-        // всегда, даже когда переменные молчат, — выбор обязан переживать их
-        // исчезновение: пропавший пункт унёс бы галку и, что хуже, сам выбор
-        // (ближайший Ok в настройках записал бы вместо него ручные настройки).
-        QAction *envAct = profileMenu->addAction(tr("Environment"));
-        envAct->setCheckable(true);
-        envAct->setChecked(active == ConnectionTarget::environmentOwnerName());
-        envAct->setData(ConnectionTarget::environmentOwnerName());
-        envAct->setToolTip(tr("Address from MPD_HOST / MPD_PORT / MPD_PASSWORD — "
-                              "right now %1").arg(ConnectionTarget::describeEnvironment()));
-
-        profileMenu->addSeparator();
-        if (profiles.isEmpty()) {
-            QAction *none = profileMenu->addAction(tr("(no saved profiles)"));
-            none->setEnabled(false);
-        }
-        for (const auto &p : profiles) {
-            QAction *act = profileMenu->addAction(
-                p.name.isEmpty() ? tr("(unnamed)") : p.name);
-            act->setCheckable(true);
-            act->setChecked(p.name == active);
-            act->setData(p.name);
-            // Безымянный профиль не выбрать: данные пункта — его имя, а пустое
-            // имя означает ручной режим. Раньше такой пункт молча ничего не
-            // делал, что выглядело сломанным меню, а не неполным профилем.
-            act->setEnabled(!p.name.isEmpty());
-            act->setToolTip(p.name.isEmpty()
-                ? tr("Give this profile a name in Preferences → Connection")
-                : ConnectionTarget::describeProfile(p));
-        }
-    });
-
-    connect(profileMenu, &QMenu::triggered, this, [this](QAction *act) {
-        // Выбор того же владельца адрес не меняет — соединение не трогаем.
-        if (!target_->selectProfile(act->data().toString()))
-            return;
-
-        statusBar_->showMessage(tr("Reconnecting to %1…").arg(target_->describe()),
-                               5000);
-    });
-
-    file->addSeparator();
     file->addAction(tr("&Quit"), QKeySequence::Quit, qApp, &QApplication::quit);
 
     auto *view = menuBar()->addMenu(tr("&View"));
@@ -538,8 +481,8 @@ void MainWindow::setupMenuBar()
 
     // ── Server menu ──────────────────────────────────────────────────────
     // Пункты строит ServerMenu: тот же список принимает и меню трей-иконки
-    // (trayicon.cpp).  Здесь остались одни намерения — соединяться по сохранённым
-    // настройкам и показывать окно статистики умеет окно, а не меню.
+    // (trayicon.cpp).  Здесь остались одни намерения — соединяться, выбирать
+    // владельца адреса и показывать окно статистики умеет окно, а не меню.
     auto *server = menuBar()->addMenu(ServerMenu::title());
     serverMenu_->populate(server);
 
@@ -553,22 +496,38 @@ void MainWindow::setupMenuBar()
     connect(serverMenu_, &ServerMenu::serverInfoRequested,
             this, &MainWindow::showServerInfo);
 
-    connect(serverMenu_, &ServerMenu::statusMessage, this,
-            [this](const QString &text) {
-        // Скрытое окно строку состояния не показывает, а «Update Database» из
-        // трей-иконки жмут именно когда окно скрыто: без уведомления спрашивающий
-        // не узнал бы ни «задача 3 начата», ни «нет подключения».  Настройка
-        // trayNotify здесь ни при чём — спросивший действие услышит ответ в любом
-        // случае, иначе выключенные уведомления съели бы и отказ.
-        if (isVisible())
-            statusBar_->showMessage(text);
-        else if (trayIcon_ && trayIcon_->isVisible())
-            trayIcon_->showMessage(tr("gmpc-qt"), text,
-                                   QSystemTrayIcon::Information, 5000);
+    // Выбор владельца адреса исполняет окно, а не меню: `selectProfile` меняет
+    // намерение и начинает попытку подключения — то же самое делают Ok в
+    // настройках и стартовое автоподключение.  Хозяин намерения один
+    // (core/connection-target.h), меню только называет выбор.
+    connect(serverMenu_, &ServerMenu::ownerSelected, this,
+            [this](const QString &name) {
+        // Выбор того же владельца адрес не меняет — соединение не трогаем.
+        if (!target_->selectProfile(name))
+            return;
+
+        showServerNotice(tr("Reconnecting to %1…").arg(target_->describe()));
     });
+
+    connect(serverMenu_, &ServerMenu::statusMessage, this,
+            &MainWindow::showServerNotice);
 
     auto *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&About"), this, &MainWindow::showAbout);
+}
+
+void MainWindow::showServerNotice(const QString &text)
+{
+    // Скрытое окно строку состояния не показывает, а «Update Database» из
+    // трей-иконки жмут именно когда окно скрыто: без уведомления спрашивающий
+    // не узнал бы ни «задача 3 начата», ни «нет подключения».  Настройка
+    // trayNotify здесь ни при чём — спросивший действие услышит ответ в любом
+    // случае, иначе выключенные уведомления съели бы и отказ.
+    if (isVisible())
+        statusBar_->showMessage(text);
+    else if (trayIcon_ && trayIcon_->isVisible())
+        trayIcon_->showMessage(tr("gmpc-qt"), text,
+                               QSystemTrayIcon::Information, 5000);
 }
 
 void MainWindow::setupCentralArea()

@@ -11,6 +11,11 @@
  * всегда ДВА разных QMenu и ОДНО соединение: сигнал Connection обязан включить
  * пункты в обоих сразу — включение по состоянию чужого меню выглядело бы зелёным
  * ровно до того момента, как пункты поедут вразнобой.
+ *
+ * Здесь же и подменю владельцев адреса: оно переехало из меню «File» к «Connect»,
+ * который его исполняет, и по той же цене попадает в трей. Значит проверяется оно
+ * этими же двумя меню — один список на оба места и перечитывание настроек на
+ * открытии, иначе треевский список устарел бы сразу после Ok в настройках.
  */
 
 #include <QAction>
@@ -19,13 +24,30 @@
 #include <QPair>
 #include <QSignalSpy>
 #include <QStringList>
+#include <QTemporaryDir>
 
+#include "connection-fixture.h"
+#include "core/config.h"
+#include "core/connection-target.h"
 #include "core/mpd-commands.h"
 #include "gui/server-menu.h"
+
+using ConnFixture::CleanEnv;
+using ConnFixture::profile;
+using ConnFixture::resetConfig;
 
 struct OffscreenQpa {
     OffscreenQpa() { qputenv("QT_QPA_PLATFORM", "offscreen"); }
 } offscreenQpa;
+
+// Свои настройки на процесс: подменю владельцев читает `profiles/N` и
+// `profiles/active`, а это состояние общее на машину — профили разработчика
+// въелись бы в ожидания ровно так же, как в test-connection-target.
+static QTemporaryDir *g_configHome = new QTemporaryDir();
+
+struct PrivateConfigHome {
+    PrivateConfigHome() { qputenv("XDG_CONFIG_HOME", g_configHome->path().toUtf8()); }
+} privateConfigHome;
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -97,13 +119,23 @@ static QMenu *outputsMenuOf(QMenu &menu)
     return sub;
 }
 
+/// Подменю владельцев адреса из @a menu — по заголовку, тем же способом.
+static QMenu *ownerMenuOf(QMenu &menu)
+{
+    QMenu *sub = itemByText(menu, QStringLiteral("Connection"))->menu();
+    if (sub == nullptr)
+        FAIL("пункт «Connection» есть, а подменю у него нет");
+    return sub;
+}
+
 // ── Состав меню ─────────────────────────────────────────────────────────────
 
 TEST_CASE("ServerMenu вешает один список и в строку меню, и в трей")
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
 
     ALLOW_CALL(conn, isConnected()).RETURN(false);
 
@@ -114,9 +146,10 @@ TEST_CASE("ServerMenu вешает один список и в строку ме
 
     const QStringList expected = {
         QStringLiteral("Update Database"), QStringLiteral("Rescan Database"),
-        QStringLiteral("|"),               QStringLiteral("&Connect"),
-        QStringLiteral("&Disconnect"),     QStringLiteral("Audio &Outputs"),
-        QStringLiteral("|"),               QStringLiteral("Server &Information..."),
+        QStringLiteral("|"),               QStringLiteral("Connection"),
+        QStringLiteral("&Connect"),        QStringLiteral("&Disconnect"),
+        QStringLiteral("Audio &Outputs"),  QStringLiteral("|"),
+        QStringLiteral("Server &Information..."),
     };
     CHECK(itemTexts(bar) == expected);
     // Главное: второй меню-строитель дал тот же список, а не его пересказ.
@@ -125,6 +158,10 @@ TEST_CASE("ServerMenu вешает один список и в строку ме
     // Подменю выходов — настоящее подменю в обоих местах, а не пункт-заглушка.
     CHECK(outputsMenuOf(bar) != nullptr);
     CHECK(outputsMenuOf(tray) != nullptr);
+    // Владелец адреса — тоже настоящее подменю и тоже в обоих: трей, где нет
+    // окна настроек, обязан уметь выбрать сервер, а не только отключиться.
+    CHECK(ownerMenuOf(bar) != nullptr);
+    CHECK(ownerMenuOf(tray) != nullptr);
 }
 
 // ── Включение по сигналам, а не по чужому меню ──────────────────────────────
@@ -133,7 +170,8 @@ TEST_CASE("ServerMenu включает оба меню одним сигнало
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(false);
 
     QMenu bar, tray;
@@ -172,7 +210,8 @@ TEST_CASE("ServerMenu строит включённое меню, если со�
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
 
     // Сигнала не было: состояние читается при построении, иначе трей, открытый
@@ -189,7 +228,8 @@ TEST_CASE("ServerMenu не лезет в чужие слоты, а испуск�
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(false);
 
     QMenu bar, tray;
@@ -216,7 +256,8 @@ TEST_CASE("ServerMenu сам обрывает соединение, не дож�
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
 
     QMenu tray;
@@ -236,7 +277,8 @@ TEST_CASE("ServerMenu докладывает об отказе команды, �
 {
     FakeConnection conn;
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     // Флаг «подключено» есть, handle'а libmpdclient нет → updateDatabase()
     // возвращает -1. Молчаливый отказ в трее неотличим от успешно выполненного.
     ALLOW_CALL(conn, isConnected()).RETURN(true);
@@ -262,7 +304,8 @@ TEST_CASE("ServerMenu наливает выходы при открытии по
 {
     FakeConnection conn;
     FakeServer cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
     cmds.devices = {{3, QStringLiteral("null output"), false},
                     {7, QStringLiteral("ALSA"), true}};
@@ -297,7 +340,8 @@ TEST_CASE("ServerMenu шлёт состояние выхода по иденти
 {
     FakeConnection conn;
     FakeServer cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
     // Имена одинаковые — различает их только id, и команда обязана уйти по id.
     cmds.devices = {{3, QStringLiteral("PulseAudio"), true},
@@ -325,7 +369,8 @@ TEST_CASE("ServerMenu после переподключения перечиты
 {
     FakeConnection conn;
     FakeServer cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(false);
     cmds.devices = {{1, QStringLiteral("старый выход"), true}};
 
@@ -366,7 +411,8 @@ TEST_CASE("ServerMenu называет молчавший выход, а не о
 {
     FakeConnection conn;
     FakeServer cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
     cmds.devices = {{0, QString(), true}, {1, QStringLiteral("ALSA"), false}};
 
@@ -385,7 +431,8 @@ TEST_CASE("ServerMenu объясняет пустое подменю, а не о
 {
     FakeConnection conn;
     FakeServer cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
 
     QMenu tray;
@@ -407,7 +454,8 @@ TEST_CASE("Подменю на подменённом соединении бе�
     // NULL падает, и падает молча для меню — приложение закрывается вместо того
     // чтобы показать пустое подменю.
     MpdCommands cmds(&conn);
-    ServerMenu server(&conn, &cmds);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);
 
     QMenu tray;
@@ -417,4 +465,195 @@ TEST_CASE("Подменю на подменённом соединении бе�
     const QList<QAction *> acts = outputsMenuOf(tray)->actions();
     REQUIRE_EQ(acts.count(), 1);
     CHECK_EQ(acts.at(0)->text(), QStringLiteral("No outputs"));
+}
+
+// ── Владельцы адреса ────────────────────────────────────────────────────────
+
+TEST_CASE("Подменю владельцев называет ручную настройку, окружение и каждый профиль")
+{
+    CleanEnv env;
+    resetConfig();
+    Config::instance().setProfiles({profile("Home", "192.168.0.10", 6600),
+                                    profile("Work", "/run/mpd/socket", 0)});
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu bar, tray;
+    server.populate(&bar);
+    server.populate(&tray);
+
+    // Ни построение, ни открытие чужого меню настроек не читают: наливается то
+    // подменю, которое открывают — тот же порядок, что у выходов сервера.
+    CHECK_EQ(ownerMenuOf(bar)->actions().count(), 0);
+    emit ownerMenuOf(bar)->aboutToShow();
+
+    CHECK(itemTexts(*ownerMenuOf(bar)) == QStringList{
+        QStringLiteral("Manual settings"), QStringLiteral("Environment"),
+        QStringLiteral("|"), QStringLiteral("Home"), QStringLiteral("Work") });
+
+    const QList<QAction *> acts = ownerMenuOf(bar)->actions();
+    REQUIRE_EQ(acts.count(), 5);
+    CHECK(acts.at(0)->isCheckable());
+    // Галка на ручных настройках: `profiles/active` записан пустым (выбор делали),
+    // а MPD_* молчат — окружение не может отметить себя само.
+    CHECK(acts.at(0)->isChecked());
+    CHECK_FALSE(acts.at(1)->isChecked());
+    // Пустое имя — ручной режим, и это значение данных, а не их отсутствие.
+    CHECK(acts.at(0)->data().toString().isEmpty());
+    CHECK_EQ(acts.at(1)->data().toString(),
+             ConnectionTarget::environmentOwnerName());
+    CHECK_EQ(acts.at(3)->data().toString(), QStringLiteral("Home"));
+    // Подпись пункта — адрес профиля: меню объясняет, куда поведёт выбор, а не
+    // обещает молча подключиться в никуда.
+    CHECK(acts.at(3)->toolTip().contains(QStringLiteral("192.168.0.10")));
+    CHECK(acts.at(4)->toolTip().contains(QStringLiteral("/run/mpd/socket")));
+
+    // Второе меню всё ещё пусто: читать настройки молча оно не обязано.
+    CHECK_EQ(ownerMenuOf(tray)->actions().count(), 0);
+    emit ownerMenuOf(tray)->aboutToShow();
+    CHECK(itemTexts(*ownerMenuOf(tray)) == itemTexts(*ownerMenuOf(bar)));
+}
+
+TEST_CASE("Подменю перечитывает владельцев на открытии, галка уезжает с выбором")
+{
+    CleanEnv env;
+    resetConfig();
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu tray;
+    server.populate(&tray);
+    emit ownerMenuOf(tray)->aboutToShow();
+
+    CHECK(itemTexts(*ownerMenuOf(tray)) == QStringList{
+        QStringLiteral("Manual settings"), QStringLiteral("Environment"),
+        QStringLiteral("|"), QStringLiteral("(no saved profiles)") });
+    const QList<QAction *> empty = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(empty.count(), 4);
+    CHECK(empty.at(0)->isChecked());
+    CHECK_FALSE(empty.at(3)->isEnabled());   // по заглушке не кликают
+
+    // Профиль появился и был выбран, когда меню уже построено: список обязан
+    // перечитаться, иначе трей показывал бы «нет профилей» до перезапуска
+    // приложения — ровно та болезнь, от которой `aboutToShow` здесь и лечит.
+    Config::instance().setProfiles({profile("Home", "192.168.0.10", 6600)});
+    Config::instance().setActiveProfile(QStringLiteral("Home"));
+    Config::instance().sync();
+    emit ownerMenuOf(tray)->aboutToShow();
+
+    const QList<QAction *> acts = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(acts.count(), 4);
+    CHECK_EQ(acts.at(3)->text(), QStringLiteral("Home"));
+    CHECK(acts.at(3)->isChecked());
+    CHECK_FALSE(acts.at(0)->isChecked());
+}
+
+TEST_CASE("Пункт владельца называет выбор окну, а соединение не трогает")
+{
+    CleanEnv env;
+    resetConfig();
+    Config::instance().setProfiles({profile("Home", "192.168.0.10", 6600),
+                                    profile(QString(), QStringLiteral("10.0.0.9"), 6600)});
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu tray;
+    server.populate(&tray);
+    QSignalSpy owners(&server, &ServerMenu::ownerSelected);
+    QSignalSpy connects(&server, &ServerMenu::connectRequested);
+    QSignalSpy messages(&server, &ServerMenu::statusMessage);
+
+    emit ownerMenuOf(tray)->aboutToShow();
+    const QList<QAction *> acts = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(acts.count(), 5);
+
+    acts.at(1)->trigger();          // «Environment»
+    REQUIRE_EQ(owners.count(), 1);
+    CHECK_EQ(owners.takeFirst().at(0).toString(),
+             ConnectionTarget::environmentOwnerName());
+
+    acts.at(3)->trigger();          // «Home»
+    REQUIRE_EQ(owners.count(), 1);
+    CHECK_EQ(owners.takeFirst().at(0).toString(), QStringLiteral("Home"));
+
+    // Ни одного прикосновения к соединению и ни одного слова в строку состояния:
+    // `selectProfile` меняет намерение и начинает попытку подключения — этим
+    // распоряжается окно. Два хозяина намерения и дали те адреса, что разъехались.
+    CHECK_EQ(connects.count(), 0);
+    CHECK_EQ(messages.count(), 0);
+
+    // Безымянный профиль не выбирается: его имя и есть данные пункта, а пустое
+    // имя значит ручной режим — клик молча уехал бы в ручную настройку.
+    CHECK_FALSE(acts.at(4)->isEnabled());
+    acts.at(4)->trigger();
+    CHECK_EQ(owners.count(), 0);
+}
+
+TEST_CASE("Галка «Environment» следует за тем, кому действительно принадлежит адрес")
+{
+    CleanEnv env;
+    resetConfig();
+    CleanEnv::host("env.example");
+    CleanEnv::port("1234");
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu tray;
+    server.populate(&tray);
+    emit ownerMenuOf(tray)->aboutToShow();
+    REQUIRE_EQ(ownerMenuOf(tray)->actions().count(), 4);
+    // Пустой записанный ключ — выбор, сделанный руками: адресом владеют настройки,
+    // и переменные окружения галку себе не ставят.
+    CHECK_FALSE(ownerMenuOf(tray)->actions().at(1)->isChecked());
+
+    // Ключа нет вовсе (владельца не выбирали) и MPD_* называют сервер: меню
+    // обязано отметить то же, что показывает разрешение адреса.
+    Config::instance().clearActiveProfile();
+    Config::instance().sync();
+    emit ownerMenuOf(tray)->aboutToShow();
+
+    const QList<QAction *> acts = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(acts.count(), 4);
+    CHECK_FALSE(acts.at(0)->isChecked());
+    CHECK(acts.at(1)->isChecked());
+    // Без подсказки «Environment» — пункт в никуда: адрес из переменных не видно.
+    CHECK(acts.at(1)->toolTip().contains(QStringLiteral("env.example:1234")));
+}
+
+TEST_CASE("Владельца адреса выбирают и вне соединения — оно из него себя и заводит")
+{
+    CleanEnv env;
+    resetConfig();
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu bar, tray;
+    server.populate(&bar);
+    server.populate(&tray);
+
+    // «Update Database» и выходы вне соединения гаснут, этот список — нет: иначе
+    // из трея нельзя было бы выбрать другой сервер, не разворачивая окно, то есть
+    // трей терял бы смысл ровно в тот момент, когда он нужен.
+    for (QMenu *m : { &bar, &tray })
+        CHECK(ownerMenuOf(*m)->isEnabled());
 }
