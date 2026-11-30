@@ -1,0 +1,52 @@
+libmpdclient 2.27 guards select() with "if (fd >= FD_SETSIZE)", which assumes
+the POSIX meaning of a descriptor: a small index into an fd_set bitmap.  On
+Windows mpd_socket_t is a Winsock SOCKET, i.e. a kernel handle, and FD_SETSIZE
+is 64 - so any ordinary socket handle (the norm in a Qt process, handles are
+multiples of 4 and grow with the handle table) trips the guard:
+
+  socket.c  mpd_socket_wait_writable() -> -1  => mpd_socket_connect() reports
+            MPD_ERROR_TIMEOUT although the handshake completed;
+  sync.c    mpd_sync_poll() -> 0 events       => every read, starting with the
+            greeting, fails at once.
+
+gmpc-qt then frees the connection with MPD's greeting still unread, Winsock
+answers closesocket() with RST instead of FIN, and the server logs
+WSAECONNABORTED ("Failed to receive from socket").
+
+The guard does not apply to Winsock at all: FD_SET() appends to an fd_set of
+FD_SETSIZE entries, so the limit is how many sockets are in the set, never the
+value of a handle.  Build it out for Windows only; POSIX keeps the check.
+
+https://www.musicpd.org/libs/libmpdclient/  (applies to 2.27, NEWS: "fail
+instead of crashing if socket descriptor is >= 1024")
+--- a/src/socket.c
++++ b/src/socket.c
+@@ -56,8 +56,13 @@
+ static int
+ mpd_socket_wait_writable(int fd, struct timeval *tv)
+ {
++#ifndef _WIN32
++	/* FD_SET() indexes its bitmap with the descriptor.  Winsock appends
++	 * to an fd_set of FD_SETSIZE entries instead, so a SOCKET handle value
++	 * of 64 or more is normal and must not be rejected. */
+ 	if (fd >= FD_SETSIZE)
+ 		return -1;
++#endif
+ 
+ 	fd_set fds;
+ 	int ret;
+--- a/src/sync.c
++++ b/src/sync.c
+@@ -25,8 +25,12 @@
+ 	enum mpd_async_event events;
+ 
+ 	fd = mpd_async_get_fd(async);
++#ifndef _WIN32
++	/* See mpd_socket_wait_writable(): FD_SETSIZE does not bound a
++	 * Winsock handle value. */
+ 	if (fd >= FD_SETSIZE)
+ 		return 0;
++#endif
+ 
+ 	while (1) {
+ 		events = mpd_async_events(async);

@@ -59,6 +59,7 @@ jobs:
             mingw-w64-clang-x86_64-ninja
             mingw-w64-clang-x86_64-meson
             mingw-w64-clang-x86_64-pkgconf
+            patch
 
       # libmpdclient is not packaged in MSYS2 — build from source.
       # NB: Meson on Windows auto-detects MSVC first; force the CLANG64
@@ -71,6 +72,14 @@ jobs:
           curl -fsSLo /tmp/libmpdclient.tar.xz \
             https://www.musicpd.org/download/libmpdclient/2/libmpdclient-2.27.tar.xz
           tar xJf /tmp/libmpdclient.tar.xz -C /tmp
+          # 2.27 guards select() with "if (fd >= FD_SETSIZE)", reading a
+          # Winsock SOCKET as if it were a POSIX descriptor index.  FD_SETSIZE
+          # is 64 on Windows and socket handles are kernel handles, so every
+          # real connection failed instantly with MPD_ERROR_TIMEOUT and the
+          # server saw WSAECONNABORTED.  Header of the patch has the details.
+          # NB: stdin, not "-i" — patch resolves -i relative to "-d".
+          patch -p1 -d /tmp/libmpdclient-2.27 < \
+            packaging/windows/libmpdclient-2.27-winsock-fd-setsize.patch
           meson setup /tmp/libmpdclient-build /tmp/libmpdclient-2.27 \
             --buildtype release \
             --prefix /clang64
