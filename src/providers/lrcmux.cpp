@@ -18,7 +18,7 @@
 // ── Constants ──────────────────────────────────────────────────────────────
 
 static const char *kApiBase   = "https://api.lrcmux.dev/get";
-static const char *kUserAgent = "gmpc-qt/1.0.0 (https://github.com/ssss/gmpc-qt; sss@dark-alexandr.net)";
+static const char *kUserAgent = "gmpc-qt/" GMPC_QT_VERSION " (https://github.com/ssss/gmpc-qt; sss@dark-alexandr.net)";
 
 // ── Constructor ─────────────────────────────────────────────────────────────
 

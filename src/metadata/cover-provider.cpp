@@ -214,7 +214,7 @@ bool CoverProvider::tryLocalFile(const QString &uri)
 
 static const char *kMBSearchUrl = "https://musicbrainz.org/ws/2/release/";
 static const char *kCAAUrl      = "https://coverartarchive.org/release/";
-static const char *kUserAgent   = "GMPC-Qt/0.1 ( Qt/" QT_VERSION_STR " )";
+static const char *kUserAgent   = "gmpc-qt/" GMPC_QT_VERSION " ( Qt/" QT_VERSION_STR " )";
 
 void CoverProvider::tryMusicBrainz()
 {

@@ -267,6 +267,11 @@ if(NOT WIN32)
     )
 endif()
 
+# Версия приложения: единственный источник — project(VERSION ...) выше.
+target_compile_definitions(gmpc-qt PRIVATE
+    GMPC_QT_VERSION="${PROJECT_VERSION}"
+)
+
 # ── Translations ──────────────────────────────────────────────────────────────
 set(TS_FILES
     translations/gmpc-qt_zh_CN.ts

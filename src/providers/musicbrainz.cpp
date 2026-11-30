@@ -13,7 +13,7 @@
 
 static const char *kMBSearchUrl   = "https://musicbrainz.org/ws/2/release/";
 static const char *kCAAUrl        = "https://coverartarchive.org/release/";
-static const char *kUserAgent     = "GMPC-Qt/0.1 (LLM port)";
+static const char *kUserAgent     = "gmpc-qt/" GMPC_QT_VERSION " (MusicBrainz)";
 
 MusicBrainzProvider::MusicBrainzProvider(QObject *parent)
     : QObject(parent), dl_(new AsyncDownload(this))
