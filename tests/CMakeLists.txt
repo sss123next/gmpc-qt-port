@@ -2,6 +2,9 @@
 # Uses doctest (header-only) + trompeloeil (header-only mocks).
 # Each test is a separate executable (no shared main).
 
+# All test targets inherit the single-source-of-truth version string.
+add_compile_definitions(GMPC_QT_VERSION="${PROJECT_VERSION}")
+
 find_package(doctest REQUIRED)
 find_package(trompeloeil REQUIRED)
 

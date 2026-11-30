@@ -135,6 +135,18 @@ public:
         setFilterCaseSensitivity(Qt::CaseInsensitive);
         setFilterKeyColumn(StreamBrowserStationModel::kName);
     }
+protected:
+    bool lessThan(const QModelIndex &left,
+                  const QModelIndex &right) const override {
+        // Numeric columns: compare as integers, not strings.
+        if (left.column() == StreamBrowserStationModel::kBitrate
+            || left.column() == StreamBrowserStationModel::kPopularity) {
+            const int lv = sourceModel()->data(left, Qt::DisplayRole).toInt();
+            const int rv = sourceModel()->data(right, Qt::DisplayRole).toInt();
+            return lv < rv;
+        }
+        return QSortFilterProxyModel::lessThan(left, right);
+    }
 };
 
 // ── Helper: RawStation → CachedStation ──────────────────────────────────────

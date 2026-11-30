@@ -53,6 +53,8 @@ StreamBrowserModel::StreamBrowserModel(StreamCache *cache, QObject *parent)
     : QAbstractItemModel(parent)
     , cache_(cache)
 {
+    for (int i = 0; i < kRootCount; ++i)
+        childBegin_[i] = childEnd_[i] = 0;
     buildNodes();
 }
 
@@ -94,20 +96,19 @@ QModelIndex StreamBrowserModel::index(int row, int column,
     }
 
     // Parent is a root → its child
-    const int parentRow = parent.internalId();
+    const int parentRow = static_cast<int>(parent.internalId());
     if (parentRow < 0 || parentRow >= kRootCount)
-        return {};  // searches and facets are leaves
+        return {};
 
-    int count = 0;
-    for (int i = kRootCount; i < nodes_.size(); ++i) {
-        if (typeBelongsToRoot(nodes_[i].type, parentRow)) {
-            if (count == row)
-                return createIndex(row, column, quintptr(i));
-            ++count;
-        }
-    }
+    const int begin = childBegin_[parentRow];
+    const int end = childEnd_[parentRow];
+    if (begin >= end || begin >= nodes_.size())
+        return {};
+    const int pos = begin + row;
+    if (pos >= end || pos >= nodes_.size())
+        return {};
 
-    return {};
+    return createIndex(row, column, quintptr(pos));
 }
 
 QModelIndex StreamBrowserModel::parent(const QModelIndex &child) const
@@ -132,15 +133,13 @@ int StreamBrowserModel::rowCount(const QModelIndex &parent) const
         return kRootCount;
 
     const int id = static_cast<int>(parent.internalId());
-    if (id >= kRootCount)
-        return 0;  // searches and facets are leaves
+    if (id < 0 || id >= kRootCount)
+        return 0;  // leaf items have no children
 
-    int count = 0;
-    for (int i = kRootCount; i < nodes_.size(); ++i) {
-        if (typeBelongsToRoot(nodes_[i].type, id))
-            ++count;
-    }
-    return count;
+    // Stale ranges during refresh() may point beyond nodes_ — clamp to zero.
+    if (childBegin_[id] >= nodes_.size() || childEnd_[id] > nodes_.size())
+        return 0;
+    return childEnd_[id] - childBegin_[id];
 }
 
 int StreamBrowserModel::columnCount(const QModelIndex &) const
@@ -239,6 +238,8 @@ void StreamBrowserModel::refresh()
     nodes_.clear();
     for (int row = 0; row < kRootCount; ++row)
         nodes_.append({static_cast<NodeType>(row), {}, 0, false, 0, {}});
+    for (int i = 0; i < kRootCount; ++i)
+        childBegin_[i] = childEnd_[i] = 0;   // no children until deferred build
     endResetModel();
 
     // Defer actual SQL queries to next event-loop iteration so the caller
@@ -291,7 +292,14 @@ void StreamBrowserModel::reloadSearches()
         int at = start;
         for (const TreeNode &node : fresh)
             nodes_.insert(at++, node);
+        // Диапазоны ОБЯЗАНЫ быть верными до endInsertRows — прокси в
+        // rowsInserted создаёт persistent индексы через sourceModel()->index(),
+        // и stale range вернёт невалидный индекс, сломав маппинг.
+        recomputeChildRanges();
         endInsertRows();
+    } else if (oldCount > 0) {
+        // Удаление без вставки — диапазоны сдвинулись.
+        recomputeChildRanges();
     }
 }
 
@@ -387,6 +395,21 @@ QVector<StreamBrowserModel::TreeNode> StreamBrowserModel::searchNodes() const
     return out;
 }
 
+void StreamBrowserModel::recomputeChildRanges()
+{
+    for (int r = 0; r < kRootCount; ++r)
+        childBegin_[r] = childEnd_[r] = nodes_.size();
+
+    for (int i = kRootCount; i < nodes_.size(); ++i) {
+        const int rootRow = rootRowForType(nodes_[i].type);
+        if (rootRow < 0 || rootRow >= kRootCount)
+            continue;
+        if (i < childBegin_[rootRow])
+            childBegin_[rootRow] = i;
+        childEnd_[rootRow] = i + 1;
+    }
+}
+
 void StreamBrowserModel::buildNodes()
 {
     nodes_.clear();
@@ -420,4 +443,6 @@ void StreamBrowserModel::buildNodes()
         if (!shouldSkipFacet(f, /*isGenre=*/false))
             nodes_.append({NodeType::FacetLanguage, f.value, f.stationCount, false, 0, {}});
     }
+
+    recomputeChildRanges();
 }

@@ -103,13 +103,16 @@ private:
     StreamCache *cache_ = nullptr;
     QVector<TreeNode> nodes_;
 
-    /** @brief Number of root rows.
-     *
-     *  Roots are the first kRootCount entries of nodes_ and a node's internal id
-     *  is its index there; the children of a root are found by scanning the rest
-     *  of the list for their type, so a node's row under its parent is not simply
-     *  its index minus kRootCount. */
+    /** @brief Number of root rows. */
     static constexpr int kRootCount = 4;
+
+    /** @brief Index range of children under root @p r: [childBegin_[r], childEnd_[r]).
+     *  Both values point into nodes_; when a root has no children they are equal. */
+    int childBegin_[kRootCount];
+    int childEnd_[kRootCount];
+
+    /** @brief Recompute childBegin_ / childEnd_ from the current nodes_. */
+    void recomputeChildRanges();
 
     /** @brief The root row a node type hangs under, -1 for roots themselves. */
     static int rootRowForType(NodeType type);
