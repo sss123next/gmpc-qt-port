@@ -146,11 +146,24 @@ void ServerMenu::fillOwners(QMenu *menu)
         QAction *none = menu->addAction(tr("(no saved profiles)"));
         none->setEnabled(false);
     }
+    // Отметку несёт ровно один пункт, и именно тот, чей адрес возьмёт разрешение:
+    // `activeProfileData()` берёт первого совпавшего, а «Manual settings» и
+    // «Environment» закрывают остальные два случая (`activeProfile()` не знает
+    // третьего).  Ручная правка `profiles/N/*` доступна всякому, а `Config` список
+    // не проверяет — значит в списке легко оказаться пустому имени (совпало бы с
+    // пустым `active` ручного режима), резервному имени владельца (отметилось бы
+    // рядом с «Environment») и дубликату (отметились бы все до одного).  Диалог
+    // настроек такого не запишет, но меню обязано врать меньше, чем ему покажут.
+    bool marked = false;
     for (const ConnectionProfile &p : profiles) {
         QAction *act = menu->addAction(
             p.name.isEmpty() ? tr("(unnamed)") : p.name);
         act->setCheckable(true);
-        act->setChecked(p.name == active);
+        const bool owns = !marked && !p.name.isEmpty()
+                          && p.name != ConnectionTarget::environmentOwnerName()
+                          && p.name == active;
+        marked = marked || owns;
+        act->setChecked(owns);
         act->setData(p.name);
         // Безымянный профиль не выбрать: данные пункта — его имя, а пустое имя
         // означает ручной режим. Раньше такой пункт молча ничего не делал, что

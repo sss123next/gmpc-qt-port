@@ -128,6 +128,18 @@ static QMenu *ownerMenuOf(QMenu &menu)
     return sub;
 }
 
+/// Сколько пунктов подменю отмечено. Владелец адреса один — значит и отметок
+/// обязана быть ровно одна, кем бы этот владелец ни оказался.
+static int checkedCount(const QMenu &menu)
+{
+    int n = 0;
+    const auto actions = menu.actions();
+    for (const QAction *act : actions)
+        if (act->isCheckable() && act->isChecked())
+            ++n;
+    return n;
+}
+
 // ── Состав меню ─────────────────────────────────────────────────────────────
 
 TEST_CASE("ServerMenu вешает один список и в строку меню, и в трей")
@@ -597,6 +609,9 @@ TEST_CASE("Пункт владельца называет выбор окну, �
     // Безымянный профиль не выбирается: его имя и есть данные пункта, а пустое
     // имя значит ручной режим — клик молча уехал бы в ручную настройку.
     CHECK_FALSE(acts.at(4)->isEnabled());
+    // ...и не имеет права выглядеть владельцем: пустое имя совпало бы с пустым
+    // `active` ручного режима, и галок в меню стало бы две.
+    CHECK_FALSE(acts.at(4)->isChecked());
     acts.at(4)->trigger();
     CHECK_EQ(owners.count(), 0);
 }
@@ -656,4 +671,59 @@ TEST_CASE("Владельца адреса выбирают и вне соеди
     // трей терял бы смысл ровно в тот момент, когда он нужен.
     for (QMenu *m : { &bar, &tray })
         CHECK(ownerMenuOf(*m)->isEnabled());
+}
+
+TEST_CASE("Отметка владельца — ровно на одном пункте, каким бы странным ни был INI")
+{
+    CleanEnv env;
+    resetConfig();
+    // Набор, каким оставляет ручная правка `profiles/N/*`: два одинаковых имени,
+    // профиль без имени и профиль, названный резервным именем владельца.  Диалог
+    // настроек такого не запишет, `Config` не проверит, а меню обязано отметить
+    // того, чей адрес возьмёт разрешение, а не каждый совпавший пункт.
+    Config::instance().setProfiles({
+        profile("Home", "192.168.0.10", 6600),
+        profile("Home", "10.0.0.5", 6600),
+        profile(QString(), QStringLiteral("10.0.0.9"), 6600),
+        profile(ConnectionTarget::environmentOwnerName(), "10.0.0.8", 6600)});
+
+    FakeConnection conn;
+    MpdCommands cmds(&conn);
+    ConnectionTarget target(&conn);
+    ServerMenu server(&conn, &cmds, &target);
+    ALLOW_CALL(conn, isConnected()).RETURN(false);
+
+    QMenu tray;
+    server.populate(&tray);
+    auto refill = [&tray] { emit ownerMenuOf(tray)->aboutToShow(); };
+
+    // Ручной режим: `active` пуст — и пустое имя профиля совпадает с ним ровно
+    // так же, как с «ручными настройками».  Без различия «пустое имя — не имя»
+    // меню показало бы два отмеченных пункта.
+    refill();
+    CHECK_EQ(checkedCount(*ownerMenuOf(tray)), 1);
+    CHECK(ownerMenuOf(tray)->actions().at(0)->isChecked());
+
+    // Дубликаты: разрешение берёт первого совпавшего (`activeProfileData()`),
+    // значит и отметка обязана остаться на первом — иначе меню указывает на
+    // пункт, чей адрес подключаться не будет.
+    Config::instance().setActiveProfile(QStringLiteral("Home"));
+    Config::instance().sync();
+    refill();
+    const QList<QAction *> acts = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(acts.count(), 7);   // Manual, Environment, |, Home, Home, (unnamed), $environment
+    CHECK_EQ(checkedCount(*ownerMenuOf(tray)), 1);
+    CHECK(acts.at(3)->isChecked());
+    CHECK_FALSE(acts.at(4)->isChecked());
+
+    // Резервное имя значит «адрес из MPD_*», а не «вон тот профиль»: пункт-
+    // однофамилец не имеет права выглядеть владельцем.
+    Config::instance().setActiveProfile(ConnectionTarget::environmentOwnerName());
+    Config::instance().sync();
+    refill();
+    const QList<QAction *> marked = ownerMenuOf(tray)->actions();
+    REQUIRE_EQ(marked.count(), 7);
+    CHECK_EQ(checkedCount(*ownerMenuOf(tray)), 1);
+    CHECK(marked.at(1)->isChecked());
+    CHECK_FALSE(marked.at(6)->isChecked());
 }
