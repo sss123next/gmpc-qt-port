@@ -65,6 +65,17 @@ C:\mpd\mpd.exe --version
 在输出里找音频输出列表（`Audio Output Plugins`），里面应该有 `wasapi`，这就
 是 Windows 的常规音频通道。
 
+同一份输出的第一行还印着版本号。需要 **0.24.5 或更新**；上面那个链接给的就是
+0.25。这条不是多此一举：0.24.5 之前的 Windows 版，配置文件里只要有一点错误，
+它不好好说话，直接崩出一个窗口 `std::runtime_error`，内容是
+`what(): invalid utf8`。这句话跟你文件的编码无关 —— 旧版本崩掉的是它自己打印
+错误的那段代码。旧版本不修，只换。不过反过来说不成立：0.25 也能因为别的缘由
+崩出一模一样的窗口，见「常见问题」。
+
+也别用「手头现成的」「论坛里下载的」或者官网存档目录里的 `mpd.exe`：
+https://www.musicpd.org/download/win32/ 里还躺着 2017 年的构建，这份教程不
+适用于它们。
+
 ### 2.2. 配置文件 `C:\mpd\mpd.conf`
 
 就是一个普通文本文件。用记事本可以，但保存时要把“类型”选成“所有文件
@@ -101,14 +112,31 @@ audio_output {
 |---|---|
 | `music_directory` | 你的音乐文件夹：MPD 会扫描它，然后只显示扫到的东西 |
 | `playlist_directory` | 保存歌单的地方 —— **这个文件夹请自己新建**（`C:\mpd\playlists`） |
-| `db_file`、`state_file`、`log_file`、`log_level` | 扫描出来的曲库 / 关机前在放什么 / 出错信息写到哪。文件会自己生成 |
+| `db_file`、`state_file`、`log_file`、`log_level` | 扫描出来的曲库 / 关机前在放什么 / 出错信息写到哪。文件会自己生成。`log_file` 那行别删：没有它 MPD 就往控制台窗口里写，而在俄语、中文的 Windows 上它会因此当场崩掉（见「常见问题」） |
 | `bind_to_address "127.0.0.1"` | 只监听本机 —— 于是防火墙根本不会弹窗。想用手机或另一台电脑控制，见下面“MPD 在另一台电脑上” |
 | `port "6600"` | 默认端口；gmpc-qt 找的就是它 |
 | `restore_paused "yes"` | 开机重启后音乐不会突然大声播放，而是停在暂停处 |
 | `input { plugin "curl" }` | 没有它 MPD 播放不了任何网络内容，也就没有电台 |
 | `audio_output` / `wasapi` | Windows 的声音输出 |
 
-这个文件里的路径分隔符要用**正斜杠**：写 `C:/Music`，不要写 `C:\Music`。
+这个文件有三条硬规矩。MPD 一条都不原谅，版本太旧时连「为什么拒绝」都不告诉
+你：
+
+- **值一定要用英文双引号包住。** `music_directory C:/Music` 不带引号就是错的，
+  跟里面有没有空格无关：配置解析器只接受带引号的值。拒绝的样子是
+  `'"' expected` 或 `Missing closing '"'`。
+- **分隔符只用正斜杠**：`C:/Music`，不是 `C:\Music`。引号里的反斜杠是转义符，
+  MPD 会把它吃掉：`"C:\Music"` 变成 `C:Music`。真需要反斜杠就写两个：
+  `"C:\\Music"`。
+- **编码用 UTF-8，且不带 BOM。** 文件开头那几个隐形的 BOM 字节会弄坏配置的
+  第一行：报错说的是 `Letter expected`，可那一行看着完全正常。Windows 10 的
+  记事本存 UTF-8 就是带 BOM 的；在 Notepad++ 或 VS Code 里请选「UTF-8」，
+  不要选「UTF-8 带 BOM」。
+
+下一步在命令行里写的 `mpd.conf` 路径是另一回事：Windows 把它交给 MPD 时用的
+不是 UTF-8，而是系统本地编码，可配置文件的内容是按 UTF-8 读的。所以 MPD 的
+文件夹要取得又短又是英文（`C:\mpd`）：换成 `C:\音乐\MPD` 手工启动可能就起不
+来，而配置文件里的 `music_directory` 用中文毫无问题。
 
 你可能会问：为什么不在本程序的设置里一次配好？MPD 确实会自己去用户目录找
 配置，但它的查找顺序是从 Linux 继承来的
@@ -266,6 +294,42 @@ git --version
 **程序一点声音都没有，先看哪儿？**
 看窗口底部状态行。显示“未连接” = MPD 没在跑：执行 `.\nssm status mpd` 检查；
 如果是手动运行的，看看那个 `mpd.exe` 窗口是不是被关了。
+
+**MPD 抛 `terminate called after throwing an instance of 'std::runtime_error'`
+/ `what(): invalid utf8` 然后死掉 —— 往往正好在 gmpc-qt 连上来的那一刻。**
+这依然说的不是你文件的编码，也跟引号无关。是 MPD 自己在往命令行窗口打印一行
+日志时崩了：Windows 给出的系统错误文本用的是当地编码（俄语系统是 CP1251，中文
+系统是 CP936），而控制台只收 UTF-8。MPD 就崩在打印的半路上 —— 所以最要紧的那
+一行你根本来不及看见。没人连接的时候它只打英文；客户端第一条命令让它去碰文件
+夹，第一句带中文的日志就把它杀了。这是 MPD 在 Windows 上的 bug，不是你的设置
+问题 —— 换任何客户端结果都一样。
+
+在 MPD 里没法把日志彻底关掉：`log_level` 只认
+`verbose`/`info`/`notice`/`warning`/`error`，而杀死它的恰恰是 `error` 这一级；
+`--quiet` 也根本不存在。治法是另一条：**别把 `log_file` 从 `mpd.conf` 里删掉**，
+上面的配置里有它。有它 MPD 一启动就把自己的输出改写到文件，从此不碰窗口，
+也就没什么可崩的；顺带好处是真正的原因会老老实实躺在 `C:\mpd\log` 里。第 3 步
+的服务效果相同（它的输出进 `C:\mpd\service.log`）。
+
+`--stderr` 永远不要加：这个标志正是逼 MPD 往窗口里写，也就是写进它自己会崩的
+那个地方。0.25 版同样不修这个问题，换新 `mpd.exe` 没用 —— 要的是 `log_file`。
+
+如果 `log_file` 明明设了、MPD 也确实是作为服务在跑，却照样崩：「设置」→
+「时间和语言」→「语言和区域」→「管理语言设置」→「更改系统区域设置…」→ 勾上
+「Beta 版：使用 Unicode UTF-8 提供全球语言支持」并重启。这样就好了，就说明问题
+确实在控制台编码 —— 请把 `C:\mpd\log` 发给我们，好拿给 MPD 的开发者看。
+
+**gmpc-qt 在 Windows 上直接报「Timeout」，一秒都不等。**
+问题不在地址，也不在防火墙：TCP 连接其实建立起来了，拒绝读它的是本程序和 MPD
+之间的那层库。1.0.2 以及更早的所有 Windows 压缩包里都是 libmpdclient 2.27，
+它在 `select()` 之前拿套接字的值同 64 作比较 —— 这在 Linux 上是对的，可
+Windows 的套接字是内核句柄，这个数一般都比 64 大。库把这个失败说成「Timeout」，
+而它根本没等待过：同一秒钟 MPD 的日志里就出现 `Failed to receive from socket`，
+内容是连接被断开（程序还没读到问候语就关掉了套接字，Windows 于是发出复位）。
+
+这个没得调：程序里改不了，`mpd.conf` 里也改不了 —— 错在编译好的库里面。1.0.2
+之后的构建已经修好（`packaging/windows/libmpdclient-2.27-winsock-fd-setsize.patch`）：
+请下载更新的压缩包，或者自己编译。Linux 版连同一个服务器一切正常。
 
 **显示已连接，但没有音乐。**
 MPD 还不知道文件的存在：**服务器 → 更新数据库**。之后还是空的，说明
