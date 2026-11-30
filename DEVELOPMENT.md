@@ -5,6 +5,9 @@
 функциональность оригинального gmpc восстановлена.
 
 Документ описывает соглашения, стандарты и практики, принятые в проекте.
+Обзор возможностей и установка — в [README](README.md), устройство кода — в
+[docs/architecture.md](docs/architecture.md), запуск тестов — в
+[docs/testing.md](docs/testing.md).
 
 ---
 
@@ -164,10 +167,9 @@
 
 ### Параллельный прогон тестов
 
-Разные сьюты могут писать друг другу в общий INI-файл через `QSettings`. Для
-тестов, работающих с конфигом (`test-config`, `test-playlist-model`,
-`test-current-playlist-columns`), выставляется приватный `XDG_CONFIG_HOME`.
-При добавлении нового такого сьюта — не забудьте сделать то же самое.
+Разные сьюты пишут друг другу в общий INI-файл через `QSettings`, поэтому
+сьюты с конфигом получают приватный `XDG_CONFIG_HOME`. Механика и список
+таких сьютов — в [docs/testing.md](docs/testing.md#параллельный-прогон-и-общий-конфиг).
 
 ---
 
@@ -226,75 +228,19 @@ ctest --test-dir build
 
 ## Архитектура проекта
 
-### Основные слои
+Слои, дерево `src/`, кто держит своё соединение с MPD, ключевые решения,
+техстек и известные долги — в [docs/architecture.md](docs/architecture.md)
+([中文](docs/architecture.zh.md)). Здесь этого раздела больше нет: переехавшее
+сюда дерево однажды разошлось с кодом (`src/ipc/` не существует, `src/streams/`
+не упоминался), и с тех пор источник истины один — он же и подтянут к реальности.
 
-```
-src/
-├── core/           # Транспорт, модели, синхронизация (без GUI)
-│   ├── connection.h/cpp         # Соединение с MPD (переподключение, error-state)
-│   ├── idle-watcher.h/cpp       # Событийный цикл idle (свой поток + QSocketNotifier)
-│   ├── mpd-commands.h/cpp       # Все команды MPD (виртуальный интерфейс для моков)
-│   ├── mpd-endpoint.h/cpp       # Хелпер открытия соединения (TCP/Unix)
-│   ├── mpd-error.h/cpp          # Классификация ошибок libmpdclient
-│   ├── playlist-model.h/cpp     # QAbstractTableModel для очереди
-│   ├── queue-sync.h/cpp         # Зеркало очереди вне GUI-потока
-│   ├── queue-diff.h/cpp         # Чистое слияние диффа plchanges
-│   ├── search-engine.h/cpp      # Поиск по базе (свой поток)
-│   └── config.h/cpp             # Конфиг и профили QSettings
-├── gui/            # Окна и виджеты главного интерфейса
-│   ├── main-window.h/cpp        # Главное окно, меню, статус-бар
-│   ├── control-bar.h/cpp        # Панель управления (play/stop/next/prev/volume/seek)
-│   ├── preferences-dialog.h/cpp # Окно настроек (12 групп)
-│   ├── tray-icon.h/cpp          # Системный трей
-│   ├── browser-stack.h/cpp      # Стек браузеров (QStackedWidget + lifecycle)
-│   ├── column-chooser-dialog.h/cpp  # Настройка колонок очереди
-│   ├── add-url-dialog.h/cpp     # Диалог добавления URL
-│   ├── song-info-dialog.h/cpp   # Окно метаданных трека
-│   └── server-info-dialog.h/cpp # Статистика MPD-сервера
-├── browsers/       # Страницы-браузеры (наследники BrowserWidget)
-│   ├── current-playlist.h/cpp   # Текущая очередь
-│   ├── database-browser.h/cpp   # Дерево базы (Artist/Album/Track)
-│   ├── file-browser.h/cpp       # Файловое дерево
-│   ├── search-browser.h/cpp     # Поиск
-│   ├── playlist-editor.h/cpp    # Редактор сохранённых плейлистов
-│   └── now-playing.h/cpp        # Страница «Сейчас играет» (обложка + лирика)
-├── widgets/        # Переиспользуемые виджеты
-│   ├── progress-slider.h/cpp    # Ползунок перемотки (промилле → секунды)
-│   ├── volume-widget.h/cpp      # Регулятор громкости
-│   ├── cover-widget.h/cpp       # Виджет обложки
-│   └── song-info.h/cpp          # Отображение тегов трека
-├── metadata/       # Кэш обложек и лирики
-│   ├── cache-sqlite.h/cpp       # SQLite-кэш
-│   ├── metadata-manager.h/cpp   # Менеджер метаданных (каскад провайдеров)
-│   └── cover-provider.h/cpp     # Провайдер обложек
-├── providers/      # Внешние провайдеры (Last.fm, LrcLib, lyrics.ovh и т.д.)
-├── mpris/          # MPRIS2 (DBus)
-│   └── mpris-player.h/cpp       # MPRIS2-интерфейс
-├── tools/          # Утилиты
-│   ├── async-download.h/cpp     # Асинхронная загрузка
-│   └── log.h/cpp                # Логирование
-└── ipc/            # IPC между экземплярами
-    └── ipc-server.h/cpp         # Unix-socket IPC (один экземпляр, эмиссия сигналов)
-```
-
-### Ключевые решения
-
-- **Единый источник истины о текущем треке:** `PlaylistModel::setCurrentSong(songId, songPos)` —
-  разрешение по `songid` с fallback на позицию, сигнал `currentSongChanged(int)`.
-- **Очередь вне GUI-потока:** `QueueSync` — своё соединение + свой поток + дифф через `plchanges`.
-  Полный снимок очереди только при коннекте (914 мс для 65k треков), далее инкрементально.
-- **События MPD:** `IdleWatcher` — своё соединение + свой поток + `QSocketNotifier` на fd.
-  Маска: `PLAYER|OPTIONS|MIXER|QUEUE|STORED_PLAYLIST|DATABASE|UPDATE|OUTPUT`.
-- **Поиск:** `SearchEngine` — worker-поток со своим соединением, дебаунс 300 мс,
-  any-tag (один `mpd_search_add_any_tag_constraint`), окно + одна сортировка `ArtistSort`.
-- **Контекстные меню:** Собираются из намерения строки (`BrowserIntent`), а не дублируются
-  по браузерам. Состав проверяется юнит-тестами без сервера.
-- **MPRIS:** Отдельный слой без зависимостей от GUI. `Metadata` собирается из `currentsong`,
-  кэшируется по `songId`.
+Внутренности менеджера стримов — [docs/streams.md](docs/streams.md), тесты —
+[docs/testing.md](docs/testing.md).
 
 ### IPC (межпроцессное взаимодействие)
 
-Спецификация протокола — [`IPC.md`](IPC.md). Используется для:
+Спецификация протокола — [`IPC.md`](IPC.md); держит сервер `IpcServer`
+(`src/tools/ipc.h/cpp`, `QLocalServer`). Используется для:
 - Запрета второго GUI-экземпляра (дубликат отправляет команду первому и завершается).
 - Передачи команд из командной строки (play/pause/next/prev/toggle и т.д.).
 - Эмиссии сигналов всем подключённым клиентам (например, при смене трека).
