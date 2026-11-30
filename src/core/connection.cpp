@@ -36,18 +36,15 @@ bool Connection::connectToServer(const QString &host, int port,
     timeoutMs_ = timeoutMs;
 
     conn_ = mpd_connection_new(host.toUtf8().constData(), port, timeoutMs);
-    if (!conn_) {
-        emit errorOccurred(tr("Failed to create MPD connection object"));
-        return false;
-    }
+    if (!conn_)
+        return failConnect(tr("Failed to create MPD connection object"));
 
     if (mpd_connection_get_error(conn_) != MPD_ERROR_SUCCESS) {
         QString err = QString::fromUtf8(
             mpd_connection_get_error_message(conn_));
         mpd_connection_free(conn_);
         conn_ = nullptr;
-        emit errorOccurred(err);
-        return false;
+        return failConnect(err);
     }
 
     if (!password.isEmpty()) {
@@ -58,8 +55,7 @@ bool Connection::connectToServer(const QString &host, int port,
                 mpd_connection_get_error_message(conn_));
             mpd_connection_free(conn_);
             conn_ = nullptr;
-            emit errorOccurred(err);
-            return false;
+            return failConnect(err);
         }
     }
 
@@ -67,11 +63,23 @@ bool Connection::connectToServer(const QString &host, int port,
         ? QStringLiteral("<from environment>") : host;
     LOG_INFO("Connected to MPD at {} (port {})", hostDisplay, port);
     connected_ = true;
-    if (!autoReconnecting_)
-        reconnectDelayMs_ = 0;
+    // Живое соединение — больше нечего переподключаться. Таймер стоит снять и
+    // явно: явный connectToServer() во время backoff в эту ветку приходит с
+    // уже вооружённым таймером, а `disconnect()` выше не выполнялся (сокета не
+    // было), так что гасить его больше некому.
+    if (reconnectTimer_)
+        reconnectTimer_->stop();
+    reconnectDelayMs_ = 0;
     pollTimer_->start();
     emit connected();
     return true;
+}
+
+bool Connection::failConnect(const QString &message)
+{
+    emit errorOccurred(message);
+    scheduleReconnect();
+    return false;
 }
 
 void Connection::disconnect()
@@ -266,6 +274,16 @@ void Connection::setIdleWatched(bool watched)
     }
 }
 
+bool Connection::reconnectPending() const
+{
+    return reconnectTimer_ && reconnectTimer_->isActive();
+}
+
+void Connection::setReconnectBaseDelay(int ms)
+{
+    reconnectBaseMs_ = ms > 0 ? ms : 0;
+}
+
 void Connection::dropAndReconnect()
 {
     if (conn_) {
@@ -292,8 +310,15 @@ void Connection::scheduleReconnect()
                 this, &Connection::tryReconnect);
     }
 
+    // База берётся из настроек («Server» → «Reconnect delay»), а не из
+    // встроенной секунды: иначе спиннер в Preferences рисовал бы число, которое
+    // никто не читает. Потолок — чтобы правка INI руками не превратила первую
+    // попытку в получасовое ожидание.
+    const int base = reconnectBaseMs_ > 0
+        ? std::min(reconnectBaseMs_, kReconnectMaxMs) : kReconnectBaseMs;
+
     reconnectDelayMs_ = reconnectDelayMs_ <= 0
-        ? kReconnectBaseMs
+        ? base
         : std::min(reconnectDelayMs_ * 2, kReconnectMaxMs);
 
     LOG_INFO("Reconnecting to MPD in {} ms", reconnectDelayMs_);
@@ -306,11 +331,11 @@ void Connection::tryReconnect()
     const bool ok = connectToServer(host_, port_, password_, timeoutMs_);
     autoReconnecting_ = false;
 
-    if (ok) {
-        reconnectDelayMs_ = 0;
-        LOG_INFO("Reconnected to MPD");
+    if (!ok) {
+        // Неудача уже поставила таймер в failConnect(): вторая постановка
+        // удвоила бы задержку дважды за один круг.
         return;
     }
 
-    scheduleReconnect();
+    LOG_INFO("Reconnected to MPD");
 }

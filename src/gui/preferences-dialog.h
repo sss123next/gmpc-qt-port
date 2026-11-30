@@ -70,6 +70,31 @@ private:
     void setupUi();
     void loadFromConfig();
 
+    // ── Владелец редактируемого адреса ────────────────────────────────────
+    //
+    // Поля адреса (mode/host/port/socket/password/auto-connect) в этом окне
+    // одни, а владельцев у адреса два: ручные настройки и выбранный профиль.
+    // Раньше профили были списком без полей — «Add» создавал запись с пустым
+    // именем и localhost:6600, а поля группы Connection всегда принадлежали
+    // ручным настройкам, поэтому профиль нельзя было ни создать, ни починить.
+    /** @brief Перекладывает значения полей в текущего владельца (`profiles_`
+     *         либо ручную копию ниже) — вызов перед сменой владельца. */
+    void commitOwnerFields();
+    /// Обратное: значения текущего владельца в поля.
+    void loadOwnerFields();
+    /** @brief Пересобирает список владельцев, сохранив выбор.
+     *  @param select  индекс комбо, который надо выставить (-1 — текущий). */
+    void rebuildOwnerCombo(int select = -1);
+    /// Индекс профиля в `profiles_` для текущего выбора комбо; -1 — не профиль.
+    int ownerProfileIndex() const;
+    /// Выбран ли владелец «окружение»: адрес ему не принадлежит, поля гасятся.
+    bool environmentOwnerSelected() const;
+    /// Гасит имя и «Удалить» вне профиля, а поля адреса — под владельцем «окружение».
+    void updateOwnerControls();
+    /** @brief Профиль с таким именем уже есть (без учёта самого себя при
+     *         переименовании); зарезервированное имя владельца занято всегда. */
+    bool profileNameTaken(const QString &name, int exceptIndex) const;
+
     /** @brief Претензия к директории музыки; пусто — не указана или в порядке.
      *
      *  Поле факультативное (оно служит для локального поиска обложек и тегов),
@@ -140,11 +165,29 @@ private:
     QCheckBox    *miniPlayerHideOnClick_ = nullptr;
     QSpinBox     *miniPlayerOpacity_ = nullptr;
 
-    // Profiles group
-    QListWidget  *profileList_ = nullptr;
-    QPushButton  *addProfileBtn_ = nullptr;
+    // ── Профили: выбор владельца + служебные кнопки ──────────────────────
+    //
+    // Отдельной группы с полями профиля нет намеренно: вторая копия host/port
+    // в том же окне разошлась бы с первой ровно так же, как расходилась с
+    // ручными настройками. Владелец выбирается списком ниже, а поля адреса
+    // остаются одними.
+    QComboBox    *ownerCombo_ = nullptr;    ///< ручные настройки, «окружение», далее профили
+    QLineEdit    *profileName_ = nullptr;   ///< имя выбранного профиля (пусто в ручном режиме)
+    QPushButton  *saveProfileBtn_ = nullptr;///< «сохранить текущие поля как профиль»
     QPushButton  *removeProfileBtn_ = nullptr;
     QList<ConnectionProfile> profiles_;    ///< working copy until accept()
+
+    /// Ручные настройки в той же рабочей копии: пока редактируется профиль,
+    /// поля показывают его, и безcopies ручные значения были бы потеряны при
+    /// первой же смене владельца (и при отмене окна).
+    QString      manualHost_;
+    int          manualPort_ = 6600;
+    QString      manualSocketPath_;
+    QString      manualPassword_;
+    bool         manualAutoConnect_ = true;
+    /// Поля заполняет сам диалог: встречный сигнал не должен писать эти же
+    /// значения обратно (и в чужой профиль при смене владельца).
+    bool         loadingOwner_ = false;
 
     // Playlist group
     QLineEdit    *headerMarkup_ = nullptr;

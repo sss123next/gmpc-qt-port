@@ -17,6 +17,8 @@
 #include <QTimer>
 #include <mpd/client.h>
 
+#include "core/mpd-endpoint.h"
+
 /// High-level wrapper around libmpdclient.
 class Connection : public QObject {
     Q_OBJECT
@@ -50,12 +52,18 @@ public:
      *  @return true on success.
      *
      *  On success the polling timer is started and signal connected() fires.
-     *  On failure errorOccurred() fires and false is returned.
+     *  On failure errorOccurred() fires, false is returned, and a retry with
+     *  exponential backoff is scheduled — a client that starts before MPD does
+     *  must not need a button press to notice the server came up.
+     *
+     *  Виртуальна по той же причине, что isConnected(): резолвер намерения
+     *  (ConnectionTarget) вызывает подключение, и без полиморфизма подменный
+     *  в юните мок молча получил бы настоящий вызов вместо записанного.
      */
-    bool connectToServer(const QString &host = QString(),
-                         int port = 0,
-                         const QString &password = QString(),
-                         int timeoutMs = 0);
+    virtual bool connectToServer(const QString &host = QString(),
+                                 int port = 0,
+                                 const QString &password = QString(),
+                                 int timeoutMs = 0);
 
     /** @brief Close the MPD connection and stop the polling timer.
      *
@@ -101,6 +109,20 @@ public:
     const QString &password() const { return password_; }
     int timeoutMs() const { return timeoutMs_; }
     ///@}
+
+    /** @brief Адрес живого сокета одной структурой.
+     *
+     *  Это факт о прошедшем `connectToServer()`, а не намерение: намерение живёт
+     *  в ConnectionTarget, и сравнивать надо именно их — «сменились ли настройки
+     *  с момента последней попытки».
+     */
+    MpdEndpoint endpoint() const
+    {
+        return MpdEndpoint{ host_, port_, password_, timeoutMs_ };
+    }
+
+    /// Есть ли ожидающая попытка переподключения (для подписи в строке состояния).
+    bool reconnectPending() const;
 
     // -- ошибки команд -------------------------------------------------------
 
@@ -208,6 +230,16 @@ public:
      */
     void setIdleWatched(bool watched);
 
+    /** @brief Базовая задержка перед первой повторной попыткой, мс.
+     *
+     *  Это `Config::reconnectDelay()` из Preferences («Server» → «Reconnect
+     *  delay»): без неё настройка писала бы число, которое никто не читает, а
+     *  удвоение шло бы от встроенного секундного минимума. 0 — вернуть
+     *  #kReconnectBaseMs. Дальнейшие попытки удваиваются до #kReconnectMaxMs.
+     */
+    void setReconnectBaseDelay(int ms);
+    int reconnectBaseDelay() const { return reconnectBaseMs_; }
+
 signals:
     /// Emitted after a successful connectToServer().
     void connected();
@@ -239,6 +271,15 @@ private:
     /** Закрывает соединение, испускает disconnected() и планирует попытку заново. */
     void dropAndReconnect();
 
+    /** @brief Оформляет неудачу `connectToServer()`: сообщение + повторная попытка.
+     *
+     *  Единственное место, где неудачное подключение записывается в очередь
+     *  повторов: и стартовое (сервер ещё не поднялся), и очередное из таймера.
+     *  Раньше повтор планировался только после потери живого соединения, поэтому
+     *  клиент, запущенный раньше MPD, оставался offline до нажатия «Connect».
+     */
+    bool failConnect(const QString &message);
+
     /// Ставит single-shot таймер переподключения с удвоенной задержкой.
     void scheduleReconnect();
 
@@ -257,6 +298,7 @@ private:
     bool idleWatched_ = false;     ///< события приходят из IdleWatcher
     QTimer *reconnectTimer_ = nullptr;
     int reconnectDelayMs_ = 0;     ///< 0 = переподключение не запланировано
+    int reconnectBaseMs_ = 0;      ///< база первой попытки; 0 = kReconnectBaseMs
 
     static constexpr int kReconnectBaseMs = 1000;
     static constexpr int kReconnectMaxMs = 30000;

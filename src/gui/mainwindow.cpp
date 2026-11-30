@@ -15,7 +15,7 @@
 #include "core/server-info-loader.h"
 #include "core/player-locality.h"
 #include "core/config.h"
-#include "core/mpd-env.h"
+#include "core/connection-target.h"
 #include "core/track-key.h"
 #include "core/stream-meta.h"
 
@@ -258,6 +258,11 @@ MainWindow::MainWindow(QWidget *parent)
     , serverLoader_(new ServerInfoLoader(this))
     , locality_(new PlayerLocality(this))
 {
+    // Намерение подключения существует раньше, чем любое меню: и меню «Connection»
+    // (его галка), и пункт «Connect», и стартовое автоподключение спрашивают адрес
+    // у него, а не у Config напрямую.
+    target_ = new ConnectionTarget(conn_, this);
+
     // Пункты «Server» вешает один построитель: их принимает и строка меню (её
     // создаёт setupUi, то есть вызов обязан предшествовать ей), и меню трей-иконки,
     // которая строится гораздо позже.
@@ -445,46 +450,66 @@ void MainWindow::setupMenuBar()
     file->addAction(tr("&Preferences..."), this, &MainWindow::showPreferences);
     file->addSeparator();
 
-    // ── Connection profiles submenu ──────────────────────────────────
-    // Only profiles live here; Connect/Disconnect and database actions
-    // are in the Server menu.
+    // ── Чей адрес действителен: окружение, профиль или ручные настройки ───
+    //
+    // Здесь один переключатель выбора. Адреса правятся в Preferences, а
+    // «Connect»/«Disconnect» и действия над базой живут в меню «Server».
+    //
+    // Галка ставилась по условию `label == active`, где `label` к этому моменту
+    // уже нёс префикс «✓ » — сравнение было ложным всегда, и ни один пункт не
+    // выглядел выбранным. Теперь состояние и подпись независимы.
     auto *profileMenu = file->addMenu(tr("Connection"));
     connect(profileMenu, &QMenu::aboutToShow, this, [this, profileMenu] {
         profileMenu->clear();
-        auto &cfg = Config::instance();
-        const auto profiles = cfg.profiles();
-        const QString active = cfg.activeProfile();
+        const auto profiles = Config::instance().profiles();
+        const QString active = target_->activeProfile();
 
+        QAction *manualAct = profileMenu->addAction(tr("Manual settings"));
+        manualAct->setCheckable(true);
+        manualAct->setChecked(active.isEmpty());
+        manualAct->setToolTip(tr("Address from Preferences → Connection "
+                                 "(and MPD_HOST/MPD_PORT when they are empty)"));
+        manualAct->setData(QString());   // пустое имя = ручной режим
+
+        // Второй служебный владелец: адрес целиком дают `MPD_*`. Пункт есть
+        // всегда, даже когда переменные молчат, — выбор обязан переживать их
+        // исчезновение: пропавший пункт унёс бы галку и, что хуже, сам выбор
+        // (ближайший Ok в настройках записал бы вместо него ручные настройки).
+        QAction *envAct = profileMenu->addAction(tr("Environment"));
+        envAct->setCheckable(true);
+        envAct->setChecked(active == ConnectionTarget::environmentOwnerName());
+        envAct->setData(ConnectionTarget::environmentOwnerName());
+        envAct->setToolTip(tr("Address from MPD_HOST / MPD_PORT / MPD_PASSWORD — "
+                              "right now %1").arg(ConnectionTarget::describeEnvironment()));
+
+        profileMenu->addSeparator();
+        if (profiles.isEmpty()) {
+            QAction *none = profileMenu->addAction(tr("(no saved profiles)"));
+            none->setEnabled(false);
+        }
         for (const auto &p : profiles) {
-            QString label = p.name;
-            if (label == active)
-                label.prepend(QStringLiteral("✓ "));
-            QAction *act = profileMenu->addAction(label);
+            QAction *act = profileMenu->addAction(
+                p.name.isEmpty() ? tr("(unnamed)") : p.name);
             act->setCheckable(true);
-            act->setChecked(label == active);
+            act->setChecked(p.name == active);
             act->setData(p.name);
+            // Безымянный профиль не выбрать: данные пункта — его имя, а пустое
+            // имя означает ручной режим. Раньше такой пункт молча ничего не
+            // делал, что выглядело сломанным меню, а не неполным профилем.
+            act->setEnabled(!p.name.isEmpty());
+            act->setToolTip(p.name.isEmpty()
+                ? tr("Give this profile a name in Preferences → Connection")
+                : ConnectionTarget::describeProfile(p));
         }
     });
 
     connect(profileMenu, &QMenu::triggered, this, [this](QAction *act) {
-        const QString name = act->data().toString();
-        if (name.isEmpty())
+        // Выбор того же владельца адрес не меняет — соединение не трогаем.
+        if (!target_->selectProfile(act->data().toString()))
             return;
 
-        auto &cfg = Config::instance();
-        const auto profiles = cfg.profiles();
-        for (const auto &p : profiles) {
-            if (p.name == name) {
-                cfg.setActiveProfile(name);
-                conn_->disconnect();
-                // A profile is an explicit target, so its host/port/password
-                // stay put; only the timeout may come from MPD_TIMEOUT.
-                connectWith(MpdResolvedSettings::fromConfig(
-                    p.host, p.port, p.password, p.socketPath,
-                    cfg.connectionTimeout(), false));
-                break;
-            }
-        }
+        statusBar_->showMessage(tr("Reconnecting to %1…").arg(target_->describe()),
+                               5000);
     });
 
     file->addSeparator();
@@ -518,12 +543,11 @@ void MainWindow::setupMenuBar()
     auto *server = menuBar()->addMenu(ServerMenu::title());
     serverMenu_->populate(server);
 
+    // «Connect» применяет активное намерение — профиль или ручные настройки.
+    // Раньше он всегда читал ручные настройки и потому возвращал к адресу из
+    // настроек посреди выбранного профиля.
     connect(serverMenu_, &ServerMenu::connectRequested, this, [this] {
-        auto &cfg = Config::instance();
-        conn_->disconnect();
-        connectWith(MpdResolvedSettings::fromConfig(
-            cfg.host(), cfg.port(), cfg.password(), cfg.socketPath(),
-            cfg.connectionTimeout()));
+        target_->apply();
     });
 
     connect(serverMenu_, &ServerMenu::serverInfoRequested,
@@ -875,24 +899,26 @@ void MainWindow::connectSignals()
 
 void MainWindow::tryAutoConnect()
 {
-    auto &cfg = Config::instance();
-    if (!cfg.autoConnect()) return;
+    // Задержка повтора из настроек, иначе спиннер «Reconnect delay» в
+    // Preferences рисовал бы число, которое никто не читает.
+    conn_->setReconnectBaseDelay(Config::instance().reconnectDelay());
 
-    // Precedence saved settings > MPD_* > library defaults; Config keeps
-    // raw values so an unset field is distinguishable from a saved one.
-    connectWith(MpdResolvedSettings::fromConfig(
-        cfg.host(), cfg.port(), cfg.password(), cfg.socketPath(),
-        cfg.connectionTimeout()));
-}
+    // Флаг спрашивается у намерения: у профиля он собственный, и «Connect
+    // automatically», выставленная в профиле, раньше не значила ничего.
+    if (!target_->autoConnect())
+        return;
 
-void MainWindow::connectWith(const MpdResolvedSettings &r)
-{
-    conn_->connectToServer(r.host(), r.port(), r.password(), r.timeoutMs());
+    // Нерабочий адрес — не причина молчать: failConnect вооружает backoff, и
+    // плеер, поднятый раньше MPD, дождётся его сам. Раньше первая же неудача
+    // оставляла приложение с красным индикатором до перезапуска.
+    target_->apply();
 }
 
 void MainWindow::onConnected()
 {
-    statusBar_->showConnected();
+    // Адрес показывается всегда: «Connected» без «куда» на машине с несколькими
+    // серверами ничего не сообщает, а в логе connection.cpp этот адрес уже есть.
+    statusBar_->showConnected(ConnectionTarget::describeEndpoint(conn_->endpoint()));
     // Очередь сюда приходит от QueueSync (см. connectSignals): перечитывать её здесь
     // означало бы стоять в GUI-потоке все ~914 мс на 65 тыс. позиций.
     browserStack_->setConnected(true);
@@ -914,7 +940,10 @@ void MainWindow::onConnected()
 
 void MainWindow::onDisconnected()
 {
-    statusBar_->showDisconnected();
+    // Ждущий backoff — не «тишина», а «чиним»: без этой строки пользователь
+    // не отличил бы потерянный сервер от выключенного автоподключения.
+    statusBar_->showDisconnected(conn_->reconnectPending()
+                                     ? tr("Retrying…") : QString());
     browserStack_->setConnected(false);
     lastTrackKey_ = TrackKey{};   // сброс key — гарантирует обновление UI при реконнекте
     lastVolume_ = -1;
@@ -1101,6 +1130,18 @@ void MainWindow::showPreferences()
     }
 
     dlg.exec();
+
+    // Задержка повтора перечитывается всегда: её правка сама по себе к адресу
+    // не относится, а ждать с ней следующего запуска — рисовать мёртвый спиннер.
+    conn_->setReconnectBaseDelay(Config::instance().reconnectDelay());
+
+    // Смена адреса в этом окне обязана действовать сразу. Раньше применялись
+    // только списки источников, а новый host/port всплывал при следующем запуске
+    // — то есть «Ok» с исправленным портом не делал ровно ничего.
+    if (target_->reconnectIfChanged()) {
+        statusBar_->showMessage(tr("Reconnecting to %1…").arg(target_->describe()),
+                               5000);
+    }
 
     // Набор M3U-источников применяется сразу: он лишь решает, какие узлы
     // реестра участвуют в следующем обновлении, и запущенный прогон не

@@ -28,6 +28,8 @@ pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 set(CORE_SOURCES
     src/core/connection.cpp
     src/core/connection.h
+    src/core/connection-target.cpp
+    src/core/connection-target.h
     src/core/media-source.cpp
     src/core/media-source.h
     src/core/mpd-error.cpp

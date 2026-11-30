@@ -88,9 +88,13 @@ inline bool repo(const QString &barePath)
                    QStringLiteral("rock.m3u")}) != 0)
         return false;
     // Имя и почта автора в тестовой среде не настроены — подставляем свои,
-    // иначе commit отказывается.
+    // иначе commit отказывается. Подпись выключается тем же `-c`: на машине,
+    // где `commit.gpgsign=true`, а ключа в связке нет, коммит падал с «gpg
+    // failed to sign the data» — тестовый посев не должен зависеть от того,
+    // кто и как подписывает настоящие коммиты.
     if (run(work, {QStringLiteral("-c"), QStringLiteral("user.name=gmpc-qt tests"),
                    QStringLiteral("-c"), QStringLiteral("user.email=tests@gmpc-qt.invalid"),
+                   QStringLiteral("-c"), QStringLiteral("commit.gpgsign=false"),
                    QStringLiteral("commit"), QStringLiteral("--quiet"),
                    QStringLiteral("-m"), QStringLiteral("seed")}) != 0)
         return false;

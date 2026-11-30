@@ -1,5 +1,6 @@
 #include "preferences-dialog.h"
 #include "core/config.h"
+#include "core/connection-target.h"
 #include "core/mpd-commands.h"
 #include "core/mpd-env.h"
 #include "streams/stream-constants.h"
@@ -21,6 +22,24 @@
 #include <QScreen>
 #include <QToolButton>
 #include <algorithm>
+
+namespace {
+
+/// Пункты списка владельцев адреса, идущие перед профилями.
+enum OwnerRow {
+    kManualOwnerRow = 0,      ///< адрес из ручных настроек
+    kEnvironmentOwnerRow = 1, ///< адрес из `MPD_*`, поля только читаются
+};
+
+/// Строка комбо для профиля с индексом `i` — сдвиг один на весь файл: ручные
+/// настройки и «окружение» занимают два первых пункта, и вписывать единичку в
+/// каждое место было бы тем самым «адрес в четырёх местах».
+int ownerComboRowFor(int profileIndex)
+{
+    return profileIndex + kEnvironmentOwnerRow + 1;
+}
+
+} // namespace
 
 PreferencesDialog::PreferencesDialog(QWidget *parent)
     : QDialog(parent)
@@ -75,7 +94,36 @@ void PreferencesDialog::setupUi()
     auto *connGroup = new QGroupBox(tr("Connection"), this);
     auto *connForm = new QFormLayout(connGroup);
 
+    // ── Чей адрес правят поля ниже ───────────────────────────────────
+    //
+    // Один список владельцев и один набор полей. Прежняя группа «Connection
+    // Profiles» была списком без полей: «Add» заводил запись с пустым именем и
+    // localhost:6600, а поля адреса всегда принадлежали ручным настройкам — то
+    // есть профиль нельзя было ни создать, ни починить, а пункт меню «сменить
+    // профиль» менял только надпись.
+    ownerCombo_ = new QComboBox(this);
+    ownerCombo_->setObjectName(QStringLiteral("prefOwner"));
+    connForm->addRow(tr("Address from:"), ownerCombo_);
+
+    auto *ownerBtnRow = new QHBoxLayout();
+    profileName_ = new QLineEdit(this);
+    profileName_->setObjectName(QStringLiteral("prefProfileName"));
+    profileName_->setPlaceholderText(tr("Profile name"));
+    saveProfileBtn_ = new QPushButton(tr("Save as new profile"), this);
+    saveProfileBtn_->setObjectName(QStringLiteral("prefProfileSave"));
+    saveProfileBtn_->setToolTip(tr("Copies the address below into a new profile "
+                                   "named as above and switches to it"));
+    removeProfileBtn_ = new QPushButton(tr("Delete"), this);
+    removeProfileBtn_->setObjectName(QStringLiteral("prefProfileDelete"));
+    ownerBtnRow->addWidget(profileName_, 1);
+    ownerBtnRow->addWidget(saveProfileBtn_);
+    ownerBtnRow->addWidget(removeProfileBtn_);
+    connForm->addRow(tr("Profile:"), ownerBtnRow);
+
     connectionMode_ = new QComboBox(this);
+    // Имена — не для стиля, а для тестов: «первый QComboBox в окне» перестал
+    // быть переключателем режима, как только выше появился список владельцев.
+    connectionMode_->setObjectName(QStringLiteral("prefMode"));
     connectionMode_->addItem(tr("TCP (host:port)"));
     connectionMode_->addItem(tr("Unix socket"));
     connForm->addRow(tr("Mode:"), connectionMode_);
@@ -85,8 +133,9 @@ void PreferencesDialog::setupUi()
     auto *tcpForm = new QFormLayout(tcpGroup_);
     tcpForm->setContentsMargins(0, 0, 0, 0);
     host_ = new QLineEdit(this);
-    host_->setObjectName("prefHost");
+    host_->setObjectName(QStringLiteral("prefHost"));
     port_ = new QSpinBox(this);
+    port_->setObjectName(QStringLiteral("prefPort"));
     port_->setRange(1, 65535);
     port_->setValue(6600);
     tcpForm->addRow(tr("Host:"), host_);
@@ -94,12 +143,15 @@ void PreferencesDialog::setupUi()
 
     // Socket path
     socketPath_ = new QLineEdit(this);
+    socketPath_->setObjectName(QStringLiteral("prefSocket"));
     socketPath_->setPlaceholderText(tr("/path/to/mpd.sock"));
 
     password_ = new QLineEdit(this);
+    password_->setObjectName(QStringLiteral("prefPassword"));
     password_->setEchoMode(QLineEdit::Password);
 
     autoConnect_ = new QCheckBox(tr("Connect automatically at startup"), this);
+    autoConnect_->setObjectName(QStringLiteral("prefAutoConnect"));
     autoConnect_->setChecked(true);
 
     // Stack mode switcher: index 0 = TCP widget, index 1 = socket line
@@ -114,6 +166,82 @@ void PreferencesDialog::setupUi()
     connect(connectionMode_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             connStack, &QStackedWidget::setCurrentIndex);
 
+    // Каждое поле адреса синхронизируется с текущим владельцем сразу, а не в
+    // момент смены списка: Qt сообщает только новый индекс комбо, и прежнее
+    // значение при переключении пришлось бы писать в чужой профиль. Синхронизация
+    // на лету заодно переживает отмену окна — рабочая копия и есть правда окна.
+    connect(host_, &QLineEdit::textChanged, this, [this] { commitOwnerFields(); });
+    connect(port_, qOverload<int>(&QSpinBox::valueChanged), this,
+            [this] { commitOwnerFields(); });
+    connect(socketPath_, &QLineEdit::textChanged, this, [this] { commitOwnerFields(); });
+    connect(password_, &QLineEdit::textChanged, this, [this] { commitOwnerFields(); });
+    connect(autoConnect_, &QCheckBox::toggled, this, [this] { commitOwnerFields(); });
+    connect(connectionMode_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this] { commitOwnerFields(); });
+
+    // Смена владельца: поля переезжают на его значения. Предыдущий уже синхронен
+    // каждым из сигналов выше, поэтому терять при переключении нечего.
+    connect(ownerCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+        loadOwnerFields();
+        updateOwnerControls();
+    });
+
+    connect(profileName_, &QLineEdit::textEdited, this, [this] { commitOwnerFields(); });
+
+    // Копия текущих полей в новый профиль — способ завести его, не выдумывая
+    // адрес вручную и не теряя тот, что уже работает.
+    connect(saveProfileBtn_, &QPushButton::clicked, this, [this] {
+        commitOwnerFields();
+
+        QString name = profileName_->text().trimmed();
+        // Профили ключуются именем (`profiles/N/*`, активный — по имени), так что
+        // оно обязано быть и не повторяться; иначе выбор профиля снова стал бы
+        // лотереей «какой из двух localhost подключился».
+        if (name.isEmpty() || profileNameTaken(name, -1)) {
+            int n = profiles_.size() + 1;
+            name = tr("Profile %1").arg(n);
+            while (profileNameTaken(name, -1))
+                name = tr("Profile %1").arg(++n);
+        }
+
+        ConnectionProfile p;
+        p.name = name;
+        const QString sock = socketPath_->text().trimmed();
+        const bool socketMode = connectionMode_->currentIndex() == 1
+                                || !sock.isEmpty();
+        p.socketPath = socketMode ? sock : QString();
+        p.host = socketMode ? QString() : host_->text().trimmed();
+        p.port = port_->value();
+        p.password = password_->text();
+        p.autoConnect = autoConnect_->isChecked();
+        profiles_.append(p);
+
+        rebuildOwnerCombo(ownerComboRowFor(profiles_.size() - 1));
+        // Сигнал комбо при пересборке заглушён, поэтому переезд на нового
+        // владельца — руками: без него имя и «Delete» остались бы выключены
+        // (они включены только для профиля), и свежий профиль нельзя было ни
+        // переименовать, ни удалить, не перезаоткрыв окно.
+        loadOwnerFields();
+        updateOwnerControls();
+    });
+
+    connect(removeProfileBtn_, &QPushButton::clicked, this, [this] {
+        const int row = ownerProfileIndex();
+        if (row < 0)
+            return;
+
+        profiles_.removeAt(row);
+        // Выбор уезжает на ручные настройки: `profiles/active` на Ok пишется по
+        // этому выбору, поэтому удалённый профиль не оставит осиротевшей ссылки.
+        rebuildOwnerCombo(kManualOwnerRow);
+        // Иначе поля показали бы адрес удалённого профиля, пока владелец —
+        // «Manual settings»: Ok переписал бы настройки тем, что на глазах.
+        loadOwnerFields();
+        updateOwnerControls();
+    });
+
+    updateOwnerControls();
     innerLay->addWidget(connGroup);
 
     // ── Playback group ───────────────────────────────────────────────
@@ -564,60 +692,6 @@ void PreferencesDialog::setupUi()
 
     innerLay->addWidget(mmGroup);
 
-    // ── Profiles group ──────────────────────────────────────────────
-    auto *profGroup = new QGroupBox(tr("Connection Profiles"), this);
-    auto *profLayout = new QVBoxLayout(profGroup);
-
-    profileList_ = new QListWidget(this);
-    profileList_->setAlternatingRowColors(true);
-    profLayout->addWidget(profileList_);
-
-    auto *profBtnRow = new QHBoxLayout();
-    addProfileBtn_    = new QPushButton(tr("Add"), this);
-    removeProfileBtn_ = new QPushButton(tr("Remove"), this);
-    profBtnRow->addWidget(addProfileBtn_);
-    profBtnRow->addWidget(removeProfileBtn_);
-    profBtnRow->addStretch();
-    profLayout->addLayout(profBtnRow);
-
-    connect(addProfileBtn_, &QPushButton::clicked, this, [this] {
-        // Check if there's already an unnamed one
-        for (int i = 0; i < profiles_.size(); ++i) {
-            if (profiles_[i].name.isEmpty()) {
-                profileList_->setCurrentRow(i);
-                return;
-            }
-        }
-        ConnectionProfile p;
-        p.name = QString();   // unnamed — will be set later
-        profiles_.append(p);
-        profileList_->addItem(tr("(new profile)"));
-        profileList_->setCurrentRow(profileList_->count() - 1);
-    });
-
-    connect(removeProfileBtn_, &QPushButton::clicked, this, [this] {
-        int row = profileList_->currentRow();
-        if (row < 0 || row >= profiles_.size())
-            return;
-        profiles_.removeAt(row);
-        delete profileList_->takeItem(row);
-    });
-
-    connect(profileList_, &QListWidget::currentItemChanged,
-            this, [this](QListWidgetItem *cur, QListWidgetItem *) {
-        if (!cur)
-            return;
-        int row = profileList_->currentRow();
-        if (row < 0 || row >= profiles_.size())
-            return;
-        auto &p = profiles_[row];
-        // Inline rename on double-click is too complex for now.
-        // For now just allow editing via the connection fields below
-        // by copying profile fields into the Connection group.
-    });
-
-    innerLay->addWidget(profGroup);
-
     // ── Scroll content done — attach to scroll area ─────────────────
     scrollContent->setLayout(innerLay);
     scrollArea->setWidget(scrollContent);
@@ -684,22 +758,205 @@ void PreferencesDialog::refreshServerSettings()
     }
 }
 
+int PreferencesDialog::ownerProfileIndex() const
+{
+    // Профили идут после двух служебных пунктов, поэтому их список начинается
+    // с `kEnvironmentOwnerRow + 1`; всё, что левее, профилю не принадлежит.
+    const int row = ownerCombo_->currentIndex() - (kEnvironmentOwnerRow + 1);
+    return (row >= 0 && row < profiles_.size()) ? row : -1;
+}
+
+bool PreferencesDialog::environmentOwnerSelected() const
+{
+    return ownerCombo_->currentIndex() == kEnvironmentOwnerRow;
+}
+
+bool PreferencesDialog::profileNameTaken(const QString &name, int exceptIndex) const
+{
+    // Имя владельца зарезервировано: в `profiles/active` такое значение значит
+    // «адрес из MPD_*», и профиль с тем же именем дал бы одной записи INI два
+    // разных правила. Случайное совпадение исключает `$` в начале.
+    if (name == ConnectionTarget::environmentOwnerName())
+        return true;
+
+    for (int i = 0; i < profiles_.size(); ++i)
+        if (i != exceptIndex && profiles_[i].name == name)
+            return true;
+
+    return false;
+}
+
+void PreferencesDialog::rebuildOwnerCombo(int select)
+{
+    const int keep = select >= 0 ? select : ownerCombo_->currentIndex();
+
+    const QSignalBlocker blocker(ownerCombo_);
+    ownerCombo_->clear();
+    ownerCombo_->addItem(tr("Manual settings"));
+    // «Окружение» в списке всегда, даже когда MPD_* молчат: выбор обязан
+    // переживать перезапуск. Пропади пункт вместе с переменными — комбо уехало
+    // бы на ручные настройки, и ближайший Ok записал бы другой адрес.
+    ownerCombo_->addItem(tr("Environment"));
+    for (const auto &p : profiles_)
+        ownerCombo_->addItem(p.name.isEmpty() ? tr("(unnamed)") : p.name);
+
+    ownerCombo_->setCurrentIndex(qBound(0, keep, ownerCombo_->count() - 1));
+}
+
+void PreferencesDialog::commitOwnerFields()
+{
+    if (loadingOwner_)
+        return;   // значения в поля кладём мы сами — обратный ход не нужен
+
+    if (environmentOwnerSelected()) {
+        // Адрес принадлежит `MPD_*`, поля для него не редактируемы — но галочка
+        // «Connect automatically» наша: переменные окружения про запуск приложения
+        // ничего не говорят, и её сброс вместе с неактивными полями был бы порчей
+        // настройки, которую никто не трогал.
+        manualAutoConnect_ = autoConnect_->isChecked();
+        return;
+    }
+
+    const bool socketMode = connectionMode_->currentIndex() == 1;
+    // То же правило, что при сохранении: непустой путь сокета перекрывает
+    // host:port, поэтому в режиме TCP он пишется пустым — иначе профиль,
+    // записанный в tcp-режиме, подключался бы к сокету из скрытого поля.
+    const QString host = socketMode ? QString() : host_->text();
+    const int port = socketMode ? 0 : port_->value();
+    const QString sock = socketMode ? socketPath_->text() : QString();
+
+    const int row = ownerProfileIndex();
+    if (row < 0) {
+        manualHost_ = host;
+        manualPort_ = port;
+        manualSocketPath_ = sock;
+        manualPassword_ = password_->text();
+        manualAutoConnect_ = autoConnect_->isChecked();
+        return;
+    }
+
+    ConnectionProfile &p = profiles_[row];
+    p.host = host;
+    p.port = port;
+    p.socketPath = sock;
+    p.password = password_->text();
+    p.autoConnect = autoConnect_->isChecked();
+
+    const QString name = profileName_->text().trimmed();
+    // Пустое поле — ещё не новое имя: безымянный профиль нельзя выбрать ни
+    // здесь, ни в меню, а молча лишить его имени значило бы отключить его.
+    if (!name.isEmpty() && !profileNameTaken(name, row))
+        p.name = name;
+}
+
+void PreferencesDialog::loadOwnerFields()
+{
+    loadingOwner_ = true;
+
+    const int row = ownerProfileIndex();
+    QString host, sock, pass;
+    int port = 6600;
+    bool autoOn = true;
+
+    if (environmentOwnerSelected()) {
+        // Поля показывают то, что обещают `MPD_*` — показывают, не присваивая:
+        // значение остаётся в окружении, а право его менять у этого окна его нет.
+        const MpdEnvSettings env = mpdEnvFromEnvironment();
+        sock = env.hostFromSocket ? env.host : QString();
+        host = env.hostFromSocket ? QString() : env.host;
+        port = env.port;
+        pass = env.password;
+        // Флаг автоподключения не окружения: он общий, и показывать надо то,
+        // что стоит в настройках, а не то, что пользователь мог здесь же и снять.
+        autoOn = manualAutoConnect_;
+    } else if (row >= 0) {
+        const ConnectionProfile &p = profiles_[row];
+        host = p.host;
+        port = p.port;
+        sock = p.socketPath;
+        pass = p.password;
+        autoOn = p.autoConnect;
+    } else {
+        host = manualHost_;
+        port = manualPort_;
+        sock = manualSocketPath_;
+        pass = manualPassword_;
+        autoOn = manualAutoConnect_;
+    }
+
+    const bool socketMode = !sock.isEmpty();
+    connectionMode_->setCurrentIndex(socketMode ? 1 : 0);
+    host_->setText(host);
+    port_->setValue(port > 0 ? port : 6600);
+    socketPath_->setText(sock);
+    password_->setText(pass);
+    autoConnect_->setChecked(autoOn);
+
+    profileName_->setText(row >= 0 ? profiles_[row].name : QString());
+
+    loadingOwner_ = false;
+}
+
+void PreferencesDialog::updateOwnerControls()
+{
+    const bool profile = ownerProfileIndex() >= 0;
+    profileName_->setEnabled(profile);
+    removeProfileBtn_->setEnabled(profile);
+    profileName_->setToolTip(profile
+        ? tr("Renaming keeps this profile selected — the active link follows the name")
+        : tr("Type a name, then “Save as new profile” to keep the address above as a profile"));
+
+    // Хозяин адреса — окружение: поля адреса не редактируемы. Правка, которую Ok
+    // всё равно выбросит, была бы обещанием, а галочка автоподключения остаётся
+    // живой — она не про адрес.
+    const bool env = environmentOwnerSelected();
+    connectionMode_->setEnabled(!env);
+    host_->setEnabled(!env);
+    port_->setEnabled(!env);
+    socketPath_->setEnabled(!env);
+    password_->setEnabled(!env);
+    // Подсказка — на включённом виджете: Qt не показывает всплывающие подсказки
+    // у выключенных, поэтому вешать её на само поле бессмысленно.
+    ownerCombo_->setToolTip(env
+        ? tr("MPD_HOST / MPD_PORT / MPD_PASSWORD own this address — right now %1. "
+             "Pick “Manual settings” or a profile above to edit the fields.")
+               .arg(ConnectionTarget::describeEnvironment())
+        : QString());
+}
+
 void PreferencesDialog::loadFromConfig()
 {
     auto &cfg = Config::instance();
 
-    const QString sock = cfg.socketPath();
-    if (!sock.isEmpty()) {
-        connectionMode_->setCurrentIndex(1);  // Unix socket
-        socketPath_->setText(sock);
-    } else {
-        connectionMode_->setCurrentIndex(0);  // TCP
-        host_->setText(cfg.host());
-        port_->setValue(cfg.port() > 0 ? cfg.port() : 6600);
-    }
+    // Ручные настройки — в рабочую копию, а не прямо в поля: поля покажут того
+    // владельца, который выбран, и без копии правка профиля съела бы их.
+    manualHost_ = cfg.host();
+    manualPort_ = cfg.port();
+    manualSocketPath_ = cfg.socketPath();
+    manualPassword_ = cfg.password();
+    manualAutoConnect_ = cfg.autoConnect();
 
-    password_->setText(cfg.password());
-    autoConnect_->setChecked(cfg.autoConnect());
+    profiles_ = cfg.profiles();
+    // Хозяин адреса читается через ConnectionTarget: там живёт и осиротевшая
+    // ссылка (профиль удалили или переименовали в INI руками — не выбор), и
+    // владелец «окружение» по умолчанию. Окно обязано показать того же хозяина,
+    // чей адрес подключён сейчас, иначе первый же Ok переписал бы настройки на
+    // другой адрес.
+    const QString active = ConnectionTarget().activeProfile();
+    int select = kManualOwnerRow;
+    if (active == ConnectionTarget::environmentOwnerName()) {
+        select = kEnvironmentOwnerRow;
+    } else {
+        for (int i = 0; i < profiles_.size(); ++i) {
+            if (profiles_[i].name == active && !active.isEmpty()) {
+                select = ownerComboRowFor(i);
+                break;
+            }
+        }
+    }
+    rebuildOwnerCombo(select);
+    loadOwnerFields();
+    updateOwnerControls();
     stopOnExit_->setChecked(cfg.stopOnExit());
     startHidden_->setChecked(cfg.startHidden());
     startMinimized_->setChecked(cfg.startMinimized());
@@ -805,12 +1062,7 @@ void PreferencesDialog::loadFromConfig()
     metadataLocal_->setChecked(cfg.metadataLocal());
     metadataOnline_->setChecked(cfg.metadataOnline());
 
-    // Profiles
-    profiles_ = cfg.profiles();
-    profileList_->clear();
-    for (const auto &p : profiles_) {
-        profileList_->addItem(p.name.isEmpty() ? tr("(unnamed)") : p.name);
-    }
+    // Профили загружены выше, вместе с выбором владельца адреса.
 
     // Multimedia keys — global hotkeys toggle
     globalHotkeysEnabled_->setChecked(cfg.globalHotkeysEnabled());
@@ -896,7 +1148,12 @@ QStringList PreferencesDialog::problems() const
     const bool fromEnv = !env.host.isEmpty() || env.port > 0
                       || !env.password.isEmpty();
 
-    if (connectionMode_->currentIndex() == 1)
+    // Под владельцем «окружение» адресные поля не редактируемы и на Ok не
+    // сохраняются вовсе: придираться к значениям, которые это окно ни во что не
+    // пишет, — шум, а не претензия.
+    const bool addressIsOurs = !environmentOwnerSelected();
+
+    if (addressIsOurs && connectionMode_->currentIndex() == 1)
     {
         const QString path = socketPath_->text();
         if (path.trimmed().isEmpty())
@@ -911,7 +1168,7 @@ QStringList PreferencesDialog::problems() const
                  !bad.isEmpty())
             why << bad;
     }
-    else
+    else if (addressIsOurs)
     {
         const QString h = host_->text();
         const int colon = h.indexOf(QLatin1Char(':'));
@@ -982,20 +1239,38 @@ void PreferencesDialog::accept()
 
     auto &cfg = Config::instance();
 
-    if (connectionMode_->currentIndex() == 1) {
-        // Unix socket mode — save socket path, clear host:port
-        cfg.setSocketPath(socketPath_->text());
-        cfg.setHost(QString());   // clear TCP fields
-        cfg.setPort(0);
-    } else {
-        // TCP mode — save host:port, clear socket path
-        cfg.setHost(host_->text());
-        cfg.setPort(port_->value());
-        cfg.setSocketPath(QString());
-    }
+    // Профили — до адреса: `profiles/active` пишется по выбранному владельцу, а
+    // имя к тому моменту уже должно быть настояшим (пустое поле — не имя).
+    commitOwnerFields();
+    for (auto &p : profiles_) {
+        if (!p.name.isEmpty())
+            continue;
 
-    cfg.setPassword(password_->text());
-    cfg.setAutoConnect(autoConnect_->isChecked());
+        int n = profiles_.size() + 1;
+        p.name = tr("Profile %1").arg(n);
+        while (profileNameTaken(p.name, -1))
+            p.name = tr("Profile %1").arg(++n);
+    }
+    cfg.setProfiles(profiles_);
+    // Ссылка на профиль всегда берётся из реального списка, а не сохраняется
+    // прежней строкой: раньше удаление или переименование оставляли
+    // `profiles/active` указывающим в никуда, и автоподключение молчало.
+    const int owner = ownerProfileIndex();
+    QString chosen;
+    if (environmentOwnerSelected())
+        chosen = ConnectionTarget::environmentOwnerName();
+    else if (owner >= 0)
+        chosen = profiles_[owner].name;
+    cfg.setActiveProfile(chosen);
+
+    // Ручные настройки — из рабочей копии, а не из полей: поля сейчас могут
+    // показывать адрес выбранного профиля, и сохранить его ещё раз в host/port
+    // значило бы испортить то, что пользователь не трогал.
+    cfg.setSocketPath(manualSocketPath_);
+    cfg.setHost(manualHost_);
+    cfg.setPort(manualPort_);
+    cfg.setPassword(manualPassword_);
+    cfg.setAutoConnect(manualAutoConnect_);
     cfg.setStopOnExit(stopOnExit_->isChecked());
     cfg.setStartHidden(startHidden_->isChecked());
     cfg.setStartMinimized(startMinimized_->isChecked());
@@ -1074,14 +1349,6 @@ void PreferencesDialog::accept()
         cfg.setMetadataLocal(metadataLocal_->isChecked());
         cfg.setMetadataOnline(metadataOnline_->isChecked());
     }
-
-    // Profiles — sync names back from list widget
-    for (int i = 0; i < profiles_.size(); ++i) {
-        QListWidgetItem *item = profileList_->item(i);
-        if (item && profiles_[i].name.isEmpty())
-            profiles_[i].name = item->text();
-    }
-    cfg.setProfiles(profiles_);
 
     // Multimedia keys — collect from combo boxes.
     // Save bindings FIRST, then the master toggle — setMediaKeyBindings used to

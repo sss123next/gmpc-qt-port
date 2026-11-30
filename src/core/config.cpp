@@ -382,6 +382,10 @@ QString Config::activeProfile() const
     { return s_.value("profiles/active", "").toString(); }
 void Config::setActiveProfile(const QString &name)
     { s_.setValue("profiles/active", name); }
+bool Config::hasActiveProfile() const
+    { return s_.contains("profiles/active"); }
+void Config::clearActiveProfile()
+    { s_.remove("profiles/active"); }
 
 // ── Preferences dialog ────────────────────────────────────────────────────
 int Config::preferencesWidth() const

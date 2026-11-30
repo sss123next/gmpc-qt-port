@@ -22,10 +22,13 @@ public:
 
     /// Refresh displayed info from a fresh MPD status snapshot.
     void updateStatus(const Connection::Status &s);
-    /// Set the connection indicator to "connected" (green).
-    void showConnected();
-    /// Set the connection indicator to "disconnected" (red).
-    void showDisconnected();
+    /** @brief Set the connection indicator to "connected" (green).
+     *  @param target  адрес, к которому подключились; пусто — просто «Connected». */
+    void showConnected(const QString &target = QString());
+    /** @brief Set the connection indicator to "disconnected" (red).
+     *  @param detail  что происходит, пока красным: «Retrying…», когда ведём
+     *         backoff, — иначе разрыв неотличим от выключенного автоподключения. */
+    void showDisconnected(const QString &detail = QString());
     /** @brief Say whether the player's files are on this machine.
      *
      *  Стоит рядом с индикатором подключения, а не в настройках: от этого зависит,

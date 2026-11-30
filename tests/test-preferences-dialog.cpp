@@ -21,6 +21,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -30,6 +31,7 @@
 
 #include "gui/preferences-dialog.h"
 #include "core/config.h"
+#include "core/connection-target.h"
 #include "core/connection.h"
 #include "core/mpd-commands.h"
 
@@ -51,7 +53,62 @@ static void resetConfig()
     cfg.setAutoConnect(true);
     cfg.setStopOnExit(false);
     cfg.setStartHidden(false);
+    // Профили — часть адреса: без очистки кейсы ловили бы настоящие профили
+    // машины, на которой крутится тест (список владельцев строится по ним).
+    cfg.setProfiles({});
+    cfg.setActiveProfile(QString());
     cfg.sync();
+}
+
+// ── Поля группы Connection ───────────────────────────────────────────────────
+//
+// Только по objectName. Искать «первый QComboBox/QLineEdit в окне» было можно,
+// пока над полями адреса ничего не было; список владельцев сел выше и украл
+// у таких поисков и режим, и хост.
+
+static QComboBox *modeCombo(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QComboBox *>(QStringLiteral("prefMode"));
+}
+
+static QComboBox *ownerCombo(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QComboBox *>(QStringLiteral("prefOwner"));
+}
+
+static QLineEdit *hostField(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QLineEdit *>(QStringLiteral("prefHost"));
+}
+
+static QSpinBox *portField(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QSpinBox *>(QStringLiteral("prefPort"));
+}
+
+static QLineEdit *socketField(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QLineEdit *>(QStringLiteral("prefSocket"));
+}
+
+static QLineEdit *passwordField(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QLineEdit *>(QStringLiteral("prefPassword"));
+}
+
+static QCheckBox *autoConnectBox(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QCheckBox *>(QStringLiteral("prefAutoConnect"));
+}
+
+static QLineEdit *profileNameField(PreferencesDialog &dlg)
+{
+    return dlg.findChild<QLineEdit *>(QStringLiteral("prefProfileName"));
+}
+
+static QPushButton *profileButton(PreferencesDialog &dlg, const char *name)
+{
+    return dlg.findChild<QPushButton *>(QString::fromLatin1(name));
 }
 
 TEST_CASE("PreferencesDialog is a QDialog")
@@ -65,7 +122,7 @@ TEST_CASE("PreferencesDialog has connection mode combo")
 {
     resetConfig();
     PreferencesDialog dlg;
-    auto *combo = dlg.findChild<QComboBox *>();
+    auto *combo = modeCombo(dlg);
     REQUIRE(combo != nullptr);
     CHECK_EQ(combo->count(), 2);  // TCP, Unix socket
 }
@@ -74,8 +131,8 @@ TEST_CASE("PreferencesDialog has host and port widgets")
 {
     resetConfig();
     PreferencesDialog dlg;
-    CHECK(dlg.findChild<QLineEdit *>() != nullptr);     // host
-    CHECK(dlg.findChild<QSpinBox *>() != nullptr);      // port
+    CHECK(hostField(dlg) != nullptr);
+    CHECK(portField(dlg) != nullptr);
 }
 
 TEST_CASE("PreferencesDialog has Ok/Cancel buttons")
@@ -102,7 +159,7 @@ TEST_CASE("PreferencesDialog loads config defaults")
 {
     resetConfig();
     PreferencesDialog dlg;
-    auto *combo = dlg.findChild<QComboBox *>();
+    auto *combo = modeCombo(dlg);
     REQUIRE(combo != nullptr);
     // default config has no socketPath, so TCP mode (index 0)
     CHECK_EQ(combo->currentIndex(), 0);
@@ -117,7 +174,7 @@ TEST_CASE("PreferencesDialog reads socketPath from config")
     cfg.sync();
 
     PreferencesDialog dlg;
-    auto *combo = dlg.findChild<QComboBox *>();
+    auto *combo = modeCombo(dlg);
     REQUIRE(combo != nullptr);
     CHECK_EQ(combo->currentIndex(), 1);  // Unix socket mode
 }
@@ -130,8 +187,8 @@ TEST_CASE("PreferencesDialog accept saves TCP settings")
     PreferencesDialog dlg;
 
     // Modify TCP fields
-    auto *host = dlg.findChild<QLineEdit *>("prefHost");
-    auto *port = dlg.findChild<QSpinBox *>();
+    auto *host = hostField(dlg);
+    auto *port = portField(dlg);
     REQUIRE(host != nullptr);
     REQUIRE(port != nullptr);
     host->setText("mpd.example.com");
@@ -159,21 +216,11 @@ TEST_CASE("PreferencesDialog accept saves socket path")
     PreferencesDialog dlg;
 
     // Switch to socket mode and set path
-    auto *combo = dlg.findChild<QComboBox *>();
+    auto *combo = modeCombo(dlg);
     REQUIRE(combo != nullptr);
     combo->setCurrentIndex(1);
 
-    auto *socketLine = dlg.findChild<QLineEdit *>("", Qt::FindChildrenRecursively);
-    // The first QLineEdit is host_, second is password_, third is socketPath_.
-    // Better: find the socket path by placeholder
-    auto lines = dlg.findChildren<QLineEdit *>();
-    QLineEdit *sockLine = nullptr;
-    for (auto *l : lines) {
-        if (l->placeholderText().contains("sock", Qt::CaseInsensitive)) {
-            sockLine = l;
-            break;
-        }
-    }
+    QLineEdit *sockLine = socketField(dlg);
     REQUIRE(sockLine != nullptr);
     sockLine->setText("/run/mpd/socket");
 
@@ -633,12 +680,6 @@ static QCheckBox *checkBox(PreferencesDialog &dlg, const QString &needle)
     return nullptr;
 }
 
-/// Первый QComboBox — переключатель TCP / Unix socket (тот же приём выше по файлу).
-static QComboBox *modeCombo(PreferencesDialog &dlg)
-{
-    return dlg.findChild<QComboBox *>();
-}
-
 /** @brief Окно в состоянии, где жаловаться не на что.
  *
  *  `resetConfig()` приводит не все ключи — прокси, каталог M3U и трей он не
@@ -1019,6 +1060,343 @@ TEST_CASE("Галка меню «Server» в трее читает настро�
 
     cfg.setTrayServerMenu(true);
     cfg.sync();   // чужую машину с выключенным меню не оставляем
+}
+
+// ── Владелец адреса: профили ────────────────────────────────────────────────
+//
+// Раньше профили были отдельным списком, чьи поля не читал никто: «Add» плодил
+// запись, «Delete» её убирала, а подключение жило ручными настройками. Кейсы
+// ниже держат ровно то, что делало профили бесполезными: адрес поля берут у
+// выбранного владельца, Ok пишет выбранный профиль в profiles/active, а удаление
+// не оставляет ссылку на несуществующий профиль.
+
+TEST_CASE("Владелец адреса по умолчанию — ручные настройки")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    PreferencesDialog dlg;
+
+    CHECK_EQ(ownerCombo(dlg)->currentIndex(), 0);
+    CHECK_EQ(ownerCombo(dlg)->itemText(0), "Manual settings");
+    CHECK_FALSE(profileNameField(dlg)->isEnabled());
+    CHECK_FALSE(profileButton(dlg, "prefProfileDelete")->isEnabled());
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+}
+
+TEST_CASE("Save as profile забирает поля и становится владельцем")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    Config::instance().setPort(6600);
+    PreferencesDialog dlg;
+
+    hostField(dlg)->setText("10.0.0.7");
+    portField(dlg)->setValue(6611);
+    passwordField(dlg)->setText("sesame");
+    profileNameField(dlg)->setText("Work");
+    profileButton(dlg, "prefProfileSave")->click();
+    // Владелец переключился на нового, поля и имя переехали вместе с ним:
+    // иначе свежий профиль нельзя было ни переименовать, ни удалить.
+    CHECK_EQ(ownerCombo(dlg)->currentText(), "Work");
+    CHECK_EQ(profileNameField(dlg)->text(), "Work");
+    CHECK(profileNameField(dlg)->isEnabled());
+    CHECK(profileButton(dlg, "prefProfileDelete")->isEnabled());
+
+    dlg.accept();
+    const QList<ConnectionProfile> saved = Config::instance().profiles();
+    REQUIRE(saved.size() == 1);
+    CHECK_EQ(saved[0].name, "Work");
+    CHECK_EQ(saved[0].host, "10.0.0.7");
+    CHECK_EQ(saved[0].port, 6611);
+    CHECK_EQ(saved[0].password, "sesame");
+    CHECK_EQ(Config::instance().activeProfile(), "Work");
+    // Адрес, введённый до «Save as», остаётся и в ручных настройках: на момент
+    // правки поля принадлежали им, а «Save as» копирует адрес в профиль, но не
+    // отменяет уже сделанную правку. То, что правка при профиле-владельце ручные
+    // настройки не трогает, — у следующего кейса.
+    CHECK_EQ(Config::instance().host(), "10.0.0.7");
+}
+
+TEST_CASE("правка при активном профиле не трогает ручные настройки")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    ConnectionProfile work;
+    work.name = "Work";
+    work.host = "10.0.0.7";
+    work.port = 6611;
+    Config::instance().setProfiles({work});
+    Config::instance().setActiveProfile("Work");
+
+    {
+        PreferencesDialog dlg;
+        CHECK_EQ(ownerCombo(dlg)->currentText(), "Work");
+        CHECK_EQ(hostField(dlg)->text(), "10.0.0.7");
+        CHECK_EQ(portField(dlg)->value(), 6611);
+        CHECK(profileNameField(dlg)->isEnabled());
+
+        hostField(dlg)->setText("192.168.0.9");
+        dlg.accept();
+    }
+    {
+        PreferencesDialog dlg;
+        REQUIRE(Config::instance().profiles().size() == 1);
+        CHECK_EQ(Config::instance().profiles()[0].host, "192.168.0.9");
+        CHECK_EQ(Config::instance().activeProfile(), "Work");
+        CHECK_EQ(Config::instance().host(), "manual.example");
+        // Переключение на ручной режим показывает ручной адрес, а не профиль.
+        ownerCombo(dlg)->setCurrentIndex(0);
+        CHECK_EQ(hostField(dlg)->text(), "manual.example");
+    }
+}
+
+TEST_CASE("переключение владельца сохраняет оба адреса")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    Config::instance().setPort(6600);
+    ConnectionProfile home;
+    home.name = "Home";
+    home.host = "192.168.0.5";
+    home.port = 6680;
+    Config::instance().setProfiles({home});
+
+    PreferencesDialog dlg;
+    // Профиль ищется по имени, а не по индексу: ниже списка служебных владельцев
+    // стал больше, и цифры поехали бы по всем кейсам разом.
+    QComboBox *owners = ownerCombo(dlg);
+    owners->setCurrentIndex(0);
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+    owners->setCurrentIndex(owners->findText(QStringLiteral("Home")));
+    CHECK_EQ(hostField(dlg)->text(), "192.168.0.5");
+    owners->setCurrentIndex(0);
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+    dlg.accept();
+    CHECK_EQ(Config::instance().profiles()[0].host, "192.168.0.5");
+    CHECK_EQ(Config::instance().host(), "manual.example");
+}
+
+TEST_CASE("переименование активного профиля сохраняет ссылку")
+{
+    resetConfig();
+    ConnectionProfile work;
+    work.name = "Work";
+    work.host = "10.0.0.7";
+    Config::instance().setProfiles({work});
+    Config::instance().setActiveProfile("Work");
+
+    PreferencesDialog dlg;
+    profileNameField(dlg)->setText("Studio");
+    dlg.accept();
+    CHECK_EQ(Config::instance().profiles()[0].name, "Studio");
+    CHECK_EQ(Config::instance().activeProfile(), "Studio");
+}
+
+TEST_CASE("удаление активного профиля возвращает к ручным настройкам")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    ConnectionProfile work;
+    work.name = "Work";
+    work.host = "10.0.0.7";
+    Config::instance().setProfiles({work});
+    Config::instance().setActiveProfile("Work");
+
+    PreferencesDialog dlg;
+    CHECK_EQ(ownerCombo(dlg)->currentText(), "Work");
+    profileButton(dlg, "prefProfileDelete")->click();
+    CHECK_EQ(ownerCombo(dlg)->currentIndex(), 0);
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+    dlg.accept();
+
+    CHECK(Config::instance().profiles().isEmpty());
+    // Осиротевшая ссылка — та болезнь, из-за которой профиль «не выбирался»:
+    // active обязан стать пустым, а не указывать на удалённое имя.
+    CHECK(Config::instance().activeProfile().isEmpty());
+    CHECK_EQ(Config::instance().host(), "manual.example");
+}
+
+TEST_CASE("активный профиль при открывании перетягивает поля на себя")
+{
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    ConnectionProfile work;
+    work.name = "Work";
+    work.host = "10.0.0.7";
+    work.port = 6611;
+    work.socketPath = "/tmp/work.mpd";
+    work.autoConnect = true;
+    Config::instance().setProfiles({work});
+    Config::instance().setActiveProfile("Work");
+
+    PreferencesDialog dlg;
+    CHECK_EQ(ownerCombo(dlg)->currentText(), "Work");
+    // Сокет профиля важнее его же host:port — как при подключении.
+    CHECK_EQ(modeCombo(dlg)->currentIndex(), 1);
+    CHECK_EQ(socketField(dlg)->text(), "/tmp/work.mpd");
+    CHECK(autoConnectBox(dlg)->isChecked());
+    // Профиль перетянул и адрес, и ручной буфер: ручной режим остался прежним.
+    ownerCombo(dlg)->setCurrentIndex(0);
+    CHECK_EQ(modeCombo(dlg)->currentIndex(), 0);
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+}
+
+// ── Владелец «окружение» ────────────────────────────────────────────────────
+//
+// Адрес из MPD_HOST/MPD_PORT/MPD_PASSWORD и раньше работал, но только как
+// доводка: непустые ручные настройки его перекрывали, а в окне о его
+// существовании не было сказано ни слова — нельзя было ни включить его, ни
+// понять, почему введённый адрес игнорируется. Кейсы ниже держат три вещи:
+// пункт есть всегда, поля под ним неактивны, и Ok не пишет то, чем окно не
+// владеет.
+
+TEST_CASE("пункт «Environment» есть всегда, даже когда MPD_* молчат")
+{
+    OwnMpdEnv env;
+    resetConfig();
+    PreferencesDialog dlg;
+
+    QComboBox *owners = ownerCombo(dlg);
+    REQUIRE(owners != nullptr);
+    CHECK_EQ(owners->itemText(1), "Environment");
+    CHECK_EQ(owners->count(), 2);        // профилей нет — остались два служебных пункта
+    CHECK_EQ(owners->currentIndex(), 0); // resetConfig выбрал ручные настройки
+
+    // Пока владелец не «окружение», поля живые: пункт сам собой не выбирается.
+    CHECK(modeCombo(dlg)->isEnabled());
+    CHECK(hostField(dlg)->isEnabled());
+    CHECK(portField(dlg)->isEnabled());
+    CHECK(passwordField(dlg)->isEnabled());
+}
+
+TEST_CASE("MPD_* владеют адресом, только если владельца не выбирали")
+{
+    OwnMpdEnv env;
+    env.host("mpd.internal");
+    env.port("10088");
+    resetConfig();
+    Config::instance().setHost("manual.example");
+
+    {
+        // resetConfig записал `profiles/active` пустой строкой — это выбор,
+        // а не молчание (Ok в окне пишет ручные настройки именно так). Ручная
+        // правка адреса не должна вдруг возвращать власть MPD_HOST.
+        PreferencesDialog dlg;
+        CHECK_EQ(ownerCombo(dlg)->currentIndex(), 0);
+        CHECK_EQ(hostField(dlg)->text(), "manual.example");
+    }
+
+    Config::instance().clearActiveProfile();
+    CHECK_FALSE(Config::instance().hasActiveProfile());
+    {
+        PreferencesDialog dlg;
+        CHECK_EQ(ownerCombo(dlg)->currentText(), "Environment");
+        // Окно показывает того же хозяина, чей адрес подключён, — иначе первый
+        // же Ok переписал бы настройки на адрес, которого пользователь не выбирал.
+        CHECK_EQ(hostField(dlg)->text(), "mpd.internal");
+        CHECK_EQ(portField(dlg)->value(), 10088);
+    }
+}
+
+TEST_CASE("под «окружением» поля адреса неактивны, галка автоподключения живая")
+{
+    OwnMpdEnv env;
+    env.host("mpd.internal");
+    env.port("10088");
+    qputenv("MPD_PASSWORD", "sesame");
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    Config::instance().clearActiveProfile();
+
+    PreferencesDialog dlg;
+    ownerCombo(dlg)->setCurrentIndex(1);      // «Environment»
+
+    CHECK_FALSE(modeCombo(dlg)->isEnabled());
+    CHECK_FALSE(hostField(dlg)->isEnabled());
+    CHECK_FALSE(portField(dlg)->isEnabled());
+    CHECK_FALSE(socketField(dlg)->isEnabled());
+    CHECK_FALSE(passwordField(dlg)->isEnabled());
+    // Имя и «Удалить» касаются профилей; при окружении их нет ни для чего.
+    CHECK_FALSE(profileNameField(dlg)->isEnabled());
+    CHECK_FALSE(profileButton(dlg, "prefProfileDelete")->isEnabled());
+    // Автоподключение — не адрес: MPD_* про запуск приложения молчат.
+    CHECK(autoConnectBox(dlg)->isEnabled());
+
+    // Поля показывают то, что обещают переменные, — показывают, не присваивая.
+    CHECK_EQ(hostField(dlg)->text(), "mpd.internal");
+    CHECK_EQ(portField(dlg)->value(), 10088);
+    CHECK_EQ(passwordField(dlg)->text(), "sesame");
+
+    // И обратно: ручные настройки снова редактируемы, со своим адресом.
+    ownerCombo(dlg)->setCurrentIndex(0);
+    CHECK(hostField(dlg)->isEnabled());
+    CHECK(modeCombo(dlg)->isEnabled());
+    CHECK_EQ(hostField(dlg)->text(), "manual.example");
+}
+
+TEST_CASE("Ok под «окружением» пишет владельца, а не поля адреса")
+{
+    OwnMpdEnv env;
+    env.host("mpd.internal");
+    resetConfig();
+    Config::instance().setHost("manual.example");
+    Config::instance().setPort(6611);
+    Config::instance().setPassword("manual-pass");
+    Config::instance().sync();
+
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    ownerCombo(dlg)->setCurrentIndex(1);
+
+    // Запись в неактивное поле — то, что сделала бы программа (Qt пользователю
+    // его не даст): в ручные настройки значение уйти не должно, адрес не наш.
+    hostField(dlg)->setText("typed.example");
+    autoConnectBox(dlg)->setChecked(false);
+    dlg.accept();
+
+    CHECK_EQ(Config::instance().activeProfile(),
+             ConnectionTarget::environmentOwnerName());
+    CHECK_EQ(Config::instance().host(), "manual.example");
+    CHECK_EQ(Config::instance().port(), 6611);
+    CHECK_EQ(Config::instance().password(), "manual-pass");
+    CHECK(Config::instance().profiles().isEmpty());
+    CHECK_FALSE(Config::instance().autoConnect());   // галка была наша — её и записали
+
+    Config::instance().setActiveProfile(QString());
+    Config::instance().setAutoConnect(true);
+    Config::instance().sync();   // чужую машину с «окружением» вместо адреса не оставляем
+}
+
+TEST_CASE("под «окружением» пустые поля адреса — не претензия")
+{
+    OwnMpdEnv env;      // переменные молчат: поля под этим владельцем пустые
+    resetConfig();
+    PreferencesDialog dlg;
+    makeSane(dlg);
+    ownerCombo(dlg)->setCurrentIndex(1);
+
+    // Пустое поле — не безумное значение: окно его не сохраняло бы, и роптать на
+    // значения, которые здесь не правятся, — шум вместо диагноза.
+    CHECK(dlg.problems().isEmpty());
+}
+
+TEST_CASE("зарезервированное имя владельца профилем не станет")
+{
+    OwnMpdEnv env;
+    resetConfig();
+    PreferencesDialog dlg;
+    hostField(dlg)->setText("10.0.0.7");
+    profileNameField(dlg)->setText(ConnectionTarget::environmentOwnerName());
+    profileButton(dlg, "prefProfileSave")->click();
+    dlg.accept();
+
+    const QList<ConnectionProfile> saved = Config::instance().profiles();
+    REQUIRE(saved.size() == 1);
+    // Имя заменено: `profiles/active` с таким значением значит «адрес из MPD_*»,
+    // и профиль-тёзка дал бы одной записи INI два разных смысла.
+    CHECK(saved[0].name != ConnectionTarget::environmentOwnerName());
+    CHECK_FALSE(saved[0].name.isEmpty());
+    CHECK_EQ(Config::instance().activeProfile(), saved[0].name);
 }
 
 int main(int argc, char *argv[])

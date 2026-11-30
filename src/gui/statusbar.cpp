@@ -120,15 +120,22 @@ void StatusBar::setStream(bool streaming)
     stream_ = streaming;
 }
 
-void StatusBar::showConnected()
+void StatusBar::showConnected(const QString &target)
 {
-    connLabel_->setText(tr("Connected"));
+    // Адрес рядом со словом «Connected»: на машине с несколькими серверами
+    // «Connected» без «куда» не отличает подключение к нужному от подключения
+    // к дефолтному localhost:6600.
+    connLabel_->setText(target.isEmpty() ? tr("Connected")
+                                         : tr("Connected to %1").arg(target));
     connLabel_->setStyleSheet("color: #006600;");
 }
 
-void StatusBar::showDisconnected()
+void StatusBar::showDisconnected(const QString &detail)
 {
-    connLabel_->setText(tr("Disconnected"));
+    // Ждущий переподключение таймер — не «тишина», а «чиним»: без этой строки
+    // пользователь не отличил бы потерянный сервер от выключенного автоподключения.
+    connLabel_->setText(detail.isEmpty() ? tr("Disconnected")
+                                         : tr("Disconnected — %1").arg(detail));
     connLabel_->setStyleSheet("color: #cc0000;");
     // Прежний вердикт относится к оборванному подключению: на новом будет своя проба.
     localityLabel_->hide();

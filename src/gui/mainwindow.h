@@ -53,7 +53,7 @@ class CoverWidget;
 class SongInfo;
 class VolumeWidget;
 class MprisPlayer;
-struct MpdResolvedSettings;
+class ConnectionTarget;
 class IdleWatcher;
 class QueueSync;
 class ServerInfoLoader;
@@ -156,11 +156,17 @@ private:
     void setupCentralArea();
     void setupBrowserTabs();
     void connectSignals();
+    /// Стартовое автоподключение: задержка повтор + намерение из настроек.
     void tryAutoConnect();
-    /// Opens the connection described by already-resolved settings.
-    void connectWith(const MpdResolvedSettings &r);
 
     Connection *conn_ = nullptr;
+    /** @brief Намерение подключения: чей адрес действителен (активный профиль
+     *         или ручные настройки) и когда из-за его смены пора переподключаться.
+     *
+     *  Единственный читатель `Config::host()/profiles()/activeProfile()` в
+     *  интерфейсе: раньше эти значения читали три места и расходились на первой
+     *  же смене профиля (см. core/connection-target.h). */
+    ConnectionTarget *target_ = nullptr;
     MpdCommands *cmds_ = nullptr;
     /// Слушатель событий MPD на отдельном соединении (см. core/idle-watcher.h).
     IdleWatcher *idle_ = nullptr;

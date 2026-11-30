@@ -304,9 +304,22 @@ public:
     /** @brief Save all profiles (replaces the full list). */
     void setProfiles(const QList<ConnectionProfile> &list);
 
-    /** @brief Name of the currently active profile (empty = manual). */
+    /** @brief Имя активного профиля; пусто — адрес дают ручные настройки.
+     *
+     *  Резервное значение `ConnectionTarget::environmentOwnerName()` — не имя
+     *  профиля, а владелец адреса из `MPD_*`.
+     */
     QString activeProfile() const;
     void setActiveProfile(const QString &name);
+    /** @brief Был ли выбор владельца вообще: ключ `profiles/active` присутствует.
+     *
+     *  «Ключа нет» и «ключ пустой» — состояния разные: пустое значение записывает
+     *  Ok в настройках, выбирая ручные настройки осознанно, а отсутствие ключа
+     *  значит, что пользователь владельца не касался.
+     */
+    bool hasActiveProfile() const;
+    /// Забыть выбор владельца, вернув состояние «никто не выбирал».
+    void clearActiveProfile();
 
     // ── Preferences dialog ──────────────────────────────────────────
     int preferencesWidth() const;

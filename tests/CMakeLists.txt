@@ -28,6 +28,7 @@ endfunction()
 add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/core/config.cpp
     ${CMAKE_SOURCE_DIR}/src/core/connection.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/connection-target.cpp
     ${CMAKE_SOURCE_DIR}/src/core/media-source.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-error.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-endpoint.cpp
@@ -375,6 +376,26 @@ target_link_libraries(test-queue-diff PRIVATE testcore Qt6::Core Qt6::Test
     doctest::doctest PkgConfig::LIBMPDCLIENT)
 target_include_directories(test-queue-diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-queue-diff COMMAND test-queue-diff)
+
+# ── Владелец адреса MPD: резолвинг, выбор профиля, переподключение ───────────
+# Адрес читается и из QSettings, и из MPD_* — и то, и другое обвязка выносит из
+# окружения машины (connection-fixture.h), иначе сохранённый профиль разработчика
+# или MPD_HOST из его shell переписывают половину ожиданий. Разрешение проверяется
+# без сокета, переподключение — на настоящем: момент «сервера нет» / «сервер есть»
+# выбирает тест, дождаться его иначе было бы нечем.
+
+add_executable(test-connection-target test-connection-target.cpp)
+target_link_libraries(test-connection-target PRIVATE testcore Qt6::Core
+    doctest::doctest PkgConfig::LIBMPDCLIENT)
+target_include_directories(test-connection-target PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-connection-target COMMAND test-connection-target)
+
+add_executable(test-connection-reconnect test-connection-reconnect.cpp)
+target_link_libraries(test-connection-reconnect PRIVATE testcore Qt6::Core Qt6::Test
+    doctest::doctest PkgConfig::LIBMPDCLIENT)
+target_include_directories(test-connection-reconnect PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-connection-reconnect COMMAND test-connection-reconnect)
+set_tests_properties(test-connection-reconnect PROPERTIES TIMEOUT 180)
 
 # ── Команды двойного клика (7.3): play_path / findadd / load / playlistdelete ─
 # Без сервера кейсы лишь сообщают о пропуске; мутационные требуют одноразовый
