@@ -9,11 +9,62 @@
 #include "core/config.h"
 #include "tools/mem.h"
 
+#include <QEvent>
+
 BrowserStack::BrowserStack(QStackedWidget *stack, QObject *parent)
     : QObject(parent), stack_(stack)
 {
     connect(stack_, &QStackedWidget::currentChanged, this,
             [this](int index) { switchActiveTo(browserAt(index)); });
+
+    // Окно, убранное в трей, стек вкладок не двигает: `currentChanged` молчит,
+    // активная страница так и считается открытой, хотя на экране её нет уже
+    // полчаса. Страница о своём скрытии узнаёт только по `isVisible()`, и
+    // `NowPlaying` на время отсутствия окна копит отложенную работу
+    // (`needCover_`), а выполнить её должен в `onActivate()` — которого при
+    // возврате из трея никто не звал. Мини-плеер тем временем обновлялся, так что
+    // в окно возвращалась вчерашняя обложка с вчерашними тегами.
+    //
+    // Фильтр на самом стеке, а не на MainWindow: Qt раздаёт Show/Hide верхнего
+    // окна всем вложенным виджетам, а переключение вкладок сам стек не скрывает
+    // (прячутся только его дети) — то есть лишних событий у этого слушателя нет.
+    stack_->installEventFilter(this);
+}
+
+bool BrowserStack::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == stack_
+        && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        syncWithWindow();
+    return QObject::eventFilter(watched, event);
+}
+
+bool BrowserStack::shownOnScreen() const
+{
+    if (!stack_)
+        return false;
+    // Свёрнутое окно Qt считает видимым: скрыт ярлык, а не `hidden`-флаг виджета.
+    // Это то, что нужно: сворачивание ничего не сбрасывает — страницы в этот
+    // момент работают так, будто их показывают, и устареть не успевают. Скрывающее
+    // окно приложение (close to tray, `--hidden`) наоборот оставляет флаг
+    // сброшенным — и именно тогда страницу надо закрыть, а на возврате открыть.
+    return stack_->window()->isVisible();
+}
+
+void BrowserStack::syncWithWindow()
+{
+    if (shownOnScreen())
+        activateActive();
+    else if (activated_)
+        deactivateActive();
+}
+
+void BrowserStack::activateActive()
+{
+    if (!active_ || !connected_ || activated_ || !shownOnScreen())
+        return;
+    active_->onActivate();
+    activated_ = true;
 }
 
 void BrowserStack::addBrowser(BrowserWidget *browser)
@@ -53,10 +104,7 @@ void BrowserStack::switchActiveTo(BrowserWidget *next)
         deactivateActive();
 
     active_ = next;
-    if (active_ && connected_) {
-        active_->onActivate();
-        activated_ = true;
-    }
+    activateActive();
 }
 
 void BrowserStack::deactivateActive()
@@ -91,8 +139,6 @@ void BrowserStack::setConnected(bool connected)
 
     connected_ = connected;
 
-    if (connected && active_ && !activated_) {
-        active_->onActivate();
-        activated_ = true;
-    }
+    if (connected)
+        activateActive();
 }

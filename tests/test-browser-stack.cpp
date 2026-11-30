@@ -6,14 +6,36 @@
  * @brief Wiring tests for the browser lifecycle (enable on connect, activate
  *        on show).  These are behaviour tests: they count the callbacks every
  *        browser actually receives instead of checking that a widget exists.
+ *
+ *  Страница открыта ровно тогда, когда её видно: текущая вкладка скрытого окна —
+ *  это не открытая страница. Иначе, вернув окно из трея, пользователь получил бы
+ *  то, что страница нарисовала до скрытия: трэки менялись всё это время, но
+ *  обновлялся лишь мини-плеер (кейс «окно убрали в трей» ниже).
  */
 
 #include <QApplication>
 #include <QStackedWidget>
 #include <QString>
+#include <QTemporaryDir>
+#include <QWidget>
 
 #include "gui/browser-stack.h"
 #include "browsers/browser-widget.h"
+
+namespace {
+
+/// Стек читает `Config` (Low Memory Mode), а профиль тесту не нужен.
+QTemporaryDir *g_configHome = new QTemporaryDir();
+
+/// Окна здесь настоящие, но чужих глаз у теста нет.
+struct PrivateConfigHome {
+    PrivateConfigHome() {
+        qputenv("XDG_CONFIG_HOME", g_configHome->path().toUtf8());
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+} privateConfigHome;
+
+} // namespace
 
 static int argc = 1;
 static char arg0[] = "gmpc-qt-test";
@@ -49,20 +71,26 @@ private:
 namespace {
 
 struct Fixture {
-    QStackedWidget stack;
-    BrowserStack browsers{&stack};
+    QWidget window;
+    QStackedWidget *stack = nullptr;
+    BrowserStack browsers;
     RecordingBrowser *current = nullptr;
     RecordingBrowser *database = nullptr;
     RecordingBrowser *files = nullptr;
 
     explicit Fixture(bool connect = false)
-        : current(new RecordingBrowser("Current"))
+        : stack(new QStackedWidget(&window))
+        , browsers(stack)
+        , current(new RecordingBrowser("Current"))
         , database(new RecordingBrowser("Database"))
         , files(new RecordingBrowser("Files"))
     {
         browsers.addBrowser(current);
         browsers.addBrowser(database);
         browsers.addBrowser(files);
+        // Окно поднято до подключений и переключений — как это делает MainWindow:
+        // страница грузится только тогда, когда её показывают.
+        window.show();
         if (connect)
             browsers.setConnected(true);
     }
@@ -77,8 +105,8 @@ TEST_CASE("addBrowser appends pages in order and tracks them")
     CHECK(f.browsers.browserAt(0) == f.current);
     CHECK(f.browsers.browserAt(1) == f.database);
     CHECK(f.browsers.browserAt(2) == f.files);
-    CHECK_EQ(f.stack.count(), 3);
-    CHECK_EQ(f.stack.currentIndex(), 0);
+    CHECK_EQ(f.stack->count(), 3);
+    CHECK_EQ(f.stack->currentIndex(), 0);
     CHECK(f.browsers.activeBrowser() == f.current);
 }
 
@@ -178,6 +206,84 @@ TEST_CASE("disconnecting deactivates the active browser and disables all")
     CHECK_FALSE(f.files->isEnabled());
     CHECK_EQ(f.files->deactivations, 1);
     CHECK_EQ(f.current->connectionChanges, 2);   // initial false + this one
+}
+
+TEST_CASE("окно убрали в трей: страница сворачивается и на возврате открывается заново")
+{
+    // Пользовательский сценарий: Now Playing, close to tray, несколько трэков,
+    // окно обратно. `currentChanged` за это время не сработал ни разу, и до того,
+    // как стек следит за Show/Hide окна, страница считалась открытой всё время её
+    // отсутствия — на экран возвращалась вчерашняя обложка с вчерашними тегами.
+    Fixture f(/*connect=*/true);
+    REQUIRE_EQ(f.current->activations, 1);
+
+    f.window.hide();
+    QCoreApplication::processEvents();
+    CHECK_EQ(f.current->deactivations, 1);
+    CHECK_EQ(f.current->activations, 1);   // скрытую страницу некому грузить
+
+    f.window.show();
+    QCoreApplication::processEvents();
+    // Возврат окна = возвращение страницы: только в onActivate() она сверяет
+    // нарисованное с тем, что играет сейчас.
+    CHECK_EQ(f.current->activations, 2);
+    CHECK_EQ(f.current->deactivations, 1);
+}
+
+TEST_CASE("свёрнутое окно — не спрятанное: страница остаётся открытой")
+{
+    // Qt снимает окно с экрана и на сворачивании (`Hide` приходит и туда, и туда;
+    // различаются они только `isMinimized()`), но свёрнутое окно Qt считает
+    // видимым — и правильно делает: страница в этот момент работает так, будто её
+    // показывают, и устареть не успевает. Сворачивать её означало бы терять
+    // выделение и прокрутку очереди на каждом минимизировании.
+    Fixture f(/*connect=*/true);
+
+    f.window.setWindowState(f.window.windowState() | Qt::WindowMinimized);
+    QCoreApplication::processEvents();
+    REQUIRE(f.window.isMinimized());
+    CHECK_EQ(f.current->deactivations, 0);
+
+    f.window.setWindowState(Qt::WindowNoState);
+    QCoreApplication::processEvents();
+    CHECK_EQ(f.current->activations, 1);   // и без второго onActivate
+}
+
+TEST_CASE("вкладку сменили, пока окно спрятано — открывается она уже на возврате")
+{
+    Fixture f(/*connect=*/true);
+    f.window.hide();
+    QCoreApplication::processEvents();
+    REQUIRE_EQ(f.current->deactivations, 1);
+
+    f.browsers.setActiveIndex(1);
+    CHECK(f.browsers.activeBrowser() == f.database);
+    CHECK_EQ(f.database->activations, 0);   // показывать некому
+
+    f.window.show();
+    QCoreApplication::processEvents();
+    CHECK_EQ(f.database->activations, 1);
+    CHECK_EQ(f.current->activations, 1);    // прежняя страница так и не открылась
+}
+
+TEST_CASE("подключение до первого показа окна не грузит страницу раньше времени")
+{
+    // `--hidden`: приложение играет из трея, окна ещё не видели вовсе. Страница
+    // открылась бы «невидимой» и с тех пор показывала бы то, что успела прочитать.
+    QWidget window;
+    auto *stack = new QStackedWidget(&window);
+    BrowserStack browsers(stack);
+    auto *page = new RecordingBrowser("Current");
+    browsers.addBrowser(page);
+
+    browsers.setConnected(true);
+    QCoreApplication::processEvents();
+    CHECK(page->isEnabled());               // страницы всё равно подключены
+    CHECK_EQ(page->activations, 0);
+
+    window.show();
+    QCoreApplication::processEvents();
+    CHECK_EQ(page->activations, 1);
 }
 
 TEST_CASE("reconnecting activates the page that is still visible")

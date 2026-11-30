@@ -429,9 +429,12 @@ add_test(NAME test-playlist-editor-commands COMMAND test-playlist-editor-command
 # ── Страница «Now Playing» (8.1): теги, обложка и приход лирики ─────────────
 # Менеджер метаданных не поднимается: без него страница живёт на одних тегах,
 # а ответ провайдера подаётся прямо в слот — сеть в кейсах не участвует.
+# BrowserStack нужен сквозным кейсам про возврат окна: открыта страница или нет
+# решает он, и без него проверка свелась бы к вызову onActivate() руками.
 
 add_executable(test-now-playing test-now-playing.cpp
     ${CMAKE_SOURCE_DIR}/src/browsers/now-playing.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/browser-stack.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/cover-widget.cpp
     ${CMAKE_SOURCE_DIR}/src/widgets/cover-viewer.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/metadata-manager.cpp

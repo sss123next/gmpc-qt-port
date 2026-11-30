@@ -9,6 +9,12 @@
  * Keeping that decision here rather than inside MainWindow makes it testable
  * without an MPD connection: the previous code disabled every browser in its
  * constructor and never re-enabled it.
+ *
+ * «Visible» means on screen, not merely the current page of the stack: a window
+ * that was hidden to the tray shows nothing, so its page is closed the same way
+ * as on a tab switch, and reopened when the window comes back.  Without that,
+ * the page would return to the screen holding whatever it drew before it was
+ * hidden — the track changed while only the mini-player was watching.
  */
 
 #include <QList>
@@ -54,6 +60,23 @@ private:
      *  а не в каждой странице: см. BrowserStack::deactivateActive().
      */
     void deactivateActive();
+    /** @brief Открывает активную страницу, если показывать её есть кому.
+     *
+     *  Единственная точка, где страница получает `onActivate()`: здесь же и
+     *  решение, что страница действительно на экране и сервер жив.
+     */
+    void activateActive();
+    /// Активная страница действительно видна пользователю (а не спрятана в трей).
+    bool shownOnScreen() const;
+    /// Приводит активацию в соответствие с тем, что сейчас на экране.
+    void syncWithWindow();
+
+    /** @brief Qt раздаёт Show/Hide окна всем вложенным виджетам — слушаем стек.
+     *
+     *  Скрыть окно в трей — не то же самое, что уйти на другую вкладку:
+     *  `currentChanged` при этом молчит.
+     */
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     QStackedWidget *stack_ = nullptr;
     QList<BrowserWidget *> browsers_;
