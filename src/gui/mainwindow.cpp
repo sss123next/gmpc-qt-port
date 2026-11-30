@@ -1116,6 +1116,12 @@ void MainWindow::showPreferences()
         kOnlineServicesOffByDefault()));
     if (servicesPanel_ != nullptr)
         servicesPanel_->setDisabledSources(onlineCatalogs_.disabled());
+
+    // Меню «Server» в трее перестраивается тут же.  Трей смотрит на экран именно
+    // сейчас, а не после перезапуска, и половина его меню не должна ждать следующего
+    // запуска, чтобы исчезнуть или вернуться.
+    if (trayIcon_ != nullptr)
+        trayIcon_->setServerMenuShown(Config::instance().trayServerMenu());
 }
 
 void MainWindow::showServerInfo()

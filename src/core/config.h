@@ -232,6 +232,14 @@ public:
     /// Show a system notification balloon on track change.
     bool trayNotify() const;
     void setTrayNotify(bool v);
+    /** @brief Put the "Server" submenu into the tray menu (default on).
+     *
+     *  Switched off, the submenu is gone rather than greyed out: a command the
+     *  user does not want to see is not a command worth a disabled row.  The
+     *  menu bar keeps its own copy either way — this only speaks for the tray.
+     */
+    bool trayServerMenu() const;
+    void setTrayServerMenu(bool v);
 
     // ── Tray Popup ─────────────────────────────────────────────────────
     bool trayPopupEnabled() const;

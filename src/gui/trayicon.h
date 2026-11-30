@@ -45,8 +45,18 @@ public:
     /// Attach the mini-player window so the tray can toggle it.
     void setMiniPlayer(MiniPlayer *popup);
 
+    /** @brief Показывать ли в трее подменю «Server» — решение настройки, не трей-иконки.
+     *
+     *  Меню перестраивается на месте: подменю либо есть, либо его нет — погашенный
+     *  пункт остался бы серой строкой с двумя разделителями по бокам, а пользователь
+     *  просил не видеть команду вовсе, не видеть её серой.  Строка меню настройка не
+     *  касается: здесь только трей.
+     */
+    void setServerMenuShown(bool shown);
+
 private:
-    /// Build the right-click context menu.
+    /// Build the right-click context menu.  Re-runnable: it drops the old menu
+    /// first, so a settings change can rebuild the list instead of patching it.
     void setupMenu();
 
     /// Toggle the mini-player (show/hide with current song).
@@ -60,5 +70,7 @@ private:
     ServerMenu *serverMenu_ = nullptr;
     MiniPlayer *miniPlayer_ = nullptr;
     QAction *miniPlayerAct_ = nullptr;
+    /// Присутствует ли подменю «Server» в собранном меню — зеркало `tray/serverMenu`.
+    bool serverMenuShown_ = true;
 };
 

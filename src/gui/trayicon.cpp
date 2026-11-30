@@ -20,6 +20,7 @@ TrayIcon::TrayIcon(Connection *conn, MpdCommands *cmds, ServerMenu *serverMenu,
     icon_->setIcon(qApp->style()->standardIcon(QStyle::SP_MediaPlay));
     icon_->setToolTip(tr("gmpc-qt — Disconnected"));
 
+    serverMenuShown_ = Config::instance().trayServerMenu();
     setupMenu();
 
     // Left-click toggles main window visibility.
@@ -45,6 +46,13 @@ TrayIcon::TrayIcon(Connection *conn, MpdCommands *cmds, ServerMenu *serverMenu,
 
 void TrayIcon::setupMenu()
 {
+    // Меню пересобирается, а не латается: скрытый пункт оставил бы после себя
+    // разделители-сироты, а состав меню обязан быть таким, каким его попросили, — без следов того, что здесь только что что-то убрали.
+    if (QMenu *old = icon_->contextMenu()) {
+        icon_->setContextMenu(nullptr);
+        delete old;   // заодно гасит и старые действия: они были его детьми
+    }
+
     auto *menu = new QMenu();
 
     auto *showHide = menu->addAction(tr("Show / Hide"));
@@ -100,8 +108,9 @@ void TrayIcon::setupMenu()
 
     // Не копия меню из строки меню, а тот же построитель: ServerMenu вешает свои
     // пункты в любое меню, и включаются они по сигналам одного Connection, а не по
-    // состоянию того, другого меню.
-    if (serverMenu_)
+    // состоянию того, другого меню.  Настройка «показать меню Server в трее»
+    // выключает подменю здесь и только здесь: в строке меню оно живёт своей жизнью.
+    if (serverMenu_ && serverMenuShown_)
         serverMenu_->populate(menu->addMenu(ServerMenu::title()));
 
     menu->addSeparator();
@@ -117,6 +126,17 @@ void TrayIcon::setupMenu()
     });
 
     icon_->setContextMenu(menu);
+}
+
+void TrayIcon::setServerMenuShown(bool shown)
+{
+    // Пересборка ради одного и того же ответа ни к чему: окно настроек закрывается
+    // и на «Отмена», а меню к тому моменту уже собрано по прежнему слову.
+    if (serverMenuShown_ == shown)
+        return;
+
+    serverMenuShown_ = shown;
+    setupMenu();
 }
 
 void TrayIcon::setMiniPlayer(MiniPlayer *popup)

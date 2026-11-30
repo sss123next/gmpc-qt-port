@@ -250,6 +250,10 @@ bool Config::trayNotify() const
     { return s_.value("tray/notify", false).toBool(); }
 void Config::setTrayNotify(bool v)
     { s_.setValue("tray/notify", v); }
+bool Config::trayServerMenu() const
+    { return s_.value("tray/serverMenu", true).toBool(); }
+void Config::setTrayServerMenu(bool v)
+    { s_.setValue("tray/serverMenu", v); }
 
 // ── Tray Popup ────────────────────────────────────────────────────────────
 bool Config::trayPopupEnabled() const

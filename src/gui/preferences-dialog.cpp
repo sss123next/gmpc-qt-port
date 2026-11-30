@@ -259,6 +259,8 @@ void PreferencesDialog::setupUi()
     trayForm->addRow(closeToTray_);
     trayNotify_ = new QCheckBox(tr("Notify on track change (system balloon)"), this);
     trayForm->addRow(trayNotify_);
+    trayServerMenu_ = new QCheckBox(tr("Show the Server menu in the tray"), this);
+    trayForm->addRow(trayServerMenu_);
     innerLay->addWidget(trayGroup);
 
     // ── Mini Player group ──────────────────────────────────────────
@@ -723,6 +725,7 @@ void PreferencesDialog::loadFromConfig()
     trayEnabled_->setChecked(cfg.trayEnabled());
     closeToTray_->setChecked(cfg.closeToTray());
     trayNotify_->setChecked(cfg.trayNotify());
+    trayServerMenu_->setChecked(cfg.trayServerMenu());
 
     // Mini Player
     miniPlayerEnabled_->setChecked(cfg.miniPlayerEnabled());
@@ -1011,6 +1014,7 @@ void PreferencesDialog::accept()
     cfg.setTrayEnabled(trayEnabled_->isChecked());
     cfg.setCloseToTray(closeToTray_->isChecked());
     cfg.setTrayNotify(trayNotify_->isChecked());
+    cfg.setTrayServerMenu(trayServerMenu_->isChecked());
 
     // Mini Player
     cfg.setMiniPlayerEnabled(miniPlayerEnabled_->isChecked());

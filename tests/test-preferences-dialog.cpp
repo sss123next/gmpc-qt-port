@@ -988,6 +988,39 @@ TEST_CASE("Ok записывает вопреки предупреждению, 
     resetConfig();   // не оставляем в config адрес-URL
 }
 
+TEST_CASE("Галка меню «Server» в трее читает настройку и возвращает её")
+{
+    resetConfig();
+    auto &cfg = Config::instance();
+    cfg.setTrayServerMenu(true);
+    cfg.sync();
+
+    {
+        PreferencesDialog dlg;
+        makeSane(dlg);
+        QCheckBox *box = checkBox(dlg, "Server menu");
+        REQUIRE(box != nullptr);
+        CHECK(box->isChecked());   // включено — галка стоит, а не снята по умолчанию
+
+        box->setChecked(false);
+        dlg.accept();
+    }
+
+    // Слово пользователя дошло до настройки, а не осталось галкой в закрытом окне:
+    // иначе «отключил» пережило бы только этот запуск.
+    CHECK_FALSE(cfg.trayServerMenu());
+
+    {
+        PreferencesDialog again;
+        QCheckBox *box = checkBox(again, "Server menu");
+        REQUIRE(box != nullptr);
+        CHECK_FALSE(box->isChecked());   // следующее окно показывает сохранённое
+    }
+
+    cfg.setTrayServerMenu(true);
+    cfg.sync();   // чужую машину с выключенным меню не оставляем
+}
+
 int main(int argc, char *argv[])
 {
     doctest::Context ctx(argc, argv);

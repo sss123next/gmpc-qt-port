@@ -467,6 +467,25 @@ TEST_CASE("Tray round-trip")
     CHECK(cfg.trayEnabled());
 }
 
+TEST_CASE("Server menu in the tray is on by default and round-trips")
+{
+    clearSettings();
+    auto &cfg = Config::instance();
+
+    // Незаписанный ключ значит «как у всех»: меню трэя по умолчанию показывает то,
+    // что умеет.  Пропавший пункт у человека, который ничего не отключал, — это не
+    // экономия места в меню, а украденная у него возможность.
+    CHECK(cfg.trayServerMenu());
+
+    cfg.setTrayServerMenu(false);
+    cfg.sync();
+    CHECK_FALSE(cfg.trayServerMenu());
+
+    cfg.setTrayServerMenu(true);
+    cfg.sync();
+    CHECK(cfg.trayServerMenu());
+}
+
 // ── Socket path ──────────────────────────────────────────────────────────
 
 TEST_CASE("Socket path defaults to empty")

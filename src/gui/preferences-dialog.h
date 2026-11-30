@@ -124,6 +124,7 @@ private:
     QCheckBox    *trayEnabled_ = nullptr;
     QCheckBox    *closeToTray_ = nullptr;
     QCheckBox    *trayNotify_ = nullptr;
+    QCheckBox    *trayServerMenu_ = nullptr;   ///< "Server" submenu in the tray menu.
 
     // Mini Player group
     QCheckBox    *miniPlayerEnabled_ = nullptr;  ///< Master enable/disable.
