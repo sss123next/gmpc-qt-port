@@ -4,7 +4,8 @@
  * @file trayicon.h
  * @brief System-tray icon with popup menu and rich tooltip.
  *
- * Provides quick access to play/pause/stop/next/prev, show/hide window.
+ * Provides quick access to play/pause/stop/next/prev, show/hide window, and the
+ * same "Server" submenu the menu bar shows (built by ServerMenu, not copied).
  * Tooltip reflects the current song info when playing.
  */
 
@@ -15,13 +16,17 @@
 
 class MpdCommands;
 class MiniPlayer;
+class ServerMenu;
 
 /// Tray icon with a popup menu for MPD transport and window management.
 class TrayIcon : public QObject {
     Q_OBJECT
 public:
     /// @param mainWindow The top-level QMainWindow (for show/hide toggles).
+    /// @param serverMenu Builder of the "Server" items, the same ones the menu bar
+    ///                   shows.  Null leaves the tray without that submenu.
     explicit TrayIcon(Connection *conn, MpdCommands *cmds,
+                      ServerMenu *serverMenu,
                       QWidget *mainWindow, QObject *parent = nullptr);
 
     /// Update tray icon and tooltip from a fresh MPD status snapshot.
@@ -51,6 +56,8 @@ private:
     Connection *conn_ = nullptr;
     MpdCommands *cmds_ = nullptr;
     QWidget *mainWindow_ = nullptr;
+    /// Пункты «Server» общего построителя — те же, что вешает строка меню.
+    ServerMenu *serverMenu_ = nullptr;
     MiniPlayer *miniPlayer_ = nullptr;
     QAction *miniPlayerAct_ = nullptr;
 };

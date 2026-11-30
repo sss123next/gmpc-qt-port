@@ -3,6 +3,7 @@
 #include "controlbar.h"
 #include "statusbar.h"
 #include "trayicon.h"
+#include "server-menu.h"
 #include "mini-player.h"
 #include "preferences-dialog.h"
 
@@ -257,6 +258,11 @@ MainWindow::MainWindow(QWidget *parent)
     , serverLoader_(new ServerInfoLoader(this))
     , locality_(new PlayerLocality(this))
 {
+    // Пункты «Server» вешает один построитель: их принимает и строка меню (её
+    // создаёт setupUi, то есть вызов обязан предшествовать ей), и меню трей-иконки,
+    // которая строится гораздо позже.
+    serverMenu_ = new ServerMenu(conn_, cmds_, this);
+
     setupUi();
     connectSignals();
     tryAutoConnect();
@@ -353,7 +359,7 @@ void MainWindow::setupUi()
     setCentralWidget(central);
 
     // Tray icon (mainWindow = this for show/hide toggle)
-    trayIcon_ = new TrayIcon(conn_, cmds_, this, this);
+    trayIcon_ = new TrayIcon(conn_, cmds_, serverMenu_, this, this);
     trayIcon_->setVisible(cfg.trayEnabled());
 
     // ── Borderless mini-player window (detached from tray) ────────────
@@ -506,30 +512,13 @@ void MainWindow::setupMenuBar()
     // окно стартует скрытым, check state синхронизируется при первом клике.
 
     // ── Server menu ──────────────────────────────────────────────────────
-    auto *server = menuBar()->addMenu(tr("&Server"));
+    // Пункты строит ServerMenu: тот же список принимает и меню трей-иконки
+    // (trayicon.cpp).  Здесь остались одни намерения — соединяться по сохранённым
+    // настройкам и показывать окно статистики умеет окно, а не меню.
+    auto *server = menuBar()->addMenu(ServerMenu::title());
+    serverMenu_->populate(server);
 
-    QAction *updateAct = server->addAction(tr("Update Database"));
-    connect(updateAct, &QAction::triggered, this, [this] {
-        const int jobId = cmds_->updateDatabase();
-        if (jobId < 0)
-            statusBar_->showMessage(tr("Update failed — not connected?"));
-        else
-            statusBar_->showMessage(tr("Database update started (job %1)").arg(jobId));
-    });
-
-    QAction *rescanAct = server->addAction(tr("Rescan Database"));
-    connect(rescanAct, &QAction::triggered, this, [this] {
-        const int jobId = cmds_->rescanDatabase();
-        if (jobId < 0)
-            statusBar_->showMessage(tr("Rescan failed — not connected?"));
-        else
-            statusBar_->showMessage(tr("Database rescan started (job %1)").arg(jobId));
-    });
-
-    server->addSeparator();
-
-    QAction *connectAct = server->addAction(tr("&Connect"));
-    connect(connectAct, &QAction::triggered, this, [this] {
+    connect(serverMenu_, &ServerMenu::connectRequested, this, [this] {
         auto &cfg = Config::instance();
         conn_->disconnect();
         connectWith(MpdResolvedSettings::fromConfig(
@@ -537,35 +526,22 @@ void MainWindow::setupMenuBar()
             cfg.connectionTimeout()));
     });
 
-    QAction *disconnectAct = server->addAction(tr("&Disconnect"));
-    connect(disconnectAct, &QAction::triggered, this, [this] {
-        conn_->disconnect();
-    });
+    connect(serverMenu_, &ServerMenu::serverInfoRequested,
+            this, &MainWindow::showServerInfo);
 
-    // Enable/disable server actions based on connection state.
-    connect(conn_, &Connection::connected, this,
-            [updateAct, rescanAct, disconnectAct, connectAct] {
-        updateAct->setEnabled(true);
-        rescanAct->setEnabled(true);
-        disconnectAct->setEnabled(true);
-        connectAct->setEnabled(false);
+    connect(serverMenu_, &ServerMenu::statusMessage, this,
+            [this](const QString &text) {
+        // Скрытое окно строку состояния не показывает, а «Update Database» из
+        // трей-иконки жмут именно когда окно скрыто: без уведомления спрашивающий
+        // не узнал бы ни «задача 3 начата», ни «нет подключения».  Настройка
+        // trayNotify здесь ни при чём — спросивший действие услышит ответ в любом
+        // случае, иначе выключенные уведомления съели бы и отказ.
+        if (isVisible())
+            statusBar_->showMessage(text);
+        else if (trayIcon_ && trayIcon_->isVisible())
+            trayIcon_->showMessage(tr("gmpc-qt"), text,
+                                   QSystemTrayIcon::Information, 5000);
     });
-    connect(conn_, &Connection::disconnected, this,
-            [updateAct, rescanAct, disconnectAct, connectAct] {
-        updateAct->setEnabled(false);
-        rescanAct->setEnabled(false);
-        disconnectAct->setEnabled(false);
-        connectAct->setEnabled(true);
-    });
-    // Initial state (before any connect signal)
-    updateAct->setEnabled(false);
-    rescanAct->setEnabled(false);
-    disconnectAct->setEnabled(false);
-    connectAct->setEnabled(true);
-
-    server->addSeparator();
-
-    server->addAction(tr("Server &Information..."), this, &MainWindow::showServerInfo);
 
     auto *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&About"), this, &MainWindow::showAbout);

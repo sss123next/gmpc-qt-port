@@ -675,7 +675,7 @@ void PreferencesDialog::refreshServerSettings()
     const QSignalBlocker blockList(outputList_);
     outputList_->clear();
     for (const MpdOutput &o : cmds_->outputs()) {
-        auto *item = new QListWidgetItem(o.name.isEmpty() ? tr("(unnamed)") : o.name, outputList_);
+        auto *item = new QListWidgetItem(o.displayName(), outputList_);
         item->setData(Qt::UserRole, o.id);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(o.enabled ? Qt::Checked : Qt::Unchecked);

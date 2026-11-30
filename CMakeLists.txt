@@ -85,6 +85,8 @@ set(GUI_SOURCES
     src/gui/preferences-dialog.h
     src/gui/server-info-dialog.cpp
     src/gui/server-info-dialog.h
+    src/gui/server-menu.cpp
+    src/gui/server-menu.h
     src/gui/song-info-dialog.cpp
     src/gui/song-info-dialog.h
     src/gui/track-info-window.cpp

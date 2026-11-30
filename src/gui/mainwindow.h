@@ -38,6 +38,7 @@ class PlaylistModel;
 class ControlBar;
 class StatusBar;
 class TrayIcon;
+class ServerMenu;
 class MiniPlayer;
 class BrowserStack;
 class DatabaseBrowser;
@@ -202,6 +203,8 @@ private:
     // Tray
     TrayIcon *trayIcon_ = nullptr;      ///< System-tray icon with popup menu.
     MiniPlayer *miniPlayer_ = nullptr;  ///< Borderless mini-player window.
+    /// Пункты меню «Server»: одним кодом вешаются и в строку меню, и в трей.
+    ServerMenu *serverMenu_ = nullptr;
 
     // MPRIS
     MprisPlayer *mpris_ = nullptr;

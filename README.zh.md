@@ -229,6 +229,14 @@
 ### 其他
 
 - **关闭到托盘** — 关闭窗口时折叠到系统托盘的选项
+- **托盘里的「服务器」** — 托盘图标上的「服务器」菜单用的是菜单栏那一份代码
+  （`ServerMenu`），不是抄一份：更新与重新扫描数据库、连接与断开、音频输出、
+  服务器信息。各项按连接信号启用，所以托盘与菜单栏永远一致；命令被拒时，
+  窗口隐藏着也会有托盘通知 —— 那时状态栏是看不见的
+- **菜单里的音频输出** — 「Server ▸ Audio Outputs」子菜单与偏好设置里的是同一套
+  语义：勾选框就是输出的状态，改动立刻发往服务器，按标识符而不是名字（MPD 不保证
+  名字唯一）。列表每次展开子菜单都重新读一次，所以服务器重启、重新连接、或者在
+  别的客户端里改了设置都不会让菜单说谎；没连接时子菜单是灰的
 - **低内存模式** — 窗口最小化时释放资源
 - **边输入边搜索** — 可选（默认回车搜索）。支持队列、搜索、
   文件浏览器、音乐资料库和流媒体管理器
@@ -270,7 +278,7 @@ nix build
 ## 测试
 
 ```bash
-# 全部测试（无需服务器，55 个套件）。目录与「构建」一节相同；QT_QPA_PLATFORM
+# 全部测试（无需服务器，56 个套件）。目录与「构建」一节相同；QT_QPA_PLATFORM
 # 既不在 CMake 里、也不在 CI 里设置，无头机器上得由人手动提供
 cmake -B build -DBUILD_TESTS=ON && cmake --build build
 QT_QPA_PLATFORM=offscreen ctest --test-dir build
@@ -286,7 +294,7 @@ QT_QPA_PLATFORM=offscreen GMPC_QT_TEST_MPD_MUTATE=1 \
     GMPC_QT_TEST_MPD=/tmp/scratch/mpd/sock ctest --test-dir build
 ```
 
-2026-11 状态：**55 个测试套件，无需服务器 —— 全部通过**（`ctest`，
+2026-11 状态：**56 个测试套件，无需服务器 —— 全部通过**（`ctest`，
 `QT_QPA_PLATFORM=offscreen`）。套件数目请以 `tests/CMakeLists.txt` 里的 `add_test` 为准，
 别凭记忆数。
 集成测试（激活、队列、浏览器）在真实 MPD 上通过 `GMPC_QT_TEST_MPD` 运行；变异部分仅在一次性服务器上执行（会添加和删除曲目）。
@@ -331,7 +339,7 @@ src/
 │                  # MiniPlayer, BrowserStack, PreferencesDialog,
 │                  # AddUrlDialog, ColumnChooserDialog,
 │                  # SongInfoDialog, TrackInfoWindow,
-│                  # ServerInfoDialog
+│                  # ServerInfoDialog, ServerMenu
 ├── browsers/      # CurrentPlaylist, DatabaseBrowser, FileBrowser,
 │                  # SearchBrowser, PlaylistEditor, NowPlaying,
 │                  # BrowserIntent, MusicDatabaseModel,

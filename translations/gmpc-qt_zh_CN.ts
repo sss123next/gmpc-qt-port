@@ -674,209 +674,200 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="284"/>
-        <location filename="../src/gui/mainwindow.cpp" line="1236"/>
+        <location filename="../src/gui/mainwindow.cpp" line="290"/>
+        <location filename="../src/gui/mainwindow.cpp" line="542"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1212"/>
         <source>gmpc-qt</source>
         <translation>gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="411"/>
+        <location filename="../src/gui/mainwindow.cpp" line="417"/>
         <source>&amp;File</source>
         <translation>文件(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="418"/>
+        <location filename="../src/gui/mainwindow.cpp" line="424"/>
         <source>Add &amp;URL...</source>
         <translation>添加 URL(&amp;U)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="420"/>
+        <location filename="../src/gui/mainwindow.cpp" line="426"/>
         <source>Save Queue as &amp;Playlist...</source>
         <translation>将队列另存为播放列表(&amp;P)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="422"/>
+        <location filename="../src/gui/mainwindow.cpp" line="428"/>
         <source>Clear &amp;Queue</source>
         <translation>清空队列(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="439"/>
+        <location filename="../src/gui/mainwindow.cpp" line="445"/>
         <source>&amp;Preferences...</source>
         <translation>偏好设置(&amp;P)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="445"/>
+        <location filename="../src/gui/mainwindow.cpp" line="451"/>
         <source>Connection</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="485"/>
+        <location filename="../src/gui/mainwindow.cpp" line="491"/>
         <source>&amp;Quit</source>
         <translation>退出(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="487"/>
+        <location filename="../src/gui/mainwindow.cpp" line="493"/>
         <source>&amp;View</source>
         <translation>视图(&amp;V)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="488"/>
+        <location filename="../src/gui/mainwindow.cpp" line="494"/>
         <source>&amp;Mini Player</source>
         <translation>迷你播放器(&amp;M)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="509"/>
         <source>&amp;Server</source>
-        <translation>服务器(&amp;S)</translation>
+        <translation type="vanished">服务器(&amp;S)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="511"/>
         <source>Update Database</source>
-        <translation>更新数据库</translation>
+        <translation type="vanished">更新数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="515"/>
         <source>Update failed — not connected?</source>
-        <translation>更新失败——未连接？</translation>
+        <translation type="vanished">更新失败——未连接？</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="517"/>
         <source>Database update started (job %1)</source>
-        <translation>数据库更新已启动（任务 %1）</translation>
+        <translation type="vanished">数据库更新已启动（任务 %1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="520"/>
         <source>Rescan Database</source>
-        <translation>重新扫描数据库</translation>
+        <translation type="vanished">重新扫描数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="524"/>
         <source>Rescan failed — not connected?</source>
-        <translation>重新扫描失败——未连接？</translation>
+        <translation type="vanished">重新扫描失败——未连接？</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="526"/>
         <source>Database rescan started (job %1)</source>
-        <translation>数据库重新扫描已启动（任务 %1）</translation>
+        <translation type="vanished">数据库重新扫描已启动（任务 %1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="531"/>
         <source>&amp;Connect</source>
-        <translation>连接(&amp;C)</translation>
+        <translation type="vanished">连接(&amp;C)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="540"/>
         <source>&amp;Disconnect</source>
-        <translation>断开(&amp;D)</translation>
+        <translation type="vanished">断开(&amp;D)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="568"/>
         <source>Server &amp;Information...</source>
-        <translation>服务器信息(&amp;I)...</translation>
+        <translation type="vanished">服务器信息(&amp;I)...</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="570"/>
+        <location filename="../src/gui/mainwindow.cpp" line="546"/>
         <source>&amp;Help</source>
         <translation>帮助(&amp;H)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="571"/>
+        <location filename="../src/gui/mainwindow.cpp" line="547"/>
         <source>&amp;About</source>
         <translation>关于(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="730"/>
-        <location filename="../src/gui/mainwindow.cpp" line="1107"/>
+        <location filename="../src/gui/mainwindow.cpp" line="706"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1083"/>
         <source>Now Playing</source>
         <translation>正在播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="731"/>
+        <location filename="../src/gui/mainwindow.cpp" line="707"/>
         <source>Current</source>
         <translation>当前播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="732"/>
+        <location filename="../src/gui/mainwindow.cpp" line="708"/>
         <source>Database</source>
         <translation>音乐数据库</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="733"/>
+        <location filename="../src/gui/mainwindow.cpp" line="709"/>
         <source>Files</source>
         <translation>文件浏览</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="734"/>
+        <location filename="../src/gui/mainwindow.cpp" line="710"/>
         <source>Search</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="735"/>
+        <location filename="../src/gui/mainwindow.cpp" line="711"/>
         <source>Playlist Editor</source>
         <translation>播放列表编辑</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="736"/>
+        <location filename="../src/gui/mainwindow.cpp" line="712"/>
         <source>Streams</source>
         <translation>流媒体</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="737"/>
+        <location filename="../src/gui/mainwindow.cpp" line="713"/>
         <source>Services</source>
         <translation>服务</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="760"/>
-        <location filename="../src/gui/mainwindow.cpp" line="765"/>
+        <location filename="../src/gui/mainwindow.cpp" line="736"/>
+        <location filename="../src/gui/mainwindow.cpp" line="741"/>
         <source>MPD: %1</source>
         <translation>MPD：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="823"/>
+        <location filename="../src/gui/mainwindow.cpp" line="799"/>
         <source>Music directory: %1
 %2 of %3 files from the player were read here</source>
         <translation>音乐目录：%1
 本地读取到播放器 %3 个文件中的 %2 个</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="828"/>
+        <location filename="../src/gui/mainwindow.cpp" line="804"/>
         <source>The player has no files to check against this machine</source>
         <translation>播放器没有可用于与本机核对的文件</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="830"/>
+        <location filename="../src/gui/mainwindow.cpp" line="806"/>
         <source>Music directory: %1
 %2 of %3 files from the player were not found here</source>
         <translation>音乐目录：%1
 本地找不到播放器 %3 个文件中的 %2 个</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="895"/>
+        <location filename="../src/gui/mainwindow.cpp" line="871"/>
         <source>Queue: %1</source>
         <translation>队列：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1170"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1146"/>
         <source>Added stream (id=%1)</source>
         <translation>已添加流媒体（id=%1）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1172"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1148"/>
         <source>Playlist loaded</source>
         <translation>播放列表已加载</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1174"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1150"/>
         <source>Failed: %1</source>
         <translation>失败：%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1193"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1169"/>
         <source>About gmpc-qt</source>
         <translation>关于 gmpc-qt</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1194"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1170"/>
         <source>gmpc-qt — Modern MPD client
 Port of the Gnome Music Player Client to Qt.
 
@@ -901,47 +892,47 @@ Gnome Music Player Client 的 Qt 移植版本。
 基于原始 gmpc (C) Qball Cow 2003-2011</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1236"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1212"/>
         <source>Playing...</source>
         <translation>正在播放…</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1430"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1406"/>
         <source>Play</source>
         <translation>播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1432"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1408"/>
         <source>Add</source>
         <translation>添加</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1434"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1410"/>
         <source>Replace</source>
         <translation>替换</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1442"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1418"/>
         <source>Info</source>
         <translation>信息</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1464"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1440"/>
         <source>Add to Playlist</source>
         <translation>添加到播放列表</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1470"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1446"/>
         <source>(no playlists)</source>
         <translation>（无播放列表）</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1484"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1460"/>
         <source>Added to playlist &quot;%1&quot;</source>
         <translation>已添加到播放列表“%1”</translation>
     </message>
     <message>
-        <location filename="../src/gui/mainwindow.cpp" line="1506"/>
+        <location filename="../src/gui/mainwindow.cpp" line="1482"/>
         <source>Path copied to clipboard</source>
         <translation>路径已复制到剪贴板</translation>
     </message>
@@ -962,6 +953,14 @@ Gnome Music Player Client 的 Qt 移植版本。
         <location filename="../src/core/mpd-commands.cpp" line="323"/>
         <source>Not connected</source>
         <translation>未连接</translation>
+    </message>
+</context>
+<context>
+    <name>MpdOutput</name>
+    <message>
+        <location filename="../src/core/mpd-commands.h" line="75"/>
+        <source>(unnamed)</source>
+        <translation>（未命名）</translation>
     </message>
 </context>
 <context>
@@ -2072,7 +2071,6 @@ Gnome Music Player Client 的 Qt 移植版本。
         <translation>未连接</translation>
     </message>
     <message>
-        <location filename="../src/gui/preferences-dialog.cpp" line="678"/>
         <location filename="../src/gui/preferences-dialog.cpp" line="809"/>
         <source>(unnamed)</source>
         <translation>（未命名）</translation>
@@ -2603,6 +2601,69 @@ Gnome Music Player Client 的 Qt 移植版本。
     <message>
         <source>%1 tracks</source>
         <translation type="vanished">%1 首音轨</translation>
+    </message>
+</context>
+<context>
+    <name>ServerMenu</name>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="16"/>
+        <source>&amp;Server</source>
+        <translation>服务器(&amp;S)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="21"/>
+        <source>Update Database</source>
+        <translation>更新数据库</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="25"/>
+        <source>Update failed — not connected?</source>
+        <translation>更新失败——未连接？</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="27"/>
+        <source>Database update started (job %1)</source>
+        <translation>数据库更新已启动（任务 %1）</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="30"/>
+        <source>Rescan Database</source>
+        <translation>重新扫描数据库</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="34"/>
+        <source>Rescan failed — not connected?</source>
+        <translation>重新扫描失败——未连接？</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="36"/>
+        <source>Database rescan started (job %1)</source>
+        <translation>数据库重新扫描已启动（任务 %1）</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="41"/>
+        <source>&amp;Connect</source>
+        <translation>连接(&amp;C)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="46"/>
+        <source>&amp;Disconnect</source>
+        <translation>断开(&amp;D)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="59"/>
+        <source>Audio &amp;Outputs</source>
+        <translation>音频输出(&amp;O)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="86"/>
+        <source>Server &amp;Information...</source>
+        <translation>服务器信息(&amp;I)...</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/server-menu.cpp" line="102"/>
+        <source>No outputs</source>
+        <translation>无输出</translation>
     </message>
 </context>
 <context>
@@ -3816,62 +3877,62 @@ Data will be re-fetched on the next refresh.</source>
 <context>
     <name>TrayIcon</name>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="19"/>
+        <location filename="../src/gui/trayicon.cpp" line="21"/>
         <source>gmpc-qt — Disconnected</source>
         <translation>gmpc-qt —— 已断开</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="48"/>
+        <location filename="../src/gui/trayicon.cpp" line="50"/>
         <source>Show / Hide</source>
         <translation>显示/隐藏</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="58"/>
+        <location filename="../src/gui/trayicon.cpp" line="60"/>
         <source>Preferences…</source>
         <translation>偏好设置…</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="66"/>
+        <location filename="../src/gui/trayicon.cpp" line="68"/>
         <source>Mini Player</source>
         <translation>迷你播放器</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="85"/>
+        <location filename="../src/gui/trayicon.cpp" line="87"/>
         <source>Play/Pause</source>
         <translation>播放/暂停</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="88"/>
+        <location filename="../src/gui/trayicon.cpp" line="90"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="91"/>
+        <location filename="../src/gui/trayicon.cpp" line="93"/>
         <source>Next</source>
         <translation>下一首</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="94"/>
+        <location filename="../src/gui/trayicon.cpp" line="96"/>
         <source>Previous</source>
         <translation>上一首</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="99"/>
+        <location filename="../src/gui/trayicon.cpp" line="109"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="137"/>
+        <location filename="../src/gui/trayicon.cpp" line="147"/>
         <source>gmpc-qt — Playing</source>
         <translation>gmpc-qt —— 正在播放</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="139"/>
+        <location filename="../src/gui/trayicon.cpp" line="149"/>
         <source>gmpc-qt — Paused</source>
         <translation>gmpc-qt —— 已暂停</translation>
     </message>
     <message>
-        <location filename="../src/gui/trayicon.cpp" line="141"/>
+        <location filename="../src/gui/trayicon.cpp" line="151"/>
         <source>gmpc-qt — Stopped</source>
         <translation>gmpc-qt —— 已停止</translation>
     </message>

@@ -588,6 +588,12 @@ QVector<MpdOutput> MpdCommands::outputs() const
     QVector<MpdOutput> out;
     if (!conn_->isConnected())
         return out;
+    // Это чтение, а не команда: без handle'а libmpdclient падает на NULL, а флаг
+    // «подключено» ничего не гарантирует (см. Connection::hasHandle()).  До меню
+    // «Server» outputs() вызывало только окно настроек, которое сначала бьёт
+    // пробой по статусу — проверка здесь оставалась невостребованной и молчала.
+    if (!conn_->hasHandle())
+        return out;
 
     Connection::ResponseScope scope(*conn_, "outputs");
     mpd_send_outputs(MPD);

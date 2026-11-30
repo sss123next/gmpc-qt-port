@@ -11,6 +11,7 @@
 
 #include <optional>
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QStringList>
 #include <QVector>
@@ -58,11 +59,22 @@ struct MpdDecoder {
     QStringList mimeTypes;  ///< MIME-типы, если плагин их объявил
 };
 
-/** @brief Выходное аудиоустройство сервера (команда `outputs`) — строка окна настроек. */
+/** @brief Выходное аудиоустройство сервера (команда `outputs`) — строка окна
+ *  настроек и пункт подменю «Server ▸ Audio Outputs». */
 struct MpdOutput {
     int id = -1;        ///< идентификатор устройства: имена дублируются, он уникален
     QString name;
     bool enabled = false;
+
+    /// Название для показа: сервер обязан выдать `name`, но молчавший выход иначе
+    /// слился бы с безымянным соседом пустой строкой.  Окно настроек и меню зовут
+    /// его одинаково, поэтому перевод живёт в одном контексте, а не в двух — и
+    /// правится в одном месте.
+    QString displayName() const
+    {
+        return name.isEmpty() ? QCoreApplication::translate("MpdOutput", "(unnamed)")
+                              : name;
+    }
 };
 
 /** @brief Строка `count … group <тег>`: одно значение и его объём.

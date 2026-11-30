@@ -57,8 +57,13 @@ public:
                          const QString &password = QString(),
                          int timeoutMs = 0);
 
-    /// Close the MPD connection and stop the polling timer.
-    void disconnect();
+    /** @brief Close the MPD connection and stop the polling timer.
+     *
+     *  Виртуальна по той же причине, что isConnected(): пункт «Disconnect» держит
+     *  `Connection*`, и без полиморфизма вызов ушёл бы в настоящую реализацию —
+     *  проверить, что меню вообще дёргает соединение, было бы нечем.
+     */
+    virtual void disconnect();
 
     /** @returns true, если соединение открыто и не сброшено в error-state.
      *

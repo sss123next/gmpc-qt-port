@@ -1,6 +1,7 @@
 #include "trayicon.h"
 #include "mainwindow.h"
 #include "mini-player.h"
+#include "server-menu.h"
 #include "core/mpd-commands.h"
 #include "core/playlist-model.h"
 #include "core/config.h"
@@ -10,9 +11,10 @@
 #include <QStyle>
 #include <QRect>
 
-TrayIcon::TrayIcon(Connection *conn, MpdCommands *cmds, QWidget *mainWindow,
-                   QObject *parent)
-    : QObject(parent), conn_(conn), cmds_(cmds), mainWindow_(mainWindow)
+TrayIcon::TrayIcon(Connection *conn, MpdCommands *cmds, ServerMenu *serverMenu,
+                   QWidget *mainWindow, QObject *parent)
+    : QObject(parent), conn_(conn), cmds_(cmds), mainWindow_(mainWindow),
+      serverMenu_(serverMenu)
 {
     icon_ = new QSystemTrayIcon(this);
     icon_->setIcon(qApp->style()->standardIcon(QStyle::SP_MediaPlay));
@@ -93,6 +95,14 @@ void TrayIcon::setupMenu()
 
     auto *prev = menu->addAction(tr("Previous"));
     connect(prev, &QAction::triggered, cmds_, &MpdCommands::previous);
+
+    menu->addSeparator();
+
+    // Не копия меню из строки меню, а тот же построитель: ServerMenu вешает свои
+    // пункты в любое меню, и включаются они по сигналам одного Connection, а не по
+    // состоянию того, другого меню.
+    if (serverMenu_)
+        serverMenu_->populate(menu->addMenu(ServerMenu::title()));
 
     menu->addSeparator();
 

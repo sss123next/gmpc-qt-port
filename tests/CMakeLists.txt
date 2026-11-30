@@ -394,6 +394,17 @@ target_link_libraries(test-browser-menu PRIVATE testcore Qt6::Widgets
 target_include_directories(test-browser-menu PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-browser-menu COMMAND test-browser-menu)
 
+# ── Меню «Server»: один построитель на строку меню и на трей ─────────────────
+# Строит QMenu, поэтому требует виджетов и платформенной темы; сборка — offscreen
+# (qputenv в самом тесте), MPD не нужен: команды замкнутся на отсутствии handle'а.
+
+add_executable(test-server-menu test-server-menu.cpp
+    ${CMAKE_SOURCE_DIR}/src/gui/server-menu.cpp)
+target_link_libraries(test-server-menu PRIVATE testcore Qt6::Widgets Qt6::Test
+    doctest::doctest trompeloeil::trompeloeil)
+target_include_directories(test-server-menu PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-server-menu COMMAND test-server-menu)
+
 # ── M3U raw parser fuzz / edge-case tests ────────────────────────────────────
 # Exercises parseContent() with valid M3U, malformed EXTINF tags, binary
 # garbage, empty inputs, unicode, and systematic noise.
