@@ -17,8 +17,12 @@
 #include <QSslError>
 inline void disableSslVerification(QNetworkReply *reply)
 {
+    // &QNetworkReply::ignoreSslErrors is ambiguous since Qt 6.9
+    // (two overloads), so a lambda disambiguates cleanly.
     QObject::connect(reply, &QNetworkReply::sslErrors,
-                     reply, &QNetworkReply::ignoreSslErrors);
+                     reply, [reply](const QList<QSslError> &) {
+                         reply->ignoreSslErrors();
+                     });
 }
 #else
 inline void disableSslVerification(QNetworkReply *) {}
