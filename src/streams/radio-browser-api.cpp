@@ -5,6 +5,7 @@
 
 #include "radio-browser-api.h"
 #include "stream-constants.h"
+#include "tools/ssl-helpers.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -276,6 +277,7 @@ void RadioBrowserApi::processQueue()
     auto pr = queue_.dequeue();
 
     QNetworkReply *reply = nam_->get(pr.request);
+    disableSslVerification(reply);
     auto callback = pr.callback;
     int retries = pr.retriesLeft;
 

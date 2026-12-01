@@ -8,6 +8,7 @@
  */
 
 #include "async-download.h"
+#include "tools/ssl-helpers.h"
 
 #include <QTimer>
 #include <QNetworkRequest>
@@ -49,6 +50,7 @@ void AsyncDownload::get(const QNetworkRequest &req, Callback cb)
 void AsyncDownload::startRequest(const QNetworkRequest &req)
 {
     current_ = mgr_->get(req);
+    disableSslVerification(current_);
     connect(current_, &QNetworkReply::finished,
             this, &AsyncDownload::onFinished);
     // When HTTP headers arrive, connection is established — switch timers.
@@ -61,6 +63,7 @@ void AsyncDownload::getMeta(const QNetworkRequest &req, CallbackWithMeta cb)
 {
     cancel();
     QNetworkReply *reply = mgr_->get(req);
+    disableSslVerification(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, cb]() {
         connTimer_.stop();
         xferTimer_.stop();

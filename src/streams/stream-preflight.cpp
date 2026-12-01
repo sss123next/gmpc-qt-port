@@ -8,6 +8,7 @@
 #include "local-m3u-catalog.h"
 #include "station-source.h"   // StationSource::probeUrl — по нему и проверяем каталог
 #include "stream-constants.h"
+#include "tools/ssl-helpers.h"
 
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
@@ -94,7 +95,8 @@ public:
                     nam->deleteLater();
                     reply(f);
                 });
-        nam->get(req);
+        QNetworkReply *httpReply = nam->get(req);
+        disableSslVerification(httpReply);
     }
 
 private:

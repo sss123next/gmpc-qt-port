@@ -5,6 +5,7 @@
 
 #include "stream-cache-validator.h"
 #include "stream-constants.h"
+#include "tools/ssl-helpers.h"
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -41,7 +42,9 @@ QNetworkReply *StreamCacheValidator::probeNetwork()
     req.setRawHeader("User-Agent", kStreamUserAgent);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::ManualRedirectPolicy);
-    return nam_->head(req);
+    QNetworkReply *reply = nam_->head(req);
+    disableSslVerification(reply);
+    return reply;
 }
 
 bool StreamCacheValidator::probeSucceeded(QNetworkReply *reply)
@@ -255,6 +258,7 @@ void StreamCacheValidator::sendProbe(const CachedStation &station, bool useGet)
     req.setTransferTimeout(useGet ? kStreamGetProbeTimeoutMs : kStreamHeadProbeTimeoutMs);
 
     QNetworkReply *reply = useGet ? nam_->get(req) : nam_->head(req);
+    disableSslVerification(reply);
     if (useGet) {
         // GET оставался бы открытым на весь льющийся стрим: обрываем, как
         // только получены заголовки — вердикт именно в них.

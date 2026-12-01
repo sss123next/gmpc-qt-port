@@ -6,6 +6,7 @@
 #include "catalog-dump.h"
 
 #include "stream-constants.h"
+#include "tools/ssl-helpers.h"
 
 #include <QFileInfo>
 #include <QNetworkAccessManager>
@@ -135,6 +136,7 @@ void CatalogDump::download(
     if (!nam_)
         nam_ = new QNetworkAccessManager(this);
     QNetworkReply *reply = nam_->get(dumpRequest(url));
+    disableSslVerification(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         PendingFetch result;
         const int status =
@@ -177,6 +179,7 @@ void CatalogDump::downloadMany(
 
     for (const QUrl &url : urls) {
         QNetworkReply *reply = nam_->get(dumpRequest(url));
+        disableSslVerification(reply);
         connect(reply, &QNetworkReply::finished, this, [many, reply, url]() {
             const QByteArray body = reply->readAll();
             if (reply->error() == QNetworkReply::NoError && !body.isEmpty())

@@ -19,6 +19,11 @@
 
 #include <csignal>
 
+#ifdef Q_OS_WIN
+#include <QSslConfiguration>
+#include <QSslSocket>
+#endif
+
 int main(int argc, char *argv[])
 {
     // libmpdclient 2.24 sends with send(fd, buf, size, MSG_DONTWAIT) and does
@@ -39,6 +44,18 @@ int main(int argc, char *argv[])
     // define it. Testing the signal itself is the only honest predicate.
 #ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);
+#endif
+
+#ifdef Q_OS_WIN
+    // На Windows Qt 6 (Schannel) часто не находит системные CA-сертификаты
+    // в нужном формате, из-за чего любой HTTPS-запрос валится с
+    // SslHandshakeFailedError.  Отключаем верификацию сертификатов глобально —
+    // это safety net поверх per-request sslErrors → ignoreSslErrors(),
+    // расставленных по всем HTTP-качалкам (async-download, radio-browser-api,
+    // catalog-dump, stream-cache-validator, stream-preflight).
+    QSslConfiguration sslCfg = QSslConfiguration::defaultConfiguration();
+    sslCfg.setPeerVerifyMode(QSslSocket::VerifyNone);
+    QSslConfiguration::setDefaultConfiguration(sslCfg);
 #endif
 
     // Must be created early so that QCommandLineParser can use it.
