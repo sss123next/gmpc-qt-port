@@ -128,8 +128,11 @@ public:
             const QString junguler = root_ + QStringLiteral("/junguler");
             QDir().mkpath(junguler);
             QFile note(junguler + QStringLiteral("/README.md"));
-            Q_ASSERT_X(note.open(QIODevice::WriteOnly), "FakeCatalog",
-                       "не записан README.md — признак «клона на диске»");
+            // Q_ASSERT_X не работает в сборке без отладочных символов (Qt
+            // nix собран в release — QT_NO_DEBUG определён).  REQUIRE жив
+            // в любом тесте, а без README.md isCloned() отвечает false —
+            // сценарий «клон на диске» не наступает, и тест валится.
+            REQUIRE(note.open(QIODevice::WriteOnly));
         }
     }
     const QString &root() const { return root_; }
