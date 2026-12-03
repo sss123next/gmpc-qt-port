@@ -196,6 +196,15 @@ public:
      *  Default: false. Enable to debug network requests, SQLite ops, etc. */
     bool logToTerminal() const;
     void setLogToTerminal(bool v);
+    /** @brief Write diagnostic logs to a file instead of stderr.
+     *  Default: false. When enabled and @ref logFilePath is non-empty, all
+     *  LOG_* output goes to the specified file. */
+    bool logToFile() const;
+    void setLogToFile(bool v);
+    /** @brief Path to the debug log file.
+     *  Empty = no file logging (even if @ref logToFile is true). */
+    QString logFilePath() const;
+    void setLogFilePath(const QString &path);
 
     // ── Streams ────────────────────────────────────────────────────────
     /** @brief How old a cached station must be (hours) before validator re-checks it.

@@ -524,6 +524,38 @@ void PreferencesDialog::setupUi()
         tr("When enabled, all HTTP requests, SQLite ops, and stream validation "
            "are printed to stderr/console. Useful for troubleshooting on Windows."));
     debugForm->addRow(logToTerminal_);
+
+    logToFile_ = new QCheckBox(
+        tr("Log to file instead of terminal"), this);
+    logToFile_->setToolTip(
+        tr("When enabled, all diagnostic output goes to the specified file "
+           "rather than stderr. The file is opened in append mode."));
+    debugForm->addRow(logToFile_);
+
+    auto *logFileRow = new QHBoxLayout();
+    logFilePath_ = new QLineEdit(this);
+    logFilePath_->setPlaceholderText(tr("/path/to/debug.log"));
+    logFileBrowse_ = new QPushButton(tr("Browse…"), this);
+    logFileRow->addWidget(logFilePath_, 1);
+    logFileRow->addWidget(logFileBrowse_);
+    debugForm->addRow(tr("Log file path:"), logFileRow);
+
+    connect(logFileBrowse_, &QPushButton::clicked, this, [this]() {
+        QString path = QFileDialog::getSaveFileName(this,
+            tr("Choose debug log file"),
+            logFilePath_->text().isEmpty() ? QDir::homePath() : logFilePath_->text(),
+            tr("Log files (*.log);;All files (*)"));
+        if (!path.isEmpty())
+            logFilePath_->setText(path);
+    });
+
+    connect(logToFile_, &QCheckBox::toggled, this, [this](bool on) {
+        logFilePath_->setEnabled(on);
+        logFileBrowse_->setEnabled(on);
+    });
+    logFilePath_->setEnabled(false);
+    logFileBrowse_->setEnabled(false);
+
     innerLay->addWidget(debugGroup);
 
     // ── Streams group ──────────────────────────────────────────────────
@@ -1037,6 +1069,10 @@ void PreferencesDialog::loadFromConfig()
 
     // Debug
     logToTerminal_->setChecked(cfg.logToTerminal());
+    logToFile_->setChecked(cfg.logToFile());
+    logFilePath_->setText(cfg.logFilePath());
+    logFilePath_->setEnabled(cfg.logToFile());
+    logFileBrowse_->setEnabled(cfg.logToFile());
 
     // Streams
     streamValidateInterval_->setValue(cfg.streamValidateIntervalHours());
@@ -1334,6 +1370,12 @@ void PreferencesDialog::accept()
     // Debug — also apply immediately
     cfg.setLogToTerminal(logToTerminal_->isChecked());
     setLogToStderr(logToTerminal_->isChecked());
+    cfg.setLogToFile(logToFile_->isChecked());
+    cfg.setLogFilePath(logFilePath_->text());
+    if (logToFile_->isChecked() && !logFilePath_->text().isEmpty())
+        setLogFile(logFilePath_->text());
+    else
+        setLogFile(QString());
 
     // Streams
     cfg.setStreamValidateIntervalHours(streamValidateInterval_->value());

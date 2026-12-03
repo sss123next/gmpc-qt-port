@@ -35,15 +35,22 @@ inline constexpr std::size_t kLogBufSize = 4096;
 /// Set to true from Config to enable stderr logging.
 inline bool gLogToStderr = false;
 
-/// Write a {}-format log line to stderr with meta-data.
+/// Active log file handle (nullptr = no file logging).
+inline FILE *gLogFile = nullptr;
+
+/// Write a {}-format log line to the active output (file or stderr).
 template <typename... Args>
 inline void logPrintf(const std::source_location &loc,
                       const char *level,
                       std::format_string<Args...> fmt,
                       Args &&...args)
 {
-    if (!gLogToStderr)
+    FILE *out = gLogFile;
+    if (!out && !gLogToStderr)
         return;
+    if (!out)
+        out = stderr;
+
     char buf[kLogBufSize];
     int hdr = std::snprintf(buf, sizeof(buf),
                             "%s %s:%u (%s) ",
@@ -55,8 +62,9 @@ inline void logPrintf(const std::source_location &loc,
     std::snprintf(buf + hdr, sizeof(buf) - hdr, "%s", body.c_str());
 
     buf[sizeof(buf) - 1] = '\0';
-    std::fputs(buf, stderr);
-    std::fputc('\n', stderr);
+    std::fputs(buf, out);
+    std::fputc('\n', out);
+    std::fflush(out);
 }
 
 } // namespace detail
@@ -64,6 +72,22 @@ inline void logPrintf(const std::source_location &loc,
 
 /// Enable or disable all LOG_* output to stderr.  Off by default.
 inline void setLogToStderr(bool on) { detail::gLogToStderr = on; }
+
+/// Enable log output to a file.  An empty @p path closes any open file.
+/// When a file is open all LOG_* output goes there instead of stderr.
+inline void setLogFile(const QString &path)
+{
+    if (detail::gLogFile) {
+        std::fclose(detail::gLogFile);
+        detail::gLogFile = nullptr;
+    }
+    if (!path.isEmpty()) {
+        detail::gLogFile = std::fopen(path.toUtf8().constData(), "a");
+    }
+}
+
+/// Whether file logging is currently active.
+inline bool isLogToFile() { return detail::gLogFile != nullptr; }
 
 // -------------------------------------------------------------------
 // Public macros

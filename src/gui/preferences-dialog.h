@@ -217,6 +217,9 @@ private:
 
     // Debug
     QCheckBox *logToTerminal_ = nullptr;
+    QCheckBox *logToFile_ = nullptr;
+    QLineEdit *logFilePath_ = nullptr;
+    QPushButton *logFileBrowse_ = nullptr;
 
     // Streams
     QSpinBox  *streamValidateInterval_ = nullptr;

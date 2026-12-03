@@ -210,6 +210,14 @@ bool Config::logToTerminal() const
     { return s_.value("debug/logToTerminal", false).toBool(); }
 void Config::setLogToTerminal(bool v)
     { s_.setValue("debug/logToTerminal", v); }
+bool Config::logToFile() const
+    { return s_.value("debug/logToFile", false).toBool(); }
+void Config::setLogToFile(bool v)
+    { s_.setValue("debug/logToFile", v); }
+QString Config::logFilePath() const
+    { return s_.value("debug/logFilePath", "").toString(); }
+void Config::setLogFilePath(const QString &path)
+    { s_.setValue("debug/logFilePath", path); }
 
 // ── Streams ───────────────────────────────────────────────────────────────
 int Config::streamValidateIntervalHours() const

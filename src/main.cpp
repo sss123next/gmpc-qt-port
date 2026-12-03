@@ -83,6 +83,8 @@ int main(int argc, char *argv[])
 
     // Apply persistent debug logging preference.
     setLogToStderr(Config::instance().logToTerminal());
+    if (Config::instance().logToFile())
+        setLogFile(Config::instance().logFilePath());
 
     // Tray-based app: closing/hiding the last window must NOT terminate the
     // process — MiniPlayer auto-hide or close-to-tray would otherwise cause
