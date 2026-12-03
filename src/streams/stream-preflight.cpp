@@ -9,6 +9,7 @@
 #include "station-source.h"   // StationSource::probeUrl — по нему и проверяем каталог
 #include "stream-constants.h"
 #include "tools/ssl-helpers.h"
+#include "tools/log.h"
 
 #include <QCoreApplication>
 #include <QNetworkAccessManager>
@@ -48,6 +49,7 @@ public:
         f.name = name();
         f.label = label();
         if (probeUrl_.isEmpty()) {
+            LOG_WARN("[PREFLIGHT] {}: no endpoint to ask", name_);
             f.verdict = PreflightVerdict::Fatal;
             f.problem = tr("no endpoint to ask");
             f.remedy = tr("This run was given no address for %1, so there is "
@@ -56,6 +58,8 @@ public:
             reply(f);
             return;
         }
+
+        LOG_INFO("[PREFLIGHT] {}: probing {} \u2192 {}", name_, label_, probeUrl_);
 
         QNetworkRequest req{QUrl(probeUrl_)};
         req.setTransferTimeout(kStreamPreflightApiTimeoutMs);
@@ -76,15 +80,16 @@ public:
                     f.technical = url.toString() + QStringLiteral(" \u2192 ")
                         + (status > 0 ? QString::number(status) : r->errorString());
                     if (status >= 200 && status < 300) {
+                        LOG_INFO("[PREFLIGHT] {} \u2192 OK (HTTP {})", name_, status);
                         f.verdict = PreflightVerdict::Ok;
                     } else if (status >= 300) {
-                        // Сервер отвечает — значит путь до него есть; ход
-                        // станций может вполне пройти, не отказываем.
+                        LOG_WARN("[PREFLIGHT] {} \u2192 DEGRADED (HTTP {})", name_, status);
                         f.verdict = PreflightVerdict::Degraded;
                         f.problem = tr("server answered %1").arg(status);
                         f.remedy = tr("The server is up but refuses that request — "
                                       "try again; the other source is unaffected.");
                     } else {
+                        LOG_ERROR("[PREFLIGHT] {} \u2192 FATAL ({})", name_, r->errorString());
                         f.verdict = PreflightVerdict::Fatal;
                         f.problem = tr("server unreachable");
                         f.remedy = tr("Either there is no network, or %1 is down. "
@@ -120,11 +125,13 @@ public:
         f.label = label();
         const QString path = QStandardPaths::findExecutable(QStringLiteral("git"));
         if (path.isEmpty()) {
+            LOG_ERROR("[PREFLIGHT] git: not found in PATH");
             f.verdict = PreflightVerdict::Fatal;
             f.problem = tr("not found in PATH");
             f.remedy = tr("Install git and make sure it is in PATH — with it the local "
                           "M3U catalog is cloned and updated.");
         } else {
+            LOG_INFO("[PREFLIGHT] git: found at {}", path);
             f.verdict = PreflightVerdict::Ok;
             f.technical = path;
         }
@@ -178,6 +185,7 @@ public:
             p->deleteLater();
             reply(f);
         };
+        LOG_INFO("[PREFLIGHT] {}: git ls-remote {} ...", name_, repo);
         connect(proc, &QProcess::finished, this,
                 [this, proc, reply, repo, clone, once](int code, QProcess::ExitStatus) {
                     PreflightFinding f;
@@ -187,14 +195,16 @@ public:
                     f.technical = repo + QStringLiteral(" \u2192 exit ") + QString::number(code)
                         + QStringLiteral(" ") + QString::fromUtf8(proc->readAll()).trimmed();
                     if (code == 0) {
+                        LOG_INFO("[PREFLIGHT] {} \u2192 OK", name_);
                         f.verdict = PreflightVerdict::Ok;
                     } else if (clone) {
-                        // Клон на диске — значит есть что сканировать и без сети.
+                        LOG_WARN("[PREFLIGHT] {} \u2192 DEGRADED (exit {})", name_, code);
                         f.verdict = PreflightVerdict::Degraded;
                         f.problem = tr("repository unreachable");
                         f.remedy = tr("The catalog will be scanned as it lies on disk; "
                                       "only the update from GitHub is skipped.");
                     } else {
+                        LOG_ERROR("[PREFLIGHT] {} \u2192 FATAL (exit {})", name_, code);
                         f.verdict = PreflightVerdict::Fatal;
                         f.problem = tr("repository unreachable");
                         f.remedy = tr("Check the network — without it there is nothing "

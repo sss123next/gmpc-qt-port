@@ -7,6 +7,7 @@
 
 #include "stream-constants.h"
 #include "tools/ssl-helpers.h"
+#include "tools/log.h"
 
 #include <QFileInfo>
 #include <QNetworkAccessManager>
@@ -14,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QSaveFile>
 #include <QDir>
+#include <QDateTime>
 
 #include <memory>
 
@@ -121,6 +123,7 @@ void CatalogDump::download(
     const QUrl &url, std::function<void(bool ok, QByteArray body, QString error)> done)
 {
     if (!url.isValid() || url.isEmpty()) {
+        LOG_WARN("[CATALOG] {} download requested with empty/invalid URL", fileName_);
         if (done)
             done(false, {}, QStringLiteral("no address to ask"));
         return;
@@ -132,6 +135,8 @@ void CatalogDump::download(
     if (fetching_)
         return;
     fetching_ = true;
+
+    LOG_INFO("[CATALOG] {} downloading {} ...", fileName_, url.toString());
 
     if (!nam_)
         nam_ = new QNetworkAccessManager(this);
@@ -151,6 +156,12 @@ void CatalogDump::download(
                 result.error = QStringLiteral("empty answer");
         }
         reply->deleteLater();
+
+        LOG_INFO("[CATALOG] {} \u2192 {} ({} bytes, {})",
+                 fileName_, result.ok ? "ok" : "FAIL",
+                 result.body.size(),
+                 result.ok ? "" : result.error);
+
         finishWaiters(result);
     });
 }
@@ -160,6 +171,7 @@ void CatalogDump::downloadMany(
     std::function<void(QHash<QString, QByteArray> bodies)> done)
 {
     if (urls.isEmpty()) {
+        LOG_WARN("[CATALOG] {} downloadMany called with empty URL list", fileName_);
         if (done)
             done({});
         return;
@@ -167,13 +179,17 @@ void CatalogDump::downloadMany(
     if (!nam_)
         nam_ = new QNetworkAccessManager(this);
 
+    LOG_INFO("[CATALOG] {} downloadMany: {} URLs", fileName_, urls.size());
+
     struct Many : ManyContext {
         QHash<QString, QByteArray> bodies;
         int left = 0;
+        int total = 0;
         std::function<void(QHash<QString, QByteArray>)> done;
     };
     auto many = std::make_shared<Many>();
     many->left = urls.size();
+    many->total = urls.size();
     many->done = std::move(done);
     liveMany_.append(many);
 
@@ -182,7 +198,16 @@ void CatalogDump::downloadMany(
         disableSslVerification(reply);
         connect(reply, &QNetworkReply::finished, this, [many, reply, url]() {
             const QByteArray body = reply->readAll();
-            if (reply->error() == QNetworkReply::NoError && !body.isEmpty())
+            const int status = reply->attribute(
+                QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const bool ok = reply->error() == QNetworkReply::NoError && !body.isEmpty();
+            LOG_INFO("[CATALOG] {} downloadMany {} \u2192 {} ({} bytes{}{})",
+                     many->done ? "active" : "cancelled",
+                     url.toString(), ok ? "ok" : "FAIL",
+                     body.size(),
+                     ok ? "" : QStringLiteral(", "),
+                     ok ? "" : (status > 0 ? QString::number(status) : reply->errorString()));
+            if (ok)
                 many->bodies.insert(url.toString(), body);
             reply->deleteLater();
             if (--many->left == 0 && many->live && many->done)

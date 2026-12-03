@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QByteArray>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <functional>
 
 /// One-shot HTTP GET helper with callback on finish.
@@ -58,6 +59,10 @@ private:
     void startXferTimer();
     void abortWithError();
 
+    /// Log the HTTP response (called from onFinished and onXferTimeout).
+    void logResponse(const QNetworkReply *reply, const QString &result,
+                     qint64 elapsedMs) const;
+
     QNetworkAccessManager *mgr_ = nullptr;
     QNetworkReply *current_ = nullptr;
     Callback cb_;
@@ -65,5 +70,7 @@ private:
     QTimer xferTimer_;
     int connTimeoutMs_ = 0;
     int xferTimeoutMs_ = 0;
+    QElapsedTimer elapsed_;   ///< measures wall-clock time of the current request
+    QString requestUrl_;       ///< cached URL for diagnostic logging
 };
 

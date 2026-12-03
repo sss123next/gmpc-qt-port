@@ -205,6 +205,12 @@ bool Config::lowMemoryMode() const
 void Config::setLowMemoryMode(bool v)
     { s_.setValue("performance/lowMemory", v); }
 
+// ── Debug ─────────────────────────────────────────────────────────────────
+bool Config::logToTerminal() const
+    { return s_.value("debug/logToTerminal", false).toBool(); }
+void Config::setLogToTerminal(bool v)
+    { s_.setValue("debug/logToTerminal", v); }
+
 // ── Streams ───────────────────────────────────────────────────────────────
 int Config::streamValidateIntervalHours() const
     { return s_.value("streams/validateIntervalHours", 6).toInt(); }

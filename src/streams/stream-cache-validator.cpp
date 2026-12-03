@@ -6,6 +6,7 @@
 #include "stream-cache-validator.h"
 #include "stream-constants.h"
 #include "tools/ssl-helpers.h"
+#include "tools/log.h"
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -77,6 +78,7 @@ bool StreamCacheValidator::isNetworkError(QNetworkReply::NetworkError error)
 
 void StreamCacheValidator::probeAndResume()
 {
+    LOG_INFO("[VALIDATOR] probing network (\u2192 {}) to resume", kNetworkProbeUrl);
     QNetworkReply *reply = probeNetwork();
     if (!reply) {
         retryTimer_->start(kNetworkRetryIntervalMs);
@@ -207,6 +209,7 @@ void StreamCacheValidator::onNetworkProbeFinished()
     if (!reply) return;
 
     if (probeSucceeded(reply)) {
+        LOG_INFO("[VALIDATOR] network probe \u2192 REACHABLE, resuming");
         reply->deleteLater();
         probeRetries_ = 0;
         resume();
@@ -214,6 +217,8 @@ void StreamCacheValidator::onNetworkProbeFinished()
     }
 
     reply->deleteLater();
+    LOG_WARN("[VALIDATOR] network probe \u2192 UNREACHABLE (attempt {}/{})",
+             probeRetries_ + 1, kMaxNetworkProbeRetries);
 
     // Таймер перезапускался бессрочно: машина без сети долбила 1.1.1.1 каждые
     // 30 с, сколько живо приложение, а состояние «пауза» переживало любой
@@ -252,6 +257,11 @@ void StreamCacheValidator::sendProbe(const CachedStation &station, bool useGet)
     const QString targetUrl = station.urlResolved.isEmpty()
                                   ? station.url
                                   : station.urlResolved;
+
+    LOG_INFO("[VALIDATOR] probing {}{} \u2192 {}",
+             station.name,
+             useGet ? QStringLiteral(" (GET fallback)") : QString(),
+             targetUrl);
 
     QNetworkRequest req{QUrl(targetUrl)};
     req.setRawHeader("User-Agent", kStreamUserAgent);
@@ -311,6 +321,8 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
     // раньше хоронили живую станцию (kStreamMaxConsecutiveFailures = 3).
     // Вердикт отдаст GET.
     if (!fromGet && (status == 405 || status == 501)) {
+        LOG_INFO("[VALIDATOR] {} ({}) \u2192 {} (HEAD got {}, retrying GET)",
+                 station.name, uuid, station.url, status);
         reply->deleteLater();
         sendProbe(station, /*useGet=*/true);
         return;
@@ -323,6 +335,10 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
     if (reply->error() == QNetworkReply::NoError || selfAbort) {
         // ── HTTP success (2xx/3xx) ────────────────────────────────────
         const bool ok = (status >= 200 && status < 400);
+        LOG_INFO("[VALIDATOR] {} ({}) \u2192 {} {} \u2192 {}",
+                 station.name, uuid, status,
+                 reply->errorString(),
+                 ok ? "ALIVE" : "DEAD");
 
         if (cache_->isOpen())
             cache_->updateCheckResult(uuid, ok);
@@ -340,6 +356,11 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
 
     } else if (isNetworkError(reply->error())) {
         // ── Network-level failure — do NOT touch station DB record. ────
+        LOG_WARN("[VALIDATOR] {} ({}) \u2192 NETWORK ERROR: {} (consecutive {}/{})",
+                 station.name, uuid,
+                 reply->errorString(),
+                 consecutiveNetworkErrors_ + 1,
+                 kMaxConsecutiveNetworkErrors);
         consecutiveNetworkErrors_++;
         checked_++;
         emit stationStatusChanged(uuid, false);
@@ -353,6 +374,8 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
 
     } else if (status == 0) {
         // ── Ответ не разобран как HTTP (голый ICY-поток и т. п.). ──────
+        LOG_INFO("[VALIDATOR] {} ({}) \u2192 {} (non-HTTP/ICY, touched no verdict)",
+                 station.name, uuid, reply->errorString());
         // Ни «жива», ни «мертва»: вердикта нет.  Отметку времени ставим,
         // иначе станция с вечным «не проверено» вытесняла бы из пакета всё
         // остальное, а счётчик провалов не трогаем — за живую станцию он
@@ -365,6 +388,8 @@ void StreamCacheValidator::handleReply(QNetworkReply *reply, const QString &uuid
 
     } else {
         // ── HTTP-level error (4xx, 5xx) — the station is failing. ─────
+        LOG_WARN("[VALIDATOR] {} ({}) \u2192 HTTP {} {}",
+                 station.name, uuid, status, reply->errorString());
         if (cache_->isOpen())
             cache_->updateCheckResult(uuid, false);
 
@@ -394,6 +419,9 @@ void StreamCacheValidator::pauseForNetwork()
     // второй «retrying in 30 s» перезапускал таймер и удваивал предупреждение.
     if (paused_) return;
 
+    LOG_WARN("[VALIDATOR] pausing after {} consecutive network errors, "
+             "retrying in {} s",
+             kMaxConsecutiveNetworkErrors, kNetworkRetryIntervalMs / 1000);
     paused_ = true;
     emit networkUnavailable();
     emit warning(tr("Network errors — validation paused, retrying in %1 s")

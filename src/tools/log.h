@@ -31,6 +31,10 @@ namespace detail {
 /// Maximum log-message length.
 inline constexpr std::size_t kLogBufSize = 4096;
 
+/// Global toggle: when false (default), all LOG_* macros are silent.
+/// Set to true from Config to enable stderr logging.
+inline bool gLogToStderr = false;
+
 /// Write a {}-format log line to stderr with meta-data.
 template <typename... Args>
 inline void logPrintf(const std::source_location &loc,
@@ -38,6 +42,8 @@ inline void logPrintf(const std::source_location &loc,
                       std::format_string<Args...> fmt,
                       Args &&...args)
 {
+    if (!gLogToStderr)
+        return;
     char buf[kLogBufSize];
     int hdr = std::snprintf(buf, sizeof(buf),
                             "%s %s:%u (%s) ",
@@ -55,6 +61,9 @@ inline void logPrintf(const std::source_location &loc,
 
 } // namespace detail
 ///@endcond
+
+/// Enable or disable all LOG_* output to stderr.  Off by default.
+inline void setLogToStderr(bool on) { detail::gLogToStderr = on; }
 
 // -------------------------------------------------------------------
 // Public macros

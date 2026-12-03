@@ -191,6 +191,12 @@ public:
     bool lowMemoryMode() const;
     void setLowMemoryMode(bool v);
 
+    // ── Debug ───────────────────────────────────────────────────────────
+    /** @brief Write diagnostic logs to stderr (terminal/console).
+     *  Default: false. Enable to debug network requests, SQLite ops, etc. */
+    bool logToTerminal() const;
+    void setLogToTerminal(bool v);
+
     // ── Streams ────────────────────────────────────────────────────────
     /** @brief How old a cached station must be (hours) before validator re-checks it.
      *  Default: 6. Range: 1–720. */

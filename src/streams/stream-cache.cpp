@@ -8,6 +8,8 @@
 
 #include "stream-cache.h"
 
+#include "tools/log.h"
+
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
@@ -399,7 +401,19 @@ bool StreamCache::open(const QString &dbPath)
 
     QDir().mkpath(QFileInfo(dbPath_).absolutePath());
 
+    // Log database file size before opening
+    QFileInfo dbInfo(dbPath_);
+    if (dbInfo.exists()) {
+        LOG_INFO("[STREAM-CACHE] opening database: {} ({} MB, {} rows exist)",
+                 dbPath_, dbInfo.size() / (1024 * 1024),
+                 dbInfo.size());
+    } else {
+        LOG_INFO("[STREAM-CACHE] creating new database: {}", dbPath_);
+    }
+
     if (sqlite3_open(dbPath_.toUtf8().constData(), &db_) != SQLITE_OK) {
+        LOG_ERROR("[STREAM-CACHE] FAILED to open {}: {}", dbPath_,
+                  sqlite3_errmsg(db_));
         qWarning() << "StreamCache: failed to open" << dbPath_;
         db_ = nullptr;
         return false;
@@ -417,7 +431,24 @@ bool StreamCache::open(const QString &dbPath)
 
     migrateSchema();
     open_ = true;
-    qInfo() << "StreamCache: opened" << dbPath_;
+
+    // Log station count after open
+    int stationCount = 0;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            stationCount = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    int deadCount = 0;
+    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations WHERE dead=1", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            deadCount = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    LOG_INFO("[STREAM-CACHE] opened {}: {} stations ({} dead, {} alive)",
+             dbPath_, stationCount, deadCount, stationCount - deadCount);
+
     return true;
 }
 
@@ -758,18 +789,21 @@ void StreamCache::setMeta(sqlite3 *db, const QString &key, const QString &value)
 
 void StreamCache::upsertStations(const QVector<CachedStation> &stations)
 {
+    LOG_INFO("[STREAM-CACHE] upsertStations: {} stations", stations.size());
     upsertStations(db_, stations);
     emit cacheUpdated();
 }
 
 void StreamCache::replaceFacets(const QString &kind, const QVector<CachedFacet> &facets)
 {
+    LOG_INFO("[STREAM-CACHE] replaceFacets ({}): {} facets", kind, facets.size());
     replaceFacets(db_, kind, facets);
     emit cacheUpdated();
 }
 
 void StreamCache::setMeta(const QString &key, const QString &value)
 {
+    LOG_INFO("[STREAM-CACHE] setMeta: {} = {}", key, value);
     setMeta(db_, key, value);
 }
 
@@ -1161,8 +1195,10 @@ QVector<CachedStation> StreamCache::stationsNeedingCheck(int minAgeSec,
         "  OR (lastcheckok = 0 AND last_check_time < datetime('now', '-1 hours'))"
         ") ORDER BY last_check_time ASC LIMIT ?");
 
-    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) != SQLITE_OK) {
+        LOG_ERROR("[STREAM-CACHE] stationsNeedingCheck: SQL prepare failed");
         return out;
+    }
 
     const QString ago = QStringLiteral("-") + QString::number(minAgeSec) + QStringLiteral(" seconds");
     sqlite3_bind_text(stmt, 1, toUtf8(ago).constData(), -1, SQLITE_TRANSIENT);
@@ -1170,6 +1206,9 @@ QVector<CachedStation> StreamCache::stationsNeedingCheck(int minAgeSec,
 
     out = readStationsRaw(stmt);
     sqlite3_finalize(stmt);
+
+    LOG_INFO("[STREAM-CACHE] stationsNeedingCheck: {} stations need checking (limit {})",
+             out.size(), maxCount);
     return out;
 }
 
@@ -1177,7 +1216,13 @@ QVector<CachedStation> StreamCache::stationsNeedingCheck(int minAgeSec,
 
 void StreamCache::updateCheckResult(const QString &uuid, bool ok)
 {
-    if (!db_) return;
+    if (!db_) {
+        LOG_WARN("[STREAM-CACHE] updateCheckResult({}, {}): database not open",
+                 uuid, ok);
+        return;
+    }
+
+    LOG_INFO("[STREAM-CACHE] updateCheckResult: {} \u2192 {}", uuid, ok ? "alive" : "dead");
 
     // Время считает сама база.  datetime('now') — та же форма строки, с которой
     // это поле сравнивает stationsNeedingCheck; метка вида «…T…Z», которую
@@ -1220,7 +1265,12 @@ void StreamCache::touchChecked(const QString &uuid)
 
 void StreamCache::markDead(const QString &uuid)
 {
-    if (!db_) return;
+    if (!db_) {
+        LOG_WARN("[STREAM-CACHE] markDead({}): database not open", uuid);
+        return;
+    }
+
+    LOG_INFO("[STREAM-CACHE] markDead: {}", uuid);
 
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(db_,
@@ -1234,7 +1284,10 @@ void StreamCache::markDead(const QString &uuid)
 
 int StreamCache::purgeDead(int days)
 {
-    if (!db_) return 0;
+    if (!db_) {
+        LOG_WARN("[STREAM-CACHE] purgeDead: database not open");
+        return 0;
+    }
 
     sqlite3_stmt *stmt = nullptr;
     const QString sql = QStringLiteral(
@@ -1249,6 +1302,10 @@ int StreamCache::purgeDead(int days)
     sqlite3_step(stmt);
     const int removed = sqlite3_changes(db_);
     sqlite3_finalize(stmt);
+
+    if (removed > 0)
+        LOG_INFO("[STREAM-CACHE] purgeDead: removed {} dead stations (older than {} days)",
+                 removed, days);
     return removed;
 }
 
@@ -1307,13 +1364,18 @@ bool StreamCache::hasData() const
 
 void StreamCache::walCheckpoint()
 {
-    if (!db_) return;
+    if (!db_) {
+        LOG_WARN("[STREAM-CACHE] walCheckpoint: database not open");
+        return;
+    }
+    LOG_INFO("[STREAM-CACHE] WAL checkpoint");
     sqlite3_exec(db_, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
 }
 
 void StreamCache::walCheckpoint(sqlite3 *db)
 {
     if (!db) return;
+    LOG_INFO("[STREAM-CACHE] WAL checkpoint (worker)");
     sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nullptr, nullptr, nullptr);
 }
 
@@ -1472,15 +1534,22 @@ void StreamCache::recountFacets(sqlite3 *db)
 
 void StreamCache::recountFacets()
 {
+    LOG_INFO("[STREAM-CACHE] recountFacets...");
     // Delegate to the static optimised version on the main-thread handle.
     // For large databases consider calling the static version on a
     // worker connection to avoid blocking the GUI.
     recountFacets(db_);
+    LOG_INFO("[STREAM-CACHE] recountFacets done");
 }
 
 void StreamCache::clearAll()
 {
-    if (!db_) return;
+    if (!db_) {
+        LOG_WARN("[STREAM-CACHE] clearAll: database not open");
+        return;
+    }
+
+    LOG_INFO("[STREAM-CACHE] clearAll: clearing entire database in background...");
 
     // Schedule background DDL + VACUUM so the GUI never blocks.
     const QString path = dbPath_;
@@ -1489,7 +1558,8 @@ void StreamCache::clearAll()
         if (!db) return;
         StreamCache::clearAll(db);
         sqlite3_close(db);
-    }).then(this, [this]() {
+    }).then(this, [this, path]() {
+        LOG_INFO("[STREAM-CACHE] clearAll: database cleared and vacuumed ({})", path);
         emit cacheUpdated();
     });
 }
@@ -1497,6 +1567,8 @@ void StreamCache::clearAll()
 void StreamCache::clearAll(sqlite3 *db)
 {
     if (!db) return;
+
+    LOG_INFO("[STREAM-CACHE] clearAll (worker): dropping all tables...");
 
     // DROP TABLE is orders of magnitude faster than DELETE for large tables
     // (DDL vs DML — no per-row MVCC, no index maintenance).

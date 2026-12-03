@@ -16,6 +16,7 @@
 #include "core/config.h"
 #include "core/mpd-env.h"
 #include "tools/ipc.h"
+#include "tools/log.h"
 
 #include <csignal>
 
@@ -79,6 +80,9 @@ int main(int argc, char *argv[])
     {
         app.installTranslator(&translator);
     }
+
+    // Apply persistent debug logging preference.
+    setLogToStderr(Config::instance().logToTerminal());
 
     // Tray-based app: closing/hiding the last window must NOT terminate the
     // process — MiniPlayer auto-hide or close-to-tray would otherwise cause

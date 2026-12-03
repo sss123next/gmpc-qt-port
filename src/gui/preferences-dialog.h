@@ -215,6 +215,9 @@ private:
     // Performance
     QCheckBox *lowMemoryMode_ = nullptr;
 
+    // Debug
+    QCheckBox *logToTerminal_ = nullptr;
+
     // Streams
     QSpinBox  *streamValidateInterval_ = nullptr;
     QSpinBox  *streamCachePurgeDays_ = nullptr;

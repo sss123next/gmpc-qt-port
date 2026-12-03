@@ -6,6 +6,7 @@
 #include "radio-browser-api.h"
 #include "stream-constants.h"
 #include "tools/ssl-helpers.h"
+#include "tools/log.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -261,6 +262,10 @@ void RadioBrowserApi::enqueue(const QNetworkRequest &req,
     pr.callback = std::move(callback);
     queue_.enqueue(pr);
 
+    LOG_INFO("[RADIO-BROWSER] enqueue {} (queue depth {})",
+             req.url().toString(QUrl::RemoveQuery),
+             queue_.size());
+
     if (!processing_) {
         processing_ = true;
         processQueue();
@@ -275,22 +280,32 @@ void RadioBrowserApi::processQueue()
     }
 
     auto pr = queue_.dequeue();
+    const QUrl url = pr.request.url();
+    LOG_INFO("[RADIO-BROWSER] GET {} (queue depth {})",
+             url.toString(QUrl::RemoveQuery), queue_.size());
 
     QNetworkReply *reply = nam_->get(pr.request);
     disableSslVerification(reply);
     auto callback = pr.callback;
     int retries = pr.retriesLeft;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply, callback, retries]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, callback, retries]() {
         reply->deleteLater();
 
         // If we're draining (new refresh cycle started), discard stale replies.
         if (draining_) {
+            LOG_INFO("[RADIO-BROWSER] {} \u2192 discarded (draining)", url.toString(QUrl::RemoveQuery));
             rateTimer_->start();
             return;
         }
 
+        const int status = reply->attribute(
+            QNetworkRequest::HttpStatusCodeAttribute).toInt();
+
         if (reply->error() != QNetworkReply::NoError) {
+            LOG_WARN("[RADIO-BROWSER] FAIL {} \u2192 {} (retries left: {})",
+                     url.toString(QUrl::RemoveQuery),
+                     reply->errorString(), retries);
             // Retry on server/network errors
             if (retries > 0 && reply->error() != QNetworkReply::ContentAccessDenied
                 && reply->error() != QNetworkReply::AuthenticationRequiredError) {
@@ -311,8 +326,12 @@ void RadioBrowserApi::processQueue()
             return;
         }
 
+        const QByteArray body = reply->readAll();
+        LOG_INFO("[RADIO-BROWSER] {} \u2192 {} ({} bytes)",
+                 url.toString(QUrl::RemoveQuery), status, body.size());
+
         bool ok = false;
-        QJsonDocument doc = parseReply(reply->readAll(), ok);
+        QJsonDocument doc = parseReply(body, ok);
         if (!ok) {
             emit apiError(QStringLiteral("RadioBrowserApi parse error"));
             if (callback && !draining_)

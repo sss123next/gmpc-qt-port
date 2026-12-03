@@ -4,6 +4,7 @@
 #include "core/mpd-commands.h"
 #include "core/mpd-env.h"
 #include "streams/stream-constants.h"
+#include "tools/log.h"
 
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -514,6 +515,17 @@ void PreferencesDialog::setupUi()
     perfForm->addRow(QString(), searchAsType_);
     innerLay->addWidget(perfGroup);
 
+    // ── Debug group ──────────────────────────────────────────────────
+    auto *debugGroup = new QGroupBox(tr("Debug"), this);
+    auto *debugForm = new QFormLayout(debugGroup);
+    logToTerminal_ = new QCheckBox(
+        tr("Log network requests and database operations to terminal"), this);
+    logToTerminal_->setToolTip(
+        tr("When enabled, all HTTP requests, SQLite ops, and stream validation "
+           "are printed to stderr/console. Useful for troubleshooting on Windows."));
+    debugForm->addRow(logToTerminal_);
+    innerLay->addWidget(debugGroup);
+
     // ── Streams group ──────────────────────────────────────────────────
     auto *streamGroup = new QGroupBox(tr("Streams"), this);
     auto *streamForm = new QFormLayout(streamGroup);
@@ -1023,6 +1035,9 @@ void PreferencesDialog::loadFromConfig()
     // Performance
     lowMemoryMode_->setChecked(cfg.lowMemoryMode());
 
+    // Debug
+    logToTerminal_->setChecked(cfg.logToTerminal());
+
     // Streams
     streamValidateInterval_->setValue(cfg.streamValidateIntervalHours());
     streamCachePurgeDays_->setValue(cfg.streamCachePurgeDays());
@@ -1315,6 +1330,10 @@ void PreferencesDialog::accept()
 
     // Performance
     cfg.setLowMemoryMode(lowMemoryMode_->isChecked());
+
+    // Debug — also apply immediately
+    cfg.setLogToTerminal(logToTerminal_->isChecked());
+    setLogToStderr(logToTerminal_->isChecked());
 
     // Streams
     cfg.setStreamValidateIntervalHours(streamValidateInterval_->value());
