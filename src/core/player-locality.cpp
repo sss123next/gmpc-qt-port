@@ -221,11 +221,14 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
 
     const QDir music(dir);
     if (dir.isEmpty() || !music.exists()) {
+        LOG_DEBUG("locality classify: music dir «{}» {} — treating as Remote",
+                  dir, dir.isEmpty() ? "empty" : "does not exist");
         s.verdict = Verdict::Remote;
         return s;
     }
 
     int checkable = 0;
+    int filtered = 0;
     for (const QString &uri : uris) {
         const QString clean = QDir::cleanPath(uri);
         // URI обязан быть путём внутри music_directory (так и отдаёт listall). Всё,
@@ -235,14 +238,35 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
         // довод ни за, ни против локальности.
         if (clean.isEmpty() || clean.startsWith(QLatin1Char('.'))
             || clean.startsWith(QLatin1Char('/'))
-            || clean.contains(QLatin1String("://")))
+            || clean.contains(QLatin1String("://"))) {
+            ++filtered;
             continue;
+        }
+
+#ifdef Q_OS_WIN
+        // Windows: абсолютные пути с ведущим '\' (корень диска) или буквой диска
+        // (X:\...) не являются относительными URI внутри music_directory.
+        if (clean.startsWith(QLatin1Char('\\'))) {
+            ++filtered;
+            continue;
+        }
+        // Буква диска: "X:" или "X:\" (и "X:/" после cleanPath — но cleanPath
+        // на Windows нормализует / в \, так что проверяем '\\').
+        if (clean.length() >= 2 && clean.at(1) == QLatin1Char(':')
+            && (clean.length() == 2 || clean.at(2) == QLatin1Char('\\'))) {
+            ++filtered;
+            continue;
+        }
+#endif
 
         ++checkable;
         if (QFileInfo::exists(music.absoluteFilePath(clean)))
             ++s.matched;
     }
     s.sampled = checkable;
+    LOG_DEBUG("locality classify: {} URI total, {} filtered, {} checkable, {} matched — {}",
+              uris.size(), filtered, checkable, s.matched,
+              (checkable > 0 && s.matched == checkable) ? "LOCAL" : "REMOTE");
 
     // Обязаны прочесться все образцы, и хотя бы один должен быть. Выборка взята из
     // индекса MPD — это то, что плеер сам записал в свою базу, т.е. его собственное

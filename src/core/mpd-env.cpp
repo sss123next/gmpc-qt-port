@@ -19,8 +19,16 @@ QString readEnv(const char *name)
 }
 
 /// True when the value denotes a filesystem or abstract Unix socket.
+/// On Windows, also matches named pipes and drive-letter paths.
 bool looksLikeSocket(const QString &host)
 {
+#ifdef Q_OS_WIN
+    if (host.startsWith(QLatin1Char('\\')))
+        return true;
+    if (host.length() >= 2 && host.at(1) == QLatin1Char(':')
+        && (host.length() == 2 || host.at(2) == QLatin1Char('\\')))
+        return true;
+#endif
     return host.startsWith(QLatin1Char('/'))
         || host.startsWith(QLatin1Char('@'));
 }

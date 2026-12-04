@@ -42,8 +42,16 @@ mpd_connection *openMpdConnection(const MpdEndpoint &endpoint, QString *error)
 
     // Соединение, которое сидит в idle, молчит минуты и часами; keepalive в
     // libmpdclient выключен по умолчанию, поэтому TCP-разрыв посреди NAT мы бы
-    // заметили только при следующей команде. Для unix-сокета вызов безвреден.
-    if (!endpoint.host.startsWith(QLatin1Char('/')))
+    // заметили только при следующей команде. Для unix-сокета (или Windows
+    // named pipe) keepalive не имеет смысла и может привести к ошибке.
+#ifdef Q_OS_WIN
+    const bool isLocalSocket = endpoint.host.startsWith(QLatin1Char('/'))
+                            || endpoint.host.startsWith(QLatin1Char('\\'))
+                            || endpoint.host.contains(QLatin1String(":\\"));
+#else
+    const bool isLocalSocket = endpoint.host.startsWith(QLatin1Char('/'));
+#endif
+    if (!isLocalSocket)
         mpd_connection_set_keepalive(conn, true);
 
     if (error)

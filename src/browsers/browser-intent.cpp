@@ -46,7 +46,11 @@ QString localPathForMpdUri(const QString &mpdUri, const QString &musicDirectory)
     // cleanPath уже развернул «..», поэтому побег из каталога музыки виден как
     // отсутствие префикса. URI приходят с сервера, а по этому пути потом откроют
     // файловый менеджер — пускать его наружу нельзя.
-    const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+    //
+    // cleanPath нормализует разделители под платформу (на Windows \), поэтому и
+    // префикс приводим к той же нормализованной форме — иначе на Windows
+    // root = C:\Music, а prefix остался бы C:/Music/ и startsWith вернул бы false.
+    const QString prefix = QDir::cleanPath(root + QLatin1Char('/'));
     if (!abs.startsWith(prefix))
         return {};
 
