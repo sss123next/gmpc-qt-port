@@ -177,6 +177,7 @@ public:
         bool single = false;
         bool consume = false;
         int crossfade = 0;             ///< crossfade seconds
+        int updateId = 0;              ///< database update job id (0 = none running)
     };
 
     /** @brief Fetch a fresh Status snapshot from the server.

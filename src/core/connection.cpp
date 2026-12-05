@@ -182,6 +182,7 @@ Connection::Status Connection::fetchStatus()
     s.single        = mpd_status_get_single(status);
     s.consume       = mpd_status_get_consume(status);
     s.crossfade     = mpd_status_get_crossfade(status);
+    s.updateId      = mpd_status_get_update_id(status);
 
     mpd_status_free(status);
     return s;

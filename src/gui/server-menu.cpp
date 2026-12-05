@@ -27,7 +27,7 @@ void ServerMenu::populate(QMenu *menu)
         if (jobId < 0)
             emit statusMessage(tr("Update failed — not connected?"));
         else
-            emit statusMessage(tr("Database update started (job %1)").arg(jobId));
+            emit databaseOperationStarted(jobId);
     });
 
     QAction *rescanAct = menu->addAction(tr("Rescan Database"));
@@ -36,7 +36,7 @@ void ServerMenu::populate(QMenu *menu)
         if (jobId < 0)
             emit statusMessage(tr("Rescan failed — not connected?"));
         else
-            emit statusMessage(tr("Database rescan started (job %1)").arg(jobId));
+            emit databaseOperationStarted(jobId);
     });
 
     menu->addSeparator();

@@ -39,6 +39,12 @@ public:
                            const QString &detail = QString());
     /// Show a transient message for the given duration.
     void showMessage(const QString &msg, int timeoutMs = 5000);
+    /// Show that a database update/rescan is in progress.
+    void setDbUpdating(int jobId);
+    /// Show "Database updated" briefly then hide.
+    void setDbFinished();
+    /// Immediately hide the database status label.
+    void clearDbStatus();
     /// Set the audio format label (e.g. "FLAC", "OPUS", "MP3").
     void setFormat(const QString &fmt);
     /// Отметить, что играет поток, а не файл: заголовок берётся из ICY и
@@ -49,6 +55,9 @@ private:
     QLabel *connLabel_ = nullptr;   ///< Connection-state indicator.
     /// «Local player» / «Remote player» — можно ли читать файлы плеера с диска.
     QLabel *localityLabel_ = nullptr;
+    /// Database update status — shown left of the track counter.
+    QLabel *dbLabel_ = nullptr;
+    QTimer *dbTimer_ = nullptr;     ///< Timer to clear dbLabel_ after "Database updated".
     QLabel *infoLabel_ = nullptr;   ///< Playback info / messages.
     QTimer *msgTimer_ = nullptr;    ///< Timer to clear message and restore status.
     bool showingMessage_ = false;

@@ -512,6 +512,11 @@ void MainWindow::setupMenuBar()
     connect(serverMenu_, &ServerMenu::statusMessage, this,
             &MainWindow::showServerNotice);
 
+    connect(serverMenu_, &ServerMenu::databaseOperationStarted, this,
+            [this](int jobId) {
+        statusBar_->setDbUpdating(jobId);
+    });
+
     auto *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&About"), this, &MainWindow::showAbout);
 }
@@ -825,6 +830,19 @@ void MainWindow::connectSignals()
         if (serverInfo_ == nullptr)
             return;
         serverInfo_->markStale();
+
+        // Check if a database update is in progress or just finished.
+        if (!conn_->isConnected())
+            return;
+        const Connection::Status st = conn_->fetchStatus();
+        if (st.updateId > 0) {
+            // Update still running — show/refresh the persistent label.
+            statusBar_->setDbUpdating(st.updateId);
+        } else if (lastUpdateId_ > 0) {
+            // Update just completed — show brief "Database updated".
+            statusBar_->setDbFinished();
+        }
+        lastUpdateId_ = st.updateId;
     });
 
     connect(idle_, &IdleWatcher::watchingChanged, conn_, &Connection::setIdleWatched);
@@ -878,6 +896,8 @@ void MainWindow::onConnected()
     // Адрес показывается всегда: «Connected» без «куда» на машине с несколькими
     // серверами ничего не сообщает, а в логе connection.cpp этот адрес уже есть.
     statusBar_->showConnected(ConnectionTarget::describeEndpoint(conn_->endpoint()));
+    statusBar_->clearDbStatus();
+    lastUpdateId_ = 0;
     // Очередь сюда приходит от QueueSync (см. connectSignals): перечитывать её здесь
     // означало бы стоять в GUI-потоке все ~914 мс на 65 тыс. позиций.
     browserStack_->setConnected(true);
@@ -903,6 +923,8 @@ void MainWindow::onDisconnected()
     // не отличил бы потерянный сервер от выключенного автоподключения.
     statusBar_->showDisconnected(conn_->reconnectPending()
                                      ? tr("Retrying…") : QString());
+    statusBar_->clearDbStatus();
+    lastUpdateId_ = 0;
     browserStack_->setConnected(false);
     lastTrackKey_ = TrackKey{};   // сброс key — гарантирует обновление UI при реконнекте
     lastVolume_ = -1;
@@ -926,6 +948,12 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
         lastVolume_ = s.volume;
         volumeWidget_->setVolume(s.volume);
     }
+
+    // Database update completion detection (fallback when idle events are missed).
+    if (lastUpdateId_ > 0 && s.updateId == 0) {
+        statusBar_->setDbFinished();
+    }
+    lastUpdateId_ = s.updateId;
 
     // MPD alone decides which track plays: `songid` survives queue edits while
     // positions shift, so pass both and let the model resolve them.

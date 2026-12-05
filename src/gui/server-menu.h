@@ -85,6 +85,8 @@ signals:
     void serverInfoRequested();
     /// Что сказать в строке состояния: id запущенной задачи или отказ.
     void statusMessage(const QString &text);
+    /// Database update/rescan was started successfully.
+    void databaseOperationStarted(int jobId);
 
 private:
     /// Наливает в @a menu владельцев адреса текущим списком: галка по выбору,

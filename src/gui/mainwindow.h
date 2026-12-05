@@ -285,6 +285,8 @@ protected:
     int lastSongId_ = -1;
     /// Last known MPD state (for resume detection).
     int lastState_ = MPD_STATE_UNKNOWN;
+    /// Last known database update job id (0 = none).
+    int lastUpdateId_ = 0;
     /// Last known current song (kept even when model is cleared in LMM).
     SongEntry lastSong_;
     /// Last volume applied to the widget, so a drag is not fought by polling.

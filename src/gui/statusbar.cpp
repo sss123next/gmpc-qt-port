@@ -15,6 +15,7 @@ static QString fmtQueuePos(int pos, int len)
 StatusBar::StatusBar(QWidget *parent)
     : QWidget(parent)
     , msgTimer_(new QTimer(this))
+    , dbTimer_(new QTimer(this))
 {
     auto *lay = new QHBoxLayout(this);
     lay->setContentsMargins(4, 0, 4, 0);
@@ -29,11 +30,18 @@ StatusBar::StatusBar(QWidget *parent)
     localityLabel_->setObjectName(QStringLiteral("locality"));
     localityLabel_->hide();
 
+    // Статус обновления базы — слева от счётчика трэков.
+    dbLabel_ = new QLabel(this);
+    dbLabel_->setObjectName(QStringLiteral("dbstatus"));
+    dbLabel_->setStyleSheet("color: #3366cc;");
+    dbLabel_->hide();
+
     infoLabel_ = new QLabel(this);
     infoLabel_->setObjectName(QStringLiteral("info"));
 
     lay->addWidget(connLabel_, 0);
     lay->addWidget(localityLabel_, 0);
+    lay->addWidget(dbLabel_, 0);
     lay->addStretch();
     lay->addWidget(infoLabel_, 0);
 
@@ -43,6 +51,11 @@ StatusBar::StatusBar(QWidget *parent)
     connect(msgTimer_, &QTimer::timeout, this, [this] {
         showingMessage_ = false;
         infoLabel_->clear();
+    });
+
+    dbTimer_->setSingleShot(true);
+    connect(dbTimer_, &QTimer::timeout, this, [this] {
+        dbLabel_->hide();
     });
 }
 
@@ -163,6 +176,29 @@ void StatusBar::setPlayerLocality(PlayerLocality::Verdict verdict, const QString
     // помещаются, а без них «Remote player» выглядит догадкой.
     localityLabel_->setToolTip(detail);
     localityLabel_->show();
+}
+
+void StatusBar::setDbUpdating(int jobId)
+{
+    dbTimer_->stop();
+    dbLabel_->setText(jobId > 0
+        ? tr("Updating database… (job %1)").arg(jobId)
+        : tr("Updating database…"));
+    dbLabel_->show();
+}
+
+void StatusBar::setDbFinished()
+{
+    dbTimer_->stop();
+    dbLabel_->setText(tr("Database updated"));
+    // Keep the message visible for 4 seconds then hide.
+    dbTimer_->start(4000);
+}
+
+void StatusBar::clearDbStatus()
+{
+    dbTimer_->stop();
+    dbLabel_->hide();
 }
 
 void StatusBar::showMessage(const QString &msg, int timeoutMs)
