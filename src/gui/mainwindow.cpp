@@ -827,22 +827,25 @@ void MainWindow::connectSignals()
         // Пустая база на момент подключения — не приговор «плеер далеко», а чаще «базы
         // ещё нет». Как только она появится, проба без доказательств имеет смысл.
         locality_->databaseChanged();
+
+        // Check if a database update is in progress or just finished.
+        // Должно выполняться до serverInfo_-guard: статус в статусбаре обязан
+        // обновляться, даже если диалог статистики ни разу не открывали.
+        if (conn_->isConnected()) {
+            const Connection::Status st = conn_->fetchStatus();
+            if (st.updateId > 0) {
+                // Update still running — show/refresh the persistent label.
+                statusBar_->setDbUpdating(st.updateId);
+            } else if (lastUpdateId_ > 0) {
+                // Update just completed — show brief "Database updated".
+                statusBar_->setDbFinished();
+            }
+            lastUpdateId_ = st.updateId;
+        }
+
         if (serverInfo_ == nullptr)
             return;
         serverInfo_->markStale();
-
-        // Check if a database update is in progress or just finished.
-        if (!conn_->isConnected())
-            return;
-        const Connection::Status st = conn_->fetchStatus();
-        if (st.updateId > 0) {
-            // Update still running — show/refresh the persistent label.
-            statusBar_->setDbUpdating(st.updateId);
-        } else if (lastUpdateId_ > 0) {
-            // Update just completed — show brief "Database updated".
-            statusBar_->setDbFinished();
-        }
-        lastUpdateId_ = st.updateId;
     });
 
     connect(idle_, &IdleWatcher::watchingChanged, conn_, &Connection::setIdleWatched);

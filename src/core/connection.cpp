@@ -233,7 +233,8 @@ void Connection::pollStatus()
                     s.queueVersion != lastStatus_.queueVersion ||
                     s.elapsed      != lastStatus_.elapsed      ||
                     s.repeat       != lastStatus_.repeat       ||
-                    s.random       != lastStatus_.random);
+                    s.random       != lastStatus_.random       ||
+                    s.updateId     != lastStatus_.updateId);
 
     if (changed) {
         lastStatus_ = s;
