@@ -154,13 +154,16 @@ void MpdCommands::volumeDown(int step)
 }
 
 // -------------------------------------------------------------------
-//  Queue manipulation
+//  Queue manipulation (fire-and-forget)
 // -------------------------------------------------------------------
 
-void MpdCommands::addUri(const QString &uri) {
-    CHECK;
+void MpdCommands::addUri(const QString &uri)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray u = uri.toUtf8();
-    RUN("add", mpd_run_add(MPD, u.constData()));
+    runAsync(conn_->endpoint(), [u](mpd_connection *c) {
+        mpd_run_add(c, u.constData());
+    });
 }
 
 int MpdCommands::queueSongIdForUri(const QString &uri) const {
@@ -262,43 +265,51 @@ void MpdCommands::activateUri(const QString &uri) {
         RUN("playid", mpd_run_play_id(MPD, added));
 }
 
-void MpdCommands::playPos(int pos) {
-    CHECK;
-    RUN("playid", mpd_run_play_pos(MPD, static_cast<unsigned>(pos)));
+void MpdCommands::playPos(int pos)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [pos](mpd_connection *c) {
+        mpd_run_play_pos(c, static_cast<unsigned>(pos));
+    });
 }
 
-void MpdCommands::clearQueue() {
-    CHECK;
-    RUN("clear", mpd_run_clear(MPD));
+void MpdCommands::clearQueue()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_clear(c); });
 }
 
-void MpdCommands::removeSongIds(const QList<int> &ids) {
-    CHECK;
-    // deleteid принимает ровно один идентификатор (в libmpdclient 2.24 нет формы
-    // со списком id), поэтому пачка идёт по одному: на unix-сокете это доли
-    // миллисекунды на трек, а id устойчив к сдвигам очереди.
-    for (int id : ids) {
-        if (id < 0)
-            continue;
-        RUN("deleteid", mpd_run_delete_id(MPD, static_cast<unsigned>(id)));
-    }
+void MpdCommands::removeSongIds(const QList<int> &ids)
+{
+    if (!conn_->isConnected()) return;
+    QList<int> clean = ids;
+    clean.erase(std::remove_if(clean.begin(), clean.end(), [](int id) { return id < 0; }),
+                clean.end());
+    runAsync(conn_->endpoint(), [clean](mpd_connection *c) {
+        for (int id : clean)
+            mpd_run_delete_id(c, static_cast<unsigned>(id));
+    });
 }
 
-void MpdCommands::moveQueueBlock(int fromPos, int count, int toPos) {
-    CHECK;
-    if (fromPos < 0 || count <= 0 || toPos < 0)
-        return;
-    RUN("move_range", mpd_run_move_range(MPD, static_cast<unsigned>(fromPos),
-                                         static_cast<unsigned>(fromPos + count - 1),
-                                         static_cast<unsigned>(toPos)));
+void MpdCommands::moveQueueBlock(int fromPos, int count, int toPos)
+{
+    if (!conn_->isConnected()) return;
+    if (fromPos < 0 || count <= 0 || toPos < 0) return;
+    runAsync(conn_->endpoint(), [fromPos, count, toPos](mpd_connection *c) {
+        mpd_run_move_range(c, static_cast<unsigned>(fromPos),
+                           static_cast<unsigned>(fromPos + count - 1),
+                           static_cast<unsigned>(toPos));
+    });
 }
 
-void MpdCommands::saveQueueAs(const QString &name) {
-    CHECK;
+void MpdCommands::saveQueueAs(const QString &name)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty())
-        return;
-    RUN("save", mpd_run_save(MPD, n.constData()));
+    if (n.isEmpty()) return;
+    runAsync(conn_->endpoint(), [n](mpd_connection *c) {
+        mpd_run_save(c, n.constData());
+    });
 }
 
 // -------------------------------------------------------------------
@@ -330,24 +341,24 @@ void MpdCommands::findAddSongs(const QVector<MpdTagConstraint> &constraints) {
         mpd_search_cancel(MPD);
 }
 
-void MpdCommands::loadStoredPlaylist(const QString &name) {
-    CHECK;
+void MpdCommands::loadStoredPlaylist(const QString &name)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty())
-        return;
-    RUN("load", mpd_run_load(MPD, n.constData()));
+    if (n.isEmpty()) return;
+    runAsync(conn_->endpoint(), [n](mpd_connection *c) {
+        mpd_run_load(c, n.constData());
+    });
 }
 
-void MpdCommands::addUrl(const QString &url) {
-    CHECK;
+void MpdCommands::addUrl(const QString &url)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray u = url.toUtf8();
-    if (u.isEmpty())
-        return;
-
-    // Та же команда `load`, что и у списка: адрес разворачивает сервер своим
-    // обработчиком схемы (`urlhandlers` из stats), а клиент ничего не качает —
-    // ровно путь оригинала для MPD ≥ 0.16.
-    RUN("load", mpd_run_load(MPD, u.constData()));
+    if (u.isEmpty()) return;
+    runAsync(conn_->endpoint(), [u](mpd_connection *c) {
+        mpd_run_load(c, u.constData());
+    });
 }
 
 int MpdCommands::addStreamUrl(const QString &url) {
@@ -408,91 +419,124 @@ AddUrlResult MpdCommands::addUrlSmart(const QString &url) {
     return r;
 }
 
-void MpdCommands::deletePlaylistPosition(const QString &name, int position) {
-    CHECK;
+void MpdCommands::deletePlaylistPosition(const QString &name, int position)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty() || position < 0)
-        return;
-    RUN("playlistdelete", mpd_run_playlist_delete(MPD, n.constData(),
-                                                  static_cast<unsigned>(position)));
+    if (n.isEmpty() || position < 0) return;
+    runAsync(conn_->endpoint(), [n, position](mpd_connection *c) {
+        mpd_run_playlist_delete(c, n.constData(), static_cast<unsigned>(position));
+    });
 }
 
-void MpdCommands::appendToStoredPlaylist(const QString &name, const QString &uri) {
-    CHECK;
+void MpdCommands::appendToStoredPlaylist(const QString &name, const QString &uri)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
     const QByteArray u = uri.toUtf8();
-    if (n.isEmpty() || u.isEmpty())
-        return;
-
-    // Каталог сервер разворачивает сам (`playlistadd "список" "sub"` → строка sub/c1.flac,
-    // замер 17), поэтому отдельной ветки для папок не нужно. Дубликаты он пропускает —
-    // список из двух одинаковых строк это норма, а не ошибка (замер 16).
-    RUN("playlistadd", mpd_run_playlist_add(MPD, n.constData(), u.constData()));
+    if (n.isEmpty() || u.isEmpty()) return;
+    runAsync(conn_->endpoint(), [n, u](mpd_connection *c) {
+        mpd_run_playlist_add(c, n.constData(), u.constData());
+    });
 }
 
-void MpdCommands::createEmptyStoredPlaylist(const QString &name) {
-    CHECK;
+void MpdCommands::createEmptyStoredPlaylist(const QString &name)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty())
-        return;
-
-    // `playlistclear` по имени без файла отвечает ACK 50 No such playlist и списка не
-    // создаёт, а команды «создать пустой» у MPD нет вовсе. Поэтому save текущей очереди
-    // под этим именем (файл появляется или перезаписывается) плюс clear — очередь
-    // пользователя при этом остаётся на месте.
-    RUN("save", mpd_run_save(MPD, n.constData()));
-    RUN("playlistclear", mpd_run_playlist_clear(MPD, n.constData()));
+    if (n.isEmpty()) return;
+    runAsync(conn_->endpoint(), [n](mpd_connection *c) {
+        mpd_run_save(c, n.constData());
+        mpd_run_playlist_clear(c, n.constData());
+    });
 }
 
-void MpdCommands::movePlaylistBlock(const QString &name, int fromPos, int count, int toPos) {
-    CHECK;
+void MpdCommands::movePlaylistBlock(const QString &name, int fromPos, int count, int toPos)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty() || fromPos < 0 || count <= 0 || toPos < 0)
-        return;
-
-    // TO — координата в списке без вынутого блока: MPD сначала убирает блок, потом
-    // вставляет его по указанному индексу (замер 16). Граница `to ≤ len−count` —
-    // это «в конец»; большее значение сервер отвергает ACK 2 Bad range.
-    if (count == 1) {
-        RUN("playlistmove", mpd_run_playlist_move(MPD, n.constData(),
-                                                  static_cast<unsigned>(fromPos),
-                                                  static_cast<unsigned>(toPos)));
-        return;
-    }
-    RUN("playlistmovelrange",
-        mpd_run_playlist_move_range(MPD, n.constData(), static_cast<unsigned>(fromPos),
-                                    static_cast<unsigned>(fromPos + count),   // end — исключающий
-                                    static_cast<unsigned>(toPos)));
+    if (n.isEmpty() || fromPos < 0 || count <= 0 || toPos < 0) return;
+    runAsync(conn_->endpoint(), [n, fromPos, count, toPos](mpd_connection *c) {
+        if (count == 1) {
+            mpd_run_playlist_move(c, n.constData(),
+                                  static_cast<unsigned>(fromPos),
+                                  static_cast<unsigned>(toPos));
+        } else {
+            mpd_run_playlist_move_range(c, n.constData(),
+                                        static_cast<unsigned>(fromPos),
+                                        static_cast<unsigned>(fromPos + count),
+                                        static_cast<unsigned>(toPos));
+        }
+    });
 }
 
-void MpdCommands::removePlaylistPositions(const QString &name, int firstRow, int lastRow) {
-    CHECK;
+void MpdCommands::removePlaylistPositions(const QString &name, int firstRow, int lastRow)
+{
+    if (!conn_->isConnected()) return;
     const QByteArray n = name.toUtf8();
-    if (n.isEmpty() || firstRow < 0 || lastRow < firstRow)
-        return;
-
-    // Диапазонная форма принимает полуинтервал [start; end), поэтому к последней строке
-    // прибавляется единица. Сырое «playlistdelete name start end» сервер не понимает
-    // («wrong number of arguments», замер 17) — работает именно библиотечная обёртка.
-    RUN("playlistdelrange",
-        mpd_run_playlist_delete_range(MPD, n.constData(),
+    if (n.isEmpty() || firstRow < 0 || lastRow < firstRow) return;
+    runAsync(conn_->endpoint(), [n, firstRow, lastRow](mpd_connection *c) {
+        mpd_run_playlist_delete_range(c, n.constData(),
                                       static_cast<unsigned>(firstRow),
-                                      static_cast<unsigned>(lastRow + 1)));
+                                      static_cast<unsigned>(lastRow + 1));
+    });
 }
 
 // -------------------------------------------------------------------
-//  Playback modes
+//  Playback modes (fire-and-forget)
 // -------------------------------------------------------------------
 
-void MpdCommands::setRepeat(bool o) { CHECK; RUN("repeat", mpd_run_repeat(MPD, o)); }
-void MpdCommands::setRandom(bool o) { CHECK; RUN("random", mpd_run_random(MPD, o)); }
-void MpdCommands::setSingle(bool o) { CHECK; RUN("single", mpd_run_single(MPD, o)); }
-void MpdCommands::setConsume(bool o){ CHECK; RUN("consume", mpd_run_consume(MPD, o)); }
+void MpdCommands::setRepeat(bool o)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [o](mpd_connection *c) { mpd_run_repeat(c, o); });
+}
 
-void MpdCommands::toggleRepeat()    { CHECK; auto st = conn_->fetchStatus(); RUN("repeat", mpd_run_repeat(MPD, !st.repeat)); }
-void MpdCommands::toggleRandom()    { CHECK; auto st = conn_->fetchStatus(); RUN("random", mpd_run_random(MPD, !st.random)); }
-void MpdCommands::toggleSingle()    { CHECK; auto st = conn_->fetchStatus(); RUN("single", mpd_run_single(MPD, !st.single)); }
-void MpdCommands::toggleConsume()   { CHECK; auto st = conn_->fetchStatus(); RUN("consume", mpd_run_consume(MPD, !st.consume)); }
+void MpdCommands::setRandom(bool o)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [o](mpd_connection *c) { mpd_run_random(c, o); });
+}
+
+void MpdCommands::setSingle(bool o)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [o](mpd_connection *c) { mpd_run_single(c, o); });
+}
+
+void MpdCommands::setConsume(bool o)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [o](mpd_connection *c) { mpd_run_consume(c, o); });
+}
+
+void MpdCommands::toggleRepeat()
+{
+    if (!conn_->isConnected()) return;
+    const bool cur = conn_->fetchStatus().repeat;
+    runAsync(conn_->endpoint(), [cur](mpd_connection *c) { mpd_run_repeat(c, !cur); });
+}
+
+void MpdCommands::toggleRandom()
+{
+    if (!conn_->isConnected()) return;
+    const bool cur = conn_->fetchStatus().random;
+    runAsync(conn_->endpoint(), [cur](mpd_connection *c) { mpd_run_random(c, !cur); });
+}
+
+void MpdCommands::toggleSingle()
+{
+    if (!conn_->isConnected()) return;
+    const bool cur = conn_->fetchStatus().single;
+    runAsync(conn_->endpoint(), [cur](mpd_connection *c) { mpd_run_single(c, !cur); });
+}
+
+void MpdCommands::toggleConsume()
+{
+    if (!conn_->isConnected()) return;
+    const bool cur = conn_->fetchStatus().consume;
+    runAsync(conn_->endpoint(), [cur](mpd_connection *c) { mpd_run_consume(c, !cur); });
+}
 
 // -------------------------------------------------------------------
 //  Статистика сервера (окно «Server Information»)
@@ -695,12 +739,12 @@ QVector<MpdOutput> MpdCommands::outputs() const
 
 void MpdCommands::setOutputEnabled(int id, bool on)
 {
-    CHECK;
-    if (id < 0)
-        return;
-    RUN(on ? "enableoutput" : "disableoutput",
-        (on ? mpd_run_enable_output(MPD, static_cast<unsigned>(id))
-            : mpd_run_disable_output(MPD, static_cast<unsigned>(id))));
+    if (!conn_->isConnected()) return;
+    if (id < 0) return;
+    runAsync(conn_->endpoint(), [id, on](mpd_connection *c) {
+        if (on) mpd_run_enable_output(c, static_cast<unsigned>(id));
+        else    mpd_run_disable_output(c, static_cast<unsigned>(id));
+    });
 }
 
 int MpdCommands::crossfadeSeconds()
@@ -718,8 +762,10 @@ int MpdCommands::crossfadeSeconds()
 
 void MpdCommands::setCrossfade(int seconds)
 {
-    CHECK;
-    RUN("crossfade", mpd_run_crossfade(MPD, static_cast<unsigned>(qMax(0, seconds))));
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [seconds](mpd_connection *c) {
+        mpd_run_crossfade(c, static_cast<unsigned>(qMax(0, seconds)));
+    });
 }
 
 int MpdCommands::replayGainMode()
@@ -736,22 +782,26 @@ int MpdCommands::replayGainMode()
 
 void MpdCommands::setReplayGainMode(int mode)
 {
-    CHECK;
-    if (mode < 0 || mode > static_cast<int>(MPD_REPLAY_AUTO))
-        return;
-    RUN("replay_gain_mode",
-        mpd_run_replay_gain_mode(MPD, static_cast<enum mpd_replay_gain_mode>(mode)));
+    if (!conn_->isConnected()) return;
+    if (mode < 0 || mode > static_cast<int>(MPD_REPLAY_AUTO)) return;
+    runAsync(conn_->endpoint(), [mode](mpd_connection *c) {
+        mpd_run_replay_gain_mode(c, static_cast<enum mpd_replay_gain_mode>(mode));
+    });
 }
 
-void MpdCommands::muteToggle() {
-    CHECK;
+void MpdCommands::muteToggle()
+{
+    if (!conn_->isConnected()) return;
     static int prevVol = 50;
-    auto st = conn_->fetchStatus();
-    if (st.volume > 0) {
-        prevVol = st.volume;
-        RUN("setvol", mpd_run_set_volume(MPD, 0));
+    const int vol = conn_->fetchStatus().volume;
+    const int prev = prevVol;
+    if (vol > 0) {
+        prevVol = vol;
+        runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_set_volume(c, 0); });
     } else {
-        RUN("setvol", mpd_run_set_volume(MPD, prevVol));
+        runAsync(conn_->endpoint(), [prev](mpd_connection *c) {
+            mpd_run_set_volume(c, prev);
+        });
     }
 }
 
