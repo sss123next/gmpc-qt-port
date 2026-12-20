@@ -501,22 +501,39 @@ void MetadataManager::refreshLyrics(const QString &artist, const QString &title,
     pendingArtistLyrics_ = artist;
     pendingTitleLyrics_ = title;
 
-    // Try embedded first (fast, local).  Skipped for remote streams — there is
+    // Try embedded first (loaded on thread pool).  Skipped for remote streams —
     // no file on disk whose tags could be read — and for a remote player the file
     // is not on this disk either, only its path is.
     bool triedEmbedded = false;
     if (playerIsLocal_ && !uri.isEmpty() && !musicDir_.isEmpty()
         && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        const QString embedded = readEmbeddedLyrics(absPath);
-        if (!embedded.isEmpty()) {
-            // New data: overwrite cache and emit.
-            cachePut(QString("lyrics:%1:%2").arg(artist, title),
-                     embedded.toUtf8());
-            emit lyricsReady(artist, title, embedded);
-            return;
-        }
         triedEmbedded = true;
+
+        auto *watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcher<QString>::finished, this,
+                [this, watcher, artist, title]() {
+                    const QString embedded = watcher->result();
+                    watcher->deleteLater();
+                    if (!embedded.isEmpty()) {
+                        cachePut(QString("lyrics:%1:%2").arg(artist, title),
+                                 embedded.toUtf8());
+                        emit lyricsReady(artist, title, embedded);
+                        return;
+                    }
+                    // Embedded miss — continue to online if configured.
+                    if (Config::instance().metadataOnline()) {
+                        lyricsProvider_->fetchLyrics(artist, title);
+                    } else {
+                        pendingArtistLyrics_.clear();
+                        pendingTitleLyrics_.clear();
+                        refreshingLyrics_ = false;
+                    }
+                });
+        watcher->setFuture(QtConcurrent::run([absPath]() {
+            return readEmbeddedLyrics(absPath);
+        }));
+        return;
     }
 
     if (!Config::instance().metadataOnline()) {
