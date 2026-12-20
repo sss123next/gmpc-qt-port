@@ -7,8 +7,41 @@
 #include "core/mpd-error.h"
 #include "tools/log.h"
 
+#include <QtConcurrent>
 #include <cstring>
 #include <algorithm>
+
+// ── Async connect: runs in QThreadPool, does blocking I/O ───────────────────
+
+using AsyncResult = QPair<mpd_connection*, QString>;
+
+static AsyncResult doMpdConnectBlocking(const QString &host, int port,
+                                         const QString &password, int timeoutMs)
+{
+    mpd_connection *conn = mpd_connection_new(
+        host.toUtf8().constData(), port, timeoutMs);
+
+    if (!conn) {
+        return {nullptr, QStringLiteral("Failed to create MPD connection object")};
+    }
+
+    if (mpd_connection_get_error(conn) != MPD_ERROR_SUCCESS) {
+        QString err = QString::fromUtf8(mpd_connection_get_error_message(conn));
+        mpd_connection_free(conn);
+        return {nullptr, err};
+    }
+
+    if (!password.isEmpty()) {
+        mpd_run_password(conn, password.toUtf8().constData());
+        if (mpd_connection_get_error(conn) != MPD_ERROR_SUCCESS) {
+            QString err = QString::fromUtf8(mpd_connection_get_error_message(conn));
+            mpd_connection_free(conn);
+            return {nullptr, err};
+        }
+    }
+
+    return {conn, QString{}};
+}
 
 Connection::Connection(QObject *parent)
     : QObject(parent)
@@ -27,56 +60,29 @@ Connection::~Connection()
 bool Connection::connectToServer(const QString &host, int port,
                                   const QString &password, int timeoutMs)
 {
-    if (conn_)
-        disconnect();
+    // Free existing handle if any (synchronous, non-blocking)
+    if (conn_) {
+        mpd_connection_free(conn_);
+        conn_ = nullptr;
+    }
+    connected_ = false;
+    lastStatus_ = Status{};
+    pollTimer_->stop();
 
     host_ = host;
     port_ = port;
     password_ = password;
     timeoutMs_ = timeoutMs;
 
-    conn_ = mpd_connection_new(host.toUtf8().constData(), port, timeoutMs);
-    if (!conn_)
-        return failConnect(tr("Failed to create MPD connection object"));
-
-    if (mpd_connection_get_error(conn_) != MPD_ERROR_SUCCESS) {
-        QString err = QString::fromUtf8(
-            mpd_connection_get_error_message(conn_));
-        mpd_connection_free(conn_);
-        conn_ = nullptr;
-        return failConnect(err);
-    }
-
-    if (!password.isEmpty()) {
-        if (!mpd_run_password(conn_,
-                              password.toUtf8().constData()))
-        {
-            QString err = QString::fromUtf8(
-                mpd_connection_get_error_message(conn_));
-            mpd_connection_free(conn_);
-            conn_ = nullptr;
-            return failConnect(err);
-        }
-    }
-
-    const QString hostDisplay = host.isEmpty()
-        ? QStringLiteral("<from environment>") : host;
-    LOG_INFO("Connected to MPD at {} (port {})", hostDisplay, port);
-    connected_ = true;
-    // Живое соединение — больше нечего переподключаться. Таймер стоит снять и
-    // явно: явный connectToServer() во время backoff в эту ветку приходит с
-    // уже вооружённым таймером, а `disconnect()` выше не выполнялся (сокета не
-    // было), так что гасить его больше некому.
-    if (reconnectTimer_)
-        reconnectTimer_->stop();
-    reconnectDelayMs_ = 0;
-    pollTimer_->start();
-    emit connected();
-    return true;
+    // Start async connection attempt (increments connectGen_ internally).
+    // Any previous attempt's result will be discarded.
+    startAsyncConnect();
+    return true; // attempt started
 }
 
 bool Connection::failConnect(const QString &message)
 {
+    autoReconnecting_ = false;
     emit errorOccurred(message);
     scheduleReconnect();
     return false;
@@ -84,11 +90,15 @@ bool Connection::failConnect(const QString &message)
 
 void Connection::disconnect()
 {
+    // Invalidate any in-flight async connection attempt
+    ++connectGen_;
+    connectWatcher_ = nullptr;
+
     pollTimer_->stop();
     if (reconnectTimer_)
         reconnectTimer_->stop();
     // Задержку сбрасывает только успешное подключение: при автопереподключении
-    // disconnect() вызывается из connectToServer(), и обнуление превратило бы
+    // disconnect() вызывается до connectToServer(), и обнуление превратило бы
     // экспоненциальную задержку в вечный повтор раз в секунду.
     if (!autoReconnecting_)
         reconnectDelayMs_ = 0;
@@ -327,17 +337,83 @@ void Connection::scheduleReconnect()
     reconnectTimer_->start(reconnectDelayMs_);
 }
 
+// ── Async connect ──────────────────────────────────────────────────────────
+
+void Connection::startAsyncConnect()
+{
+    // Отменить предыдущий watcher (если его будущее ещё не завершилось)
+    if (connectWatcher_) {
+        connectWatcher_->disconnect();
+        connectWatcher_->cancel();
+        connectWatcher_->deleteLater();
+        connectWatcher_ = nullptr;
+    }
+
+    ++connectGen_;
+    const int startedGen = connectGen_;
+
+    auto *watcher = new QFutureWatcher<AsyncResult>(this);
+    connect(watcher, &QFutureWatcher<AsyncResult>::finished, this,
+            [this, watcher, startedGen]() {
+        // Если с тех пор был ещё один connectToServer() или disconnect(),
+        // watcher устарел — чистим и выходим.
+        if (connectWatcher_ != watcher) {
+            watcher->deleteLater();
+            return;
+        }
+        connectWatcher_ = nullptr;
+
+        const AsyncResult result = watcher->result();
+        watcher->deleteLater();
+
+        // Вторая проверка: генерация могла измениться между захватом
+        // connectWatcher_ и чтением результата — при синхронном вызове
+        // внутри этого лямбда-слота такого не случится, но страховка
+        // лишней не бывает.
+        if (startedGen != connectGen_)
+            return;
+
+        mpd_connection *conn = result.first;
+        const QString error = result.second;
+
+        if (conn) {
+            conn_ = conn;
+            connected_ = true;
+            autoReconnecting_ = false;
+            reconnectDelayMs_ = 0;
+            if (reconnectTimer_)
+                reconnectTimer_->stop();
+            pollTimer_->start();
+            LOG_INFO("Connected to MPD at {} (port {})",
+                     host_.isEmpty() ? "<from environment>" : host_,
+                     port_);
+            emit connected();
+        } else {
+            failConnect(error);
+        }
+    });
+
+    auto future = QtConcurrent::run([host = host_, port = port_,
+                                     password = password_,
+                                     timeoutMs = timeoutMs_]() {
+        return doMpdConnectBlocking(host, port, password, timeoutMs);
+    });
+    watcher->setFuture(future);
+    connectWatcher_ = watcher;
+}
+
+void Connection::onAsyncConnectFinished()
+{
+    // Заглушка: реальная обработка — в лямбде внутри startAsyncConnect().
+    // Оставлен для связи сигнала watcher'а со слотом, если понадобится
+    // переподключение вручную.
+}
+
 void Connection::tryReconnect()
 {
     autoReconnecting_ = true;
-    const bool ok = connectToServer(host_, port_, password_, timeoutMs_);
-    autoReconnecting_ = false;
-
-    if (!ok) {
-        // Неудача уже поставила таймер в failConnect(): вторая постановка
-        // удвоила бы задержку дважды за один круг.
-        return;
-    }
-
-    LOG_INFO("Reconnected to MPD");
+    connectToServer(host_, port_, password_, timeoutMs_);
+    // autoReconnecting_ остаётся true до завершения async-попытки:
+    //   – успех → очищается в onAsyncConnectFinished;
+    //   – неудача → очищается в failConnect (который зовёт scheduleReconnect).
 }

@@ -15,6 +15,8 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QFutureWatcher>
+#include <QPair>
 #include <mpd/client.h>
 
 #include "core/mpd-endpoint.h"
@@ -283,6 +285,18 @@ private:
 
     /// Ставит single-shot таймер переподключения с удвоенной задержкой.
     void scheduleReconnect();
+
+    /** @brief Запускает асинхронное подключение в тредпуле. */
+    void startAsyncConnect();
+
+    /** @brief Обрабатывает результат асинхронного connectToServer(). */
+    void onAsyncConnectFinished();
+
+    /// Тип результата async-connect: (mpd_connection*, errorMessage).
+    using AsyncResult = QPair<mpd_connection*, QString>;
+
+    QFutureWatcher<AsyncResult> *connectWatcher_ = nullptr;
+    int connectGen_ = 0;         ///< монотонный счётчик — защита от устаревших результатов
 
     mpd_connection *conn_ = nullptr;
     QTimer *pollTimer_ = nullptr;

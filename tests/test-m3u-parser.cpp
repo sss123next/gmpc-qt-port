@@ -13,8 +13,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QVector>
+#include <algorithm>
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
@@ -655,4 +657,83 @@ TEST_CASE("isRollUpPlaylist: a roll-up never names a genre") {
     CHECK(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/All-Stations.m3u8")));
     CHECK_FALSE(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/Rock.m3u")));
     CHECK_FALSE(LocalM3uCatalog::isRollUpPlaylist(QStringLiteral("/x/Radio Stations.m3u")));
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  headHashAsync — non-blocking git rev-parse
+// ══════════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("headHash: returns hash for a real git clone") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    // Init a git repo with one commit
+    const QString repo = dir.path() + QStringLiteral("/test-clone");
+    QDir().mkpath(repo);
+    {
+        QFile readme(repo + QStringLiteral("/README.md"));
+        REQUIRE(readme.open(QIODevice::WriteOnly));
+        readme.write("# test\n");
+    }
+
+    QProcess git;
+    git.setWorkingDirectory(repo);
+    git.start(QStringLiteral("git"), {QStringLiteral("init")});
+    REQUIRE(git.waitForFinished(5000));
+    REQUIRE(git.exitCode() == 0);
+
+    git.start(QStringLiteral("git"), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@test")});
+    REQUIRE(git.waitForFinished(5000));
+
+    git.start(QStringLiteral("git"), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("test")});
+    REQUIRE(git.waitForFinished(5000));
+
+    git.start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("README.md")});
+    REQUIRE(git.waitForFinished(5000));
+
+    git.start(QStringLiteral("git"), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init")});
+    REQUIRE(git.waitForFinished(5000));
+    REQUIRE(git.exitCode() == 0);
+
+    // headHash() (synchronous) should return the commit hash
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    const LocalM3uCatalog::Clone clone{ QStringLiteral("test-clone"), QString(), repo };
+    const QString hash = cat.headHash(clone);
+    CHECK_FALSE(hash.isEmpty());
+
+    // Verify it's a real SHA-1
+    CHECK(hash.length() == 40);
+    const bool hexOnly = std::all_of(hash.begin(), hash.end(), [](QChar c) {
+        return (c >= QLatin1Char('0') && c <= QLatin1Char('9'))
+            || (c >= QLatin1Char('a') && c <= QLatin1Char('f'));
+    });
+    CHECK(hexOnly);
+}
+
+TEST_CASE("headHashAsync: empty when clone does not exist") {
+    LocalM3uCatalog cat;
+    const LocalM3uCatalog::Clone clone{ QStringLiteral("nonexistent"), QString(), QStringLiteral("/nonexistent") };
+    QString result = QStringLiteral("not-called");
+    cat.headHashAsync(clone, [&](const QString &hash) { result = hash; });
+    CHECK(result.isEmpty());
+}
+
+TEST_CASE("headHash: empty when clone has no .git") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString repo = dir.path() + QStringLiteral("/empty-clone");
+    QDir().mkpath(repo);
+    QFile readme(repo + QStringLiteral("/README.md"));
+    REQUIRE(readme.open(QIODevice::WriteOnly));
+    readme.write("# not a git repo\n");
+
+    // isCloned() checks for README.md — the dir looks like a clone, but
+    // headHash() runs git rev-parse which will fail without .git.
+    LocalM3uCatalog cat;
+    cat.setBaseDir(dir.path());
+    const LocalM3uCatalog::Clone clone{ QStringLiteral("empty-clone"), QString(), repo };
+    CHECK(cat.isCloned(clone));
+    const QString hash = cat.headHash(clone);
+    CHECK(hash.isEmpty());
 }

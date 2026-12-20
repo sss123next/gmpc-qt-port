@@ -92,6 +92,14 @@ public:
     /// @returns @p c's HEAD hash (empty if there is no clone or git is silent).
     QString headHash(const Clone &c) const;
 
+    /** @brief Async version of headHash — does not block the GUI thread.
+     *
+     *  Runs `git rev-parse HEAD` in the background via the event loop
+     *  (same mechanism as cloneAsync / pullAsync).  @p done is called on
+     *  this object's thread with the hash (empty on error / no clone). */
+    void headHashAsync(const Clone &c,
+                       std::function<void(QString hash)> done) const;
+
     /** @brief `git clone --depth=1 <gitUrl> <dir>` without blocking the GUI.
      *  @param done Called on this object's thread with ok and a message. */
     void cloneAsync(const Clone &c,

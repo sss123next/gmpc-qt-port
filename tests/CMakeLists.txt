@@ -54,7 +54,7 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/browsers/browser-widget.h
 )
 target_include_directories(testcore PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(testcore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets PkgConfig::LIBMPDCLIENT)
+target_link_libraries(testcore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Concurrent PkgConfig::LIBMPDCLIENT)
 
 # ── Individual tests ──────────────────────────────────────────────────────────
 

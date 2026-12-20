@@ -196,6 +196,24 @@ void runGitAsync(QObject *parent, const QStringList &args, int timeoutMs,
 
 } // namespace
 
+void LocalM3uCatalog::headHashAsync(const Clone &c,
+                                     std::function<void(QString hash)> done) const
+{
+    if (!isCloned(c)) {
+        if (done) done({});
+        return;
+    }
+
+    runGitAsync(const_cast<LocalM3uCatalog *>(this),
+                {QStringLiteral("-C"), c.dir,
+                 QStringLiteral("rev-parse"), QStringLiteral("HEAD")},
+                10000,
+                [done](bool ok, QString message) {
+                    if (done)
+                        done(ok ? message.trimmed() : QString{});
+                });
+}
+
 void LocalM3uCatalog::cloneAsync(const Clone &c,
                                  std::function<void(bool ok, QString message)> done)
 {
