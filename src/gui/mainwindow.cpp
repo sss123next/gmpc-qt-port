@@ -1180,15 +1180,22 @@ void MainWindow::showAddUrl()
     if (url.isEmpty())
         return;
 
-    const auto result = cmds_->addUrlSmart(url);
-    if (result.ok) {
-        if (result.songId >= 0)
-            statusBar_->showMessage(tr("Added stream (id=%1)").arg(result.songId), 3000);
-        else
-            statusBar_->showMessage(tr("Playlist loaded"), 3000);
-    } else {
-        statusBar_->showMessage(tr("Failed: %1").arg(result.errorDetail), 5000);
-    }
+    // Async add: connect to result signal for this specific URL
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(cmds_, &MpdCommands::streamUrlAdded, this,
+            [this, conn, url](const QString &addedUrl, int songId, const QString &error) {
+        if (addedUrl != url) return;
+        disconnect(*conn);
+        if (error.isEmpty()) {
+            if (songId >= 0)
+                statusBar_->showMessage(tr("Added stream (id=%1)").arg(songId), 3000);
+            else
+                statusBar_->showMessage(tr("Playlist loaded"), 3000);
+        } else {
+            statusBar_->showMessage(tr("Failed: %1").arg(error), 5000);
+        }
+    });
+    cmds_->addUrlSmart(url);
 }
 
 void MainWindow::saveCurrentQueue()
@@ -1266,13 +1273,19 @@ void MainWindow::handleIpcUrl(const QString &url)
         return;
     }
 
-    const auto result = cmds_->addUrlSmart(url);
-    if (result.ok) {
-        qInfo("IPC: added %s (songId=%d)", qPrintable(url), result.songId);
-    } else {
-        qWarning("IPC: failed to add %s: %s", qPrintable(url),
-                 qPrintable(result.errorDetail));
-    }
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(cmds_, &MpdCommands::streamUrlAdded, this,
+            [conn, url](const QString &addedUrl, int songId, const QString &error) {
+        if (addedUrl != url) return;
+        disconnect(*conn);
+        if (error.isEmpty()) {
+            qInfo("IPC: added %s (songId=%d)", qPrintable(url), songId);
+        } else {
+            qWarning("IPC: failed to add %s: %s", qPrintable(url),
+                     qPrintable(error));
+        }
+    });
+    cmds_->addUrlSmart(url);
 }
 
 // ── Keyboard shortcuts ────────────────────────────────────────────────────────

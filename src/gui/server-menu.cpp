@@ -12,6 +12,14 @@ ServerMenu::ServerMenu(Connection *conn, MpdCommands *cmds, ConnectionTarget *ta
                        QObject *parent)
     : QObject(parent), conn_(conn), cmds_(cmds), target_(target)
 {
+    // Relay async database update results to our signals
+    connect(cmds_, &MpdCommands::databaseUpdateStarted, this,
+            [this](int jobId, bool /*isRescan*/) {
+        if (jobId < 0)
+            emit statusMessage(tr("Database update failed — not connected?"));
+        else
+            emit databaseOperationStarted(jobId);
+    });
 }
 
 QString ServerMenu::title()
@@ -23,20 +31,12 @@ void ServerMenu::populate(QMenu *menu)
 {
     QAction *updateAct = menu->addAction(tr("Update Database"));
     connect(updateAct, &QAction::triggered, this, [this] {
-        const int jobId = cmds_->updateDatabase();
-        if (jobId < 0)
-            emit statusMessage(tr("Update failed — not connected?"));
-        else
-            emit databaseOperationStarted(jobId);
+        cmds_->updateDatabase();
     });
 
     QAction *rescanAct = menu->addAction(tr("Rescan Database"));
     connect(rescanAct, &QAction::triggered, this, [this] {
-        const int jobId = cmds_->rescanDatabase();
-        if (jobId < 0)
-            emit statusMessage(tr("Rescan failed — not connected?"));
-        else
-            emit databaseOperationStarted(jobId);
+        cmds_->rescanDatabase();
     });
 
     menu->addSeparator();

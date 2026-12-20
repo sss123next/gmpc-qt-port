@@ -12,6 +12,7 @@
 #include <optional>
 
 #include <QCoreApplication>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QStringList>
 #include <QVector>
@@ -128,6 +129,17 @@ public:
      */
     explicit MpdCommands(Connection *conn, QObject *parent = nullptr);
 
+signals:
+    // -- async results ------------------------------------------------------
+    /** @brief Emitted when an activateUri async operation completes. */
+    void uriActivated(const QString &uri, bool ok);
+
+    /** @brief Result of an addStreamUrl or addUrlSmart operation. */
+    void streamUrlAdded(const QString &url, int songId, const QString &error);
+
+    /** @brief Database update/rescan started, carrying the job ID. */
+    void databaseUpdateStarted(int jobId, bool isRescan);
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -165,6 +177,8 @@ public slots:
      *  трэк уже в очереди → `playid` существующего идентификатора, иначе `addid` +
      *  `playid`. Очередь не очищается — двойной клик в браузере не имеет права
      *  выбрасывать то, что пользователь собрал раньше.
+     *
+     *  Runs entirely on a worker MPD connection; emits uriActivated() when done.
      */
     virtual void activateUri(const QString &uri);
 
@@ -203,9 +217,7 @@ public slots:
      *  Пустой список ограничений — намеренный no-op: `findadd` без фильтра это
      *  «всю базу в очередь», а не «ничего».
      *
-     *  Дубликаты MPD не пропускает (замерено на MPD 0.25): строка, которая уже стоит
-     *  в очереди, будет добавлена второй раз. Это поведение оригинального gmpc — двойной
-     *  клик по группе означает «собрать группу в очередь», а не «добавить недостающее».
+     *  Runs on a worker MPD connection (fire-and-forget).
      */
     virtual void findAddSongs(const QVector<MpdTagConstraint> &constraints);
 
@@ -231,16 +243,11 @@ public slots:
      */
     virtual void addUrl(const QString &url);
 
-    /** @brief Добавить одиночный URL-поток в очередь (`addid`),
-     *         возвращая его song id.
+    /** @brief Добавить одиночный URL-поток в очередь (`addid`).
      *
-     *  Использует mpd_run_add_id, правильную команду для одного медиа-адреса
-     *  (в отличие от mpd_run_load, который ожидает плейлист).
-     *
-     *  @param url  Любая схема, которую сервер объявляет через urlhandlers.
-     *  @returns song id (≥ 0) при успехе, -1 при ошибке.
+     *  Runs on a worker MPD connection; emits streamUrlAdded() when done.
      */
-    virtual int addStreamUrl(const QString &url);
+    virtual void addStreamUrl(const QString &url);
 
     /** @brief Умное добавление адреса: определяет плейлист по суффиксу.
      *
@@ -248,11 +255,9 @@ public slots:
      *    - .m3u / .pls / .xspf / .asx / .rss → load (addUrl)
      *    - всё остальное → addStreamUrl (addid)
      *
-     *  Заменяет старое поведение, где каждый адрес шёл через load.
-     *
-     *  @returns AddUrlResult с ok/songId/errorDetail.
+     *  Runs on a worker MPD connection; emits streamUrlAdded() when done.
      */
-    virtual AddUrlResult addUrlSmart(const QString &url);
+    virtual void addUrlSmart(const QString &url);
 
     /** @brief Удалить позицию из сохранённого списка воспроизведения.
      *  @param name      Имя списка, как его отдаёт `listplaylists`.
@@ -421,23 +426,19 @@ public slots:
     // -- database management -------------------------------------------------
     /** @brief Trigger a database update (rescan for new/changed files).
      *
-     *  Corresponds to MPD command `update`.  The server returns a job ID
-     *  which is discarded — callers that need progress tracking can extend
-     *  this later.
-     *
-     *  @returns The job ID assigned by the server, or -1 on error / no connection.
+     *  Runs on a worker MPD connection; emits databaseUpdateStarted() when done.
      */
-    [[nodiscard]] virtual int updateDatabase();
+    virtual void updateDatabase();
 
-    /** @brief Trigger a full database rescan (like update, but also purges
-     *  entries for deleted files).
+    /** @brief Trigger a full database rescan.
      *
-     *  Requires libmpdclient ≥ 2.12 / MPD ≥ 0.20.  Falls back to updateDatabase()
+     *  Requires libmpdclient ≥ 2.12 / MPD ≥ 0.20.  Falls back to update
      *  when the command is not available.
      *
-     *  @returns The job ID assigned by the server, or -1 on error / no connection.
+     *  Runs on a worker MPD connection; emits databaseUpdateStarted(isRescan=true)
+     *  when done.
      */
-    [[nodiscard]] virtual int rescanDatabase();
+    virtual void rescanDatabase();
 
 private:
     /** @brief Идентификатор трэка в очереди по точному совпадению URI.

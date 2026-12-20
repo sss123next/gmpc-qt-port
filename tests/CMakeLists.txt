@@ -224,7 +224,7 @@ add_executable(test-cover-widget test-cover-widget.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lrc-red.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lrcmux.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/unison.cpp)
-target_link_libraries(test-cover-widget PRIVATE Qt6::Widgets Qt6::Network
+target_link_libraries(test-cover-widget PRIVATE Qt6::Widgets Qt6::Network Qt6::Concurrent
     PkgConfig::SQLITE3 PkgConfig::TAGLIB
     doctest::doctest)
 target_include_directories(test-cover-widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -242,7 +242,7 @@ add_executable(test-deezer-provider test-deezer-provider.cpp
     ${CMAKE_SOURCE_DIR}/src/metadata/cache-sqlite.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/discogs.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/apple-music.cpp)
-target_link_libraries(test-deezer-provider PRIVATE Qt6::Core Qt6::Gui Qt6::Network
+target_link_libraries(test-deezer-provider PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent
     PkgConfig::SQLITE3 PkgConfig::TAGLIB
     doctest::doctest)
 target_include_directories(test-deezer-provider PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -289,7 +289,7 @@ add_executable(test-provider-parsers test-provider-parsers.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lrcmux.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/unison.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp)
-target_link_libraries(test-provider-parsers PRIVATE Qt6::Core Qt6::Gui Qt6::Network
+target_link_libraries(test-provider-parsers PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent
     PkgConfig::SQLITE3 PkgConfig::TAGLIB
     doctest::doctest)
 target_include_directories(test-provider-parsers PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -445,7 +445,7 @@ add_test(NAME test-m3u-parser COMMAND test-m3u-parser)
 # иначе → addid) без реального MPD. addUrlSmart остаётся реальным методом,
 # addUrl/addStreamUrl подменены через trompeloeil.
 add_executable(test-mpd-commands test-mpd-commands.cpp)
-target_link_libraries(test-mpd-commands PRIVATE testcore Qt6::Widgets
+target_link_libraries(test-mpd-commands PRIVATE testcore Qt6::Widgets Qt6::Test
     doctest::doctest trompeloeil::trompeloeil)
 target_include_directories(test-mpd-commands PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-mpd-commands COMMAND test-mpd-commands)
@@ -571,7 +571,7 @@ add_executable(test-cover-load-leak test-cover-load-leak.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lrcmux.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/unison.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp)
-target_link_libraries(test-cover-load-leak PRIVATE Qt6::Widgets Qt6::Network
+target_link_libraries(test-cover-load-leak PRIVATE Qt6::Widgets Qt6::Network Qt6::Concurrent
     PkgConfig::SQLITE3 PkgConfig::TAGLIB
     doctest::doctest)
 target_include_directories(test-cover-load-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -597,7 +597,7 @@ add_executable(test-metadata-leak test-metadata-leak.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/lrcmux.cpp
     ${CMAKE_SOURCE_DIR}/src/providers/unison.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/async-download.cpp)
-target_link_libraries(test-metadata-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Network
+target_link_libraries(test-metadata-leak PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent
     PkgConfig::SQLITE3 PkgConfig::TAGLIB
     doctest::doctest)
 target_include_directories(test-metadata-leak PRIVATE ${CMAKE_SOURCE_DIR}/src)

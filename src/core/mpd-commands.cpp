@@ -56,6 +56,37 @@ static void runAsync(const MpdEndpoint &ep,
     });
 }
 
+/// Wrapper: run an mpd_run_update or mpd_run_rescan on a worker connection.
+static void runDatabaseUpdate(const MpdEndpoint &ep,
+                              MpdCommands *cmds,
+                              bool rescan)
+{
+    // Use lambda + QFutureWatcher to get the jobId back on the GUI thread.
+    auto *watcher = new QFutureWatcher<int>(cmds);
+    QObject::connect(watcher, &QFutureWatcher<int>::finished, cmds,
+                     [cmds, watcher, rescan]() {
+                         const int jobId = watcher->result();
+                         emit cmds->databaseUpdateStarted(jobId, rescan);
+                         watcher->deleteLater();
+                     });
+    watcher->setFuture(QtConcurrent::run([ep, rescan]() -> int {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return -1;
+        int jobId;
+        if (rescan) {
+#if defined(MPD_VERSION_MAJOR) && (MPD_VERSION_MAJOR >= 2 && MPD_VERSION_MINOR >= 12)
+            jobId = mpd_run_rescan(c, nullptr);
+#else
+            jobId = mpd_run_update(c, nullptr);
+#endif
+        } else {
+            jobId = mpd_run_update(c, nullptr);
+        }
+        mpd_connection_free(c);
+        return jobId;
+    }));
+}
+
 // -------------------------------------------------------------------
 //  Transport (fire-and-forget, runs on QThreadPool)
 // -------------------------------------------------------------------
@@ -246,23 +277,53 @@ std::optional<SongEntry> MpdCommands::currentSong() const {
 }
 
 void MpdCommands::activateUri(const QString &uri) {
-    CHECK;
-    if (uri.isEmpty())
-        return;
-
-    const int existing = queueSongIdForUri(uri);
-    if (existing >= 0) {
-        RUN("playid", mpd_run_play_id(MPD, static_cast<unsigned>(existing)));
+    if (!conn_->isConnected() || uri.isEmpty()) {
+        emit uriActivated(uri, false);
         return;
     }
 
-    // addid отдаёт идентификатор новой строки (0 — ошибка): играть надо именно её,
-    // а не последнюю позицию, которая могла сдвинуться чужим клиентом.
+    const MpdEndpoint ep = conn_->endpoint();
     const QByteArray u = uri.toUtf8();
-    const unsigned added = mpd_run_add_id(MPD, u.constData());
-    conn_->consumeError("addid");
-    if (added > 0)
-        RUN("playid", mpd_run_play_id(MPD, added));
+
+    // Entire logic runs on a worker MPD connection: search queue, then
+    // play existing or add-and-play.  No GUI thread blocking.
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcher<bool>::finished, this,
+            [this, watcher, uri]() {
+                emit uriActivated(uri, watcher->result());
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep, u]() -> bool {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return false;
+
+        // 1. Search queue for this URI (exact match)
+        bool found = false;
+        if (mpd_search_queue_songs(c, true)
+            && mpd_search_add_uri_constraint(c, MPD_OPERATOR_DEFAULT, u.constData())
+            && mpd_search_commit(c)) {
+            while (struct mpd_song *song = mpd_recv_song(c)) {
+                if (!found && mpd_song_get_id(song) > 0) {
+                    mpd_run_play_id(c, mpd_song_get_id(song));
+                    found = true;
+                }
+                mpd_song_free(song);
+            }
+            mpd_response_finish(c);
+        } else {
+            mpd_search_cancel(c);
+        }
+
+        // 2. Not in queue → add then play
+        if (!found) {
+            const unsigned added = mpd_run_add_id(c, u.constData());
+            if (added > 0)
+                mpd_run_play_id(c, added);
+        }
+
+        mpd_connection_free(c);
+        return true;
+    }));
 }
 
 void MpdCommands::playPos(int pos)
@@ -317,28 +378,24 @@ void MpdCommands::saveQueueAs(const QString &name)
 // -------------------------------------------------------------------
 
 void MpdCommands::findAddSongs(const QVector<MpdTagConstraint> &constraints) {
-    CHECK;
-    if (constraints.isEmpty())
-        return;   // findadd без фильтра — это «вся база», а не «ничего»
-
-    Connection::ResponseScope scope(*conn_, "findadd");
-
-    // exact=true: точное совпадение по тегу. Иначе «Abba» притянула бы и трибьюты,
-    // а добавление альбома собрало бы чужие трэки. Фильтр собирает libmpdclient —
-    // экранирование кавычек на протоколе двойное, руками его писать нельзя.
-    if (!mpd_search_add_db_songs(MPD, true))
+    if (!conn_->isConnected() || constraints.isEmpty())
         return;
 
-    bool ok = true;
-    for (const MpdTagConstraint &c : constraints) {
-        const QByteArray v = c.value.toUtf8();
-        ok = ok && mpd_search_add_tag_constraint(MPD, MPD_OPERATOR_DEFAULT,
-                                                 c.tag, v.constData());
-    }
-    ok = ok && mpd_search_commit(MPD);
+    const MpdEndpoint ep = conn_->endpoint();
+    runAsync(ep, [constraints](mpd_connection *c) {
+        if (!mpd_search_add_db_songs(c, true))
+            return;
 
-    if (!ok)
-        mpd_search_cancel(MPD);
+        bool ok = true;
+        for (const MpdTagConstraint &con : constraints) {
+            const QByteArray v = con.value.toUtf8();
+            ok = ok && mpd_search_add_tag_constraint(c, MPD_OPERATOR_DEFAULT,
+                                                     con.tag, v.constData());
+        }
+        ok = ok && mpd_search_commit(c);
+        if (!ok)
+            mpd_search_cancel(c);
+    });
 }
 
 void MpdCommands::loadStoredPlaylist(const QString &name)
@@ -361,28 +418,49 @@ void MpdCommands::addUrl(const QString &url)
     });
 }
 
-int MpdCommands::addStreamUrl(const QString &url) {
-    if (!conn_->isConnected())
-        return -1;
-
-    const QByteArray u = url.toUtf8();
-    if (u.isEmpty())
-        return -1;
-
-    const unsigned id = mpd_run_add_id(MPD, u.constData());
-    conn_->consumeError("addid");
-    return id > 0 ? static_cast<int>(id) : -1;
-}
-
-AddUrlResult MpdCommands::addUrlSmart(const QString &url) {
-    AddUrlResult r;
-
-    if (!conn_->isConnected()) {
-        r.errorDetail = tr("Not connected to MPD");
-        return r;
+void MpdCommands::addStreamUrl(const QString &url) {
+    if (!conn_->isConnected() || url.isEmpty()) {
+        emit streamUrlAdded(url, -1, tr("Not connected"));
+        return;
     }
 
-    // 1. Определяем плейлист по расширению
+    const MpdEndpoint ep = conn_->endpoint();
+    const QByteArray u = url.toUtf8();
+
+    auto *watcher = new QFutureWatcher<QPair<int, QString>>(this);
+    connect(watcher, &QFutureWatcher<QPair<int, QString>>::finished, this,
+            [this, watcher, url]() {
+                const auto pair = watcher->result();
+                emit streamUrlAdded(url, pair.first, pair.second);
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep, u]() -> QPair<int, QString> {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {-1, QStringLiteral("Connection failed")};
+
+        const unsigned id = mpd_run_add_id(c, u.constData());
+        if (id > 0) {
+            mpd_connection_free(c);
+            return {static_cast<int>(id), {}};
+        }
+
+        QString err;
+        if (mpd_connection_get_error(c) == MPD_ERROR_SERVER)
+            err = QString::fromUtf8(mpd_connection_get_error_message(c));
+        else
+            err = QStringLiteral("Connection error");
+        mpd_connection_free(c);
+        return {-1, err};
+    }));
+}
+
+void MpdCommands::addUrlSmart(const QString &url) {
+    if (!conn_->isConnected() || url.isEmpty()) {
+        emit streamUrlAdded(url, -1, tr("Not connected to MPD"));
+        return;
+    }
+
+    // 1. Playlist extensions → fire-and-forget load
     static const QStringList playlistExts = {
         QStringLiteral(".m3u"), QStringLiteral(".pls"),
         QStringLiteral(".xspf"), QStringLiteral(".asx"),
@@ -390,33 +468,14 @@ AddUrlResult MpdCommands::addUrlSmart(const QString &url) {
     };
     for (const QString &ext : playlistExts) {
         if (url.endsWith(ext, Qt::CaseInsensitive)) {
-            addUrl(url);   // существующий load-путь
-            r.ok = true;
-            return r;
+            addUrl(url);
+            emit streamUrlAdded(url, -1, QString());
+            return;
         }
     }
 
-    // 2. Одиночный стрим → addid
-    const int id = addStreamUrl(url);
-    if (id >= 0) {
-        r.ok = true;
-        r.songId = id;
-        return r;
-    }
-
-    // 3. Ошибка — достаём детали
-    r.ok = false;
-    if (conn_->isConnected()) {
-        const mpd_error err = mpd_connection_get_error(MPD);
-        if (err == MPD_ERROR_SERVER) {
-            r.errorDetail = QString::fromUtf8(mpd_connection_get_error_message(MPD));
-        } else {
-            r.errorDetail = tr("Connection error");
-        }
-    } else {
-        r.errorDetail = tr("Not connected");
-    }
-    return r;
+    // 2. Single stream → async addid
+    addStreamUrl(url);
 }
 
 void MpdCommands::deletePlaylistPosition(const QString &name, int position)
@@ -809,32 +868,20 @@ void MpdCommands::muteToggle()
 //  Database management
 // -------------------------------------------------------------------
 
-int MpdCommands::updateDatabase()
+void MpdCommands::updateDatabase()
 {
-    if (!conn_->isConnected())
-        return -1;
-    // mpd_run_update returns the job id; consumeError clears any error state.
-    if (!conn_->hasHandle())
-        return -1;
-    int jobId = mpd_run_update(MPD, nullptr);
-    conn_->consumeError("update");
-    return jobId;
+    if (!conn_->isConnected()) {
+        emit databaseUpdateStarted(-1, false);
+        return;
+    }
+    runDatabaseUpdate(conn_->endpoint(), this, false);
 }
 
-int MpdCommands::rescanDatabase()
+void MpdCommands::rescanDatabase()
 {
-    if (!conn_->isConnected())
-        return -1;
-    if (!conn_->hasHandle())
-        return -1;
-    // mpd_run_rescan is available since libmpdclient 2.12.
-    // If the symbol is missing (older library), fall back to update.
-    int jobId = -1;
-#if defined(MPD_VERSION_MAJOR) && (MPD_VERSION_MAJOR >= 2 && MPD_VERSION_MINOR >= 12)
-    jobId = mpd_run_rescan(MPD, nullptr);
-#else
-    jobId = mpd_run_update(MPD, nullptr);
-#endif
-    conn_->consumeError("rescan");
-    return jobId;
+    if (!conn_->isConnected()) {
+        emit databaseUpdateStarted(-1, true);
+        return;
+    }
+    runDatabaseUpdate(conn_->endpoint(), this, true);
 }
