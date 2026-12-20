@@ -16,6 +16,8 @@
 #include <QDir>
 #include <QFile>
 #include <QDebug>
+#include <QtConcurrent>
+#include <QFutureWatcher>
 
 // ══════════════════════════════════════════════════════════════════════════════
 // CoverProvider — cascading MusicBrainz → Last.FM → Deezer → Discogs
@@ -124,22 +126,39 @@ void CoverProvider::fetchCover(const QString &artist, const QString &album,
         return;
     }
 
-    // Step 3 — embedded cover art in the file's own tags
+    // Step 3 — embedded cover art in the file's own tags (loaded on thread pool)
     // Also skip for remote streams (no local file to read tags from).
     if (diskReadable) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        EmbeddedCover emb = readEmbeddedCover(absPath);
-        if (!emb.data.isEmpty()) {
-            qDebug() << "  → embedded cover found in tags";
-            cache_.put(cacheKey(), emb.data);
-            emit coverReady(emb.data);
-            return;
-        }
+        const QString artist = artist_;
+        const QString album = album_;
+
+        auto *watcher = new QFutureWatcher<EmbeddedCover>(this);
+        connect(watcher, &QFutureWatcher<EmbeddedCover>::finished, this,
+                [this, watcher, artist, album]() {
+                    const EmbeddedCover emb = watcher->result();
+                    watcher->deleteLater();
+                    if (!emb.data.isEmpty()) {
+                        qDebug() << "  → embedded cover found in tags";
+                        cache_.put(cacheKey(), emb.data);
+                        emit coverReady(emb.data);
+                    } else {
+                        qDebug() << "  → cache + local miss, trying online";
+                        if (Config::instance().metadataOnline())
+                            tryMusicBrainz();
+                        else
+                            emit notFound();
+                    }
+                });
+        watcher->setFuture(QtConcurrent::run([absPath]() {
+            return readEmbeddedCover(absPath);
+        }));
+        return;
     }
 
     qDebug() << "  → cache + local miss, trying online";
 
-    // Step 4 — online providers
+    // Step 4 — online providers (when no local file to read)
     if (cfg.metadataOnline()) {
         tryMusicBrainz();
     } else {

@@ -10,6 +10,8 @@
 
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QtConcurrent>
+#include <QFutureWatcher>
 
 // ── Static helpers ───────────────────────────────────────────────────────────
 
@@ -420,12 +422,27 @@ void MetadataManager::requestLyrics(const QString &artist, const QString &title,
     if (cfg.metadataLocal() && playerIsLocal_ && !uri.isEmpty() && !musicDir_.isEmpty()
         && !StreamMeta::isStreamUri(uri)) {
         const QString absPath = musicDir_ + QLatin1Char('/') + uri;
-        const QString embedded = readEmbeddedLyrics(absPath);
-        if (!embedded.isEmpty()) {
-            cachePut(key, embedded.toUtf8());
-            emit lyricsReady(artist, title, embedded);
-            return;
-        }
+
+        auto *watcher = new QFutureWatcher<QString>(this);
+        connect(watcher, &QFutureWatcher<QString>::finished, this,
+                [this, watcher, key, artist, title]() {
+                    const QString embedded = watcher->result();
+                    watcher->deleteLater();
+                    if (!embedded.isEmpty()) {
+                        cachePut(key, embedded.toUtf8());
+                        emit lyricsReady(artist, title, embedded);
+                    } else if (Config::instance().metadataOnline()) {
+                        pendingArtistLyrics_ = artist;
+                        pendingTitleLyrics_ = title;
+                        lyricsProvider_->fetchLyrics(artist, title);
+                    } else {
+                        emit lyricsNotFound(artist, title);
+                    }
+                });
+        watcher->setFuture(QtConcurrent::run([absPath]() {
+            return readEmbeddedLyrics(absPath);
+        }));
+        return;
     }
 
     if (!cfg.metadataOnline()) {
