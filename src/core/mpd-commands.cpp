@@ -10,9 +10,11 @@
  */
 
 #include "mpd-commands.h"
+#include "core/mpd-endpoint.h"
 #include "core/mpd-server-reads.h"
 #include "tools/log.h"
 
+#include <QtConcurrent>
 #include <algorithm>
 #include <climits>
 
@@ -21,7 +23,7 @@ MpdCommands::MpdCommands(Connection *conn, QObject *parent)
 {}
 
 // -------------------------------------------------------------------
-//  Internal helpers (macros)
+//  Internal helpers
 // -------------------------------------------------------------------
 
 /// Guard: return silently if the underlying MPD connection is gone.
@@ -34,41 +36,122 @@ MpdCommands::MpdCommands(Connection *conn, QObject *parent)
 #define RUN(what, ...) \
     do { __VA_ARGS__; conn_->consumeError(what); } while(0)
 
-// -------------------------------------------------------------------
-//  Transport
-// -------------------------------------------------------------------
-
-void MpdCommands::play()            { CHECK; RUN("play", mpd_run_play(MPD)); }
-void MpdCommands::pause()           { CHECK; RUN("pause", mpd_run_pause(MPD, true)); }
-void MpdCommands::togglePause() {
-    CHECK;
-    auto st = conn_->fetchStatus();
-    RUN("pause", mpd_run_pause(MPD, st.state != MPD_STATE_PAUSE));
-}
-void MpdCommands::stop()            { CHECK; RUN("stop", mpd_run_stop(MPD)); }
-void MpdCommands::next()            { CHECK; RUN("next", mpd_run_next(MPD)); }
-void MpdCommands::previous()        { CHECK; RUN("previous", mpd_run_previous(MPD)); }
-
-// -------------------------------------------------------------------
-//  Seeking
-// -------------------------------------------------------------------
-
-void MpdCommands::seek(int s) {
-    // Third argument of mpd_run_seek_current() is "relative", not "absolute".
-    CHECK; RUN("seekcur", mpd_run_seek_current(MPD, s, false));
-}
-
-void MpdCommands::seekRelative(int d) {
-    CHECK; RUN("seekcur", mpd_run_seek_current(MPD, d, true));
+/** @brief Run a fire-and-forget MPD command on QThreadPool.
+ *
+ *  Opens a temporary connection (using the stored endpoint), invokes @p cmd
+ *  on it, and closes it.  The GUI thread is never blocked by network I/O.
+ *  Errors are silently ignored — fire-and-forget commands are best-effort;
+ *  the next status poll will reveal any discrepancy. */
+static void runAsync(const MpdEndpoint &ep,
+                     std::function<void(mpd_connection *)> cmd)
+{
+    if (!ep.isValid())
+        return;
+    (void)QtConcurrent::run([ep, cmd = std::move(cmd)]() {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c)
+            return;
+        cmd(c);
+        mpd_connection_free(c);
+    });
 }
 
 // -------------------------------------------------------------------
-//  Volume
+//  Transport (fire-and-forget, runs on QThreadPool)
 // -------------------------------------------------------------------
 
-void MpdCommands::setVolume(int v)  { CHECK; RUN("setvol", mpd_run_set_volume(MPD, v)); }
-void MpdCommands::volumeUp(int s)   { CHECK; auto st = conn_->fetchStatus(); RUN("setvol", mpd_run_set_volume(MPD, st.volume + s)); }
-void MpdCommands::volumeDown(int s) { CHECK; auto st = conn_->fetchStatus(); RUN("setvol", mpd_run_set_volume(MPD, st.volume - s)); }
+void MpdCommands::play()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_play(c); });
+}
+
+void MpdCommands::pause()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_pause(c, true); });
+}
+
+void MpdCommands::togglePause()
+{
+    if (!conn_->isConnected()) return;
+    // Fetch status synchronously — it's needed for the toggle decision, and
+    // status is already cached on the Connection's poll timer so this is
+    // a local read, not a network round-trip.
+    const int state = conn_->fetchStatus().state;
+    runAsync(conn_->endpoint(), [state](mpd_connection *c) {
+        mpd_run_pause(c, state != MPD_STATE_PAUSE);
+    });
+}
+
+void MpdCommands::stop()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_stop(c); });
+}
+
+void MpdCommands::next()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_next(c); });
+}
+
+void MpdCommands::previous()
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [](mpd_connection *c) { mpd_run_previous(c); });
+}
+
+// -------------------------------------------------------------------
+//  Seeking (fire-and-forget)
+// -------------------------------------------------------------------
+
+void MpdCommands::seek(int s)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [s](mpd_connection *c) {
+        mpd_run_seek_current(c, s, false);
+    });
+}
+
+void MpdCommands::seekRelative(int d)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [d](mpd_connection *c) {
+        mpd_run_seek_current(c, d, true);
+    });
+}
+
+// -------------------------------------------------------------------
+//  Volume (fire-and-forget)
+// -------------------------------------------------------------------
+
+void MpdCommands::setVolume(int v)
+{
+    if (!conn_->isConnected()) return;
+    runAsync(conn_->endpoint(), [v](mpd_connection *c) {
+        mpd_run_set_volume(c, v);
+    });
+}
+
+void MpdCommands::volumeUp(int step)
+{
+    if (!conn_->isConnected()) return;
+    // Use the cached status from Connection's poll timer — no network I/O.
+    const int vol = conn_->fetchStatus().volume;
+    runAsync(conn_->endpoint(), [vol, step](mpd_connection *c) {
+        mpd_run_set_volume(c, qBound(0, vol + step, 100));
+    });
+}
+
+void MpdCommands::volumeDown(int step)
+{
+    if (!conn_->isConnected()) return;
+    const int vol = conn_->fetchStatus().volume;
+    runAsync(conn_->endpoint(), [vol, step](mpd_connection *c) {
+        mpd_run_set_volume(c, qBound(0, vol - step, 100));
+    });
+}
 
 // -------------------------------------------------------------------
 //  Queue manipulation
