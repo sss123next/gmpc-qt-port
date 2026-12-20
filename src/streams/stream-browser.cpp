@@ -1431,9 +1431,14 @@ void StreamBrowser::onValidationFinished(int checked, int total, bool ranToCompl
         statusLabel_->setText(
             tr("Nothing to check — no station is due for validation yet"));
     } else {
-        const int dead = cache_ ? cache_->stats().deadStations : 0;
-        statusLabel_->setText(tr("Checked %1 of %2 stations — %3 dead in cache")
-                                  .arg(checked).arg(total).arg(dead));
+        // Load dead station count asynchronously — stats access is a SQLite read.
+        QtConcurrent::run([this]() -> int {
+            return cache_ ? cache_->stats().deadStations : 0;
+        }).then(this, [this, checked, total](int dead) {
+            statusLabel_->setText(
+                tr("Checked %1 of %2 stations — %3 dead in cache")
+                    .arg(checked).arg(total).arg(dead));
+        });
     }
     QTimer::singleShot(8000, this, [this]() { updateStatusText(); });
 }
