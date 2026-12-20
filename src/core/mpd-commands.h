@@ -144,6 +144,10 @@ signals:
      *  song.id == -1 means not found or error. */
     void currentSongReady(const SongEntry &song);
 
+    /** @brief Result of an async songForUri() request.
+     *  song.id == -1 means not found or error. */
+    void songForUriReady(const QString &uri, const SongEntry &song);
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -328,13 +332,16 @@ public slots:
 
     /** @brief Теги трэка по точному URI из базы — для окна «Song Info».
      *
-     *  Намерение строки браузера несёт только путь, а показать надо artist/title/album:
-     *  их знает сервер. Поиск идёт **по базе**, не по очереди: трэк выбирают и там, где он
-     *  в очередь вовсе не поставлен.
-     *
-     *  @returns найденный трэк либо nullopt (нет соединения, пустой URI или файла нет).
+     *  Синхронная версия, блокирует GUI-поток. Для нового кода используйте
+     *  requestSongForUri() + сигнал songForUriReady.
      */
     [[nodiscard]] std::optional<SongEntry> songForUri(const QString &uri) const;
+
+    /** @brief Асинхронно запросить теги трэка по URI.
+     *
+     *  Результат придёт через сигнал songForUriReady().
+     */
+    virtual void requestSongForUri(const QString &uri);
 
     /** @brief Теги играющего сейчас трэка (`currentsong`).
      *

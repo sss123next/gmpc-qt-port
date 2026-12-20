@@ -259,6 +259,48 @@ std::optional<SongEntry> MpdCommands::songForUri(const QString &uri) const {
     return found;   // ResponseScope завершит ответ и снимет error-state
 }
 
+void MpdCommands::requestSongForUri(const QString &uri)
+{
+    if (!conn_->isConnected() || uri.isEmpty()) {
+        emit songForUriReady(uri, SongEntry{});
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    const QByteArray u = uri.toUtf8();
+
+    auto *watcher = new QFutureWatcher<QPair<QString, SongEntry>>(this);
+    connect(watcher, &QFutureWatcher<QPair<QString, SongEntry>>::finished, this,
+            [this, watcher]() {
+                const auto pair = watcher->result();
+                emit songForUriReady(pair.first, pair.second);
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep, u, uri]() -> QPair<QString, SongEntry> {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {uri, {}};
+
+        if (!mpd_search_db_songs(c, true)
+            || !mpd_search_add_uri_constraint(c, MPD_OPERATOR_DEFAULT, u.constData())
+            || !mpd_search_commit(c)) {
+            mpd_search_cancel(c);
+            mpd_connection_free(c);
+            return {uri, {}};
+        }
+
+        SongEntry result;
+        result.id = -1;
+        while (struct mpd_song *song = mpd_recv_song(c)) {
+            if (result.id < 0)
+                result = songEntryFromMpd(song);
+            mpd_song_free(song);
+        }
+        mpd_response_finish(c);
+        mpd_connection_free(c);
+        return {uri, result};
+    }));
+}
+
 std::optional<SongEntry> MpdCommands::currentSong() const {
     if (!conn_->isConnected())
         return std::nullopt;

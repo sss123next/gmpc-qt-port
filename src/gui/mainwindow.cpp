@@ -1538,17 +1538,22 @@ void MainWindow::showBrowserMenu(QAbstractItemView *view, const QPoint &pos,
 
 void MainWindow::showSongInfo(const QString &uri)
 {
-    // Теги берём у сервера по URI: намерение строки несёт только путь, а показать надо
-    // artist/title/album. Файла в базе может и не быть — тогда останется хотя бы путь.
-    SongEntry song;
-    if (const auto found = cmds_->songForUri(uri))
-        song = *found;
-    else
-        song.uri = uri;
+    // Теги берём у сервера по URI асинхронно; результат приходит через сигнал.
+    auto conn = std::make_shared<QMetaObject::Connection>();
+    *conn = connect(cmds_, &MpdCommands::songForUriReady, this,
+            [this, conn, uri](const QString &resultUri, const SongEntry &song) {
+        if (resultUri != uri) return;
+        disconnect(*conn);
 
-    auto *dlg = new TrackInfoWindow(song, conn_, metadataMgr_, this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->show();
+        SongEntry entry = song;
+        if (entry.id < 0)
+            entry.uri = uri;  // not found — show at least the path
+
+        auto *dlg = new TrackInfoWindow(entry, conn_, metadataMgr_, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->show();
+    });
+    cmds_->requestSongForUri(uri);
 }
 
 void MainWindow::addIntentsToQueue(const QVector<BrowserIntent> &intents)
