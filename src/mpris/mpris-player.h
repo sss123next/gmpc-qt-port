@@ -100,6 +100,7 @@ signals:
 
 private slots:
     void onStatusChanged(const Connection::Status &s);
+    void onCurrentSongReady(const SongEntry &song);
 
 private:
     void notifyProperty(const char *name);
@@ -117,6 +118,9 @@ private:
     QString songTitle_;
     QString songArtist_;
     QString songAlbum_;
+
+    /// SongId of the most recent `requestCurrentSong()` call.
+    int pendingSongId_ = -1;
 };
 
 /// Top-level orchestrator: owns both adaptors and registers on the bus.

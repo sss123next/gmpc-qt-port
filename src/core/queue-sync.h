@@ -99,6 +99,3 @@ private:
     /// Заявки, ещё не начатые worker'ом: бит 0 — Sync, бит 1 — Full (см. request()).
     std::shared_ptr<std::atomic<int>> pending_;
 };
-
-Q_DECLARE_METATYPE(SongEntry)
-Q_DECLARE_METATYPE(QList<SongEntry>)

@@ -276,6 +276,37 @@ std::optional<SongEntry> MpdCommands::currentSong() const {
     return e;
 }
 
+void MpdCommands::requestCurrentSong()
+{
+    const MpdEndpoint ep = conn_->endpoint();
+    if (!ep.isValid()) {
+        emit currentSongReady(SongEntry{});
+        return;
+    }
+
+    auto *watcher = new QFutureWatcher<SongEntry>(this);
+    connect(watcher, &QFutureWatcher<SongEntry>::finished, this,
+            [this, watcher]() {
+                emit currentSongReady(watcher->result());
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> SongEntry {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {};
+
+        struct mpd_song *song = mpd_run_current_song(c);
+        if (!song) {
+            mpd_connection_free(c);
+            return {};
+        }
+
+        SongEntry e = songEntryFromMpd(song);
+        mpd_song_free(song);
+        mpd_connection_free(c);
+        return e;
+    }));
+}
+
 void MpdCommands::activateUri(const QString &uri) {
     if (!conn_->isConnected() || uri.isEmpty()) {
         emit uriActivated(uri, false);

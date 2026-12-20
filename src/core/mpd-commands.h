@@ -140,6 +140,10 @@ signals:
     /** @brief Database update/rescan started, carrying the job ID. */
     void databaseUpdateStarted(int jobId, bool isRescan);
 
+    /** @brief Result of an async currentSong() request.
+     *  song.id == -1 means not found or error. */
+    void currentSongReady(const SongEntry &song);
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -334,13 +338,16 @@ public slots:
 
     /** @brief Теги играющего сейчас трэка (`currentsong`).
      *
-     *  `status` отдаёт только идентификатор и длительность, а artist/title/album
-     *  знает лишь сервер. Строка очереди не годится как источник: её могли править,
-     *  да и очередь в GUI — зеркало.
-     *
-     *  @returns теги трэка либо nullopt (нет соединения или ничего не играет).
+     *  Синхронная версия, блокирует GUI-поток. Для нового кода используйте
+     *  requestCurrentSong() + сигнал currentSongReady.
      */
     virtual std::optional<SongEntry> currentSong() const;
+
+    /** @brief Асинхронно запросить текущий трэк.
+     *
+     *  Результат придёт через сигнал currentSongReady().
+     */
+    virtual void requestCurrentSong();
 
     // -- статистика сервера (окно «Server Information») ----------------------
     /** @brief Схемы, которые сервер умеет открывать как URL (`urlhandlers`).

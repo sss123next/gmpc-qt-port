@@ -44,6 +44,8 @@ MprisPlayerAdaptor::MprisPlayerAdaptor(Connection *conn, MpdCommands *cmds,
     qRegisterMetaType<Connection::Status>();
     connect(conn_, &Connection::statusChanged,
             this, &MprisPlayerAdaptor::onStatusChanged);
+    connect(cmds_, &MpdCommands::currentSongReady,
+            this, &MprisPlayerAdaptor::onCurrentSongReady);
 }
 
 QString MprisPlayerAdaptor::playbackStatus() const
@@ -93,28 +95,37 @@ void MprisPlayerAdaptor::refreshSongTags(int songId)
     if (!cmds_)
         return;
 
-    const auto found = cmds_->currentSong();
-    if (!found)
+    // Delegate the MPD query to an async call.  The result arrives via
+    // onCurrentSongReady; track which songId we expect so we can use it
+    // for TrackKey even if the SongEntry from the server lacks an id.
+    pendingSongId_ = songId;
+    cmds_->requestCurrentSong();
+}
+
+void MprisPlayerAdaptor::onCurrentSongReady(const SongEntry &song)
+{
+    // SongEntry with id == -1 means error or not found.
+    if (song.id < 0)
         return;
 
-    // Внешние проигрыватели должны видеть тот же artist/title, что и окно:
-    // ICY приходит одним тегом, и без деления Artist у радио пустой.
-    SongEntry song = *found;
-    StreamMeta::splitStreamTitle(song);
+    // Use the songId that was current when we made the request.
+    const int songId = pendingSongId_;
 
-    // Вычисляем TrackKey: songId + revision (хеш мутабельных тегов стрима)
+    SongEntry copy = song;
+    StreamMeta::splitStreamTitle(copy);
+
     TrackKey key;
     key.songId = songId;
-    key.uri    = song.uri;
-    key.revision = computeTrackRevision(song);
+    key.uri    = copy.uri;
+    key.revision = computeTrackRevision(copy);
 
     if (key == cachedTrackKey_)
         return;
 
     cachedTrackKey_ = key;
-    songTitle_ = song.title;
-    songArtist_ = song.artist;
-    songAlbum_ = song.album;
+    songTitle_ = copy.title;
+    songArtist_ = copy.artist;
+    songAlbum_ = copy.album;
 }
 
 double MprisPlayerAdaptor::volume() const
