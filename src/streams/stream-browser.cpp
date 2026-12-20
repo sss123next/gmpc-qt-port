@@ -471,11 +471,34 @@ void StreamBrowser::updateStatusText()
         statusLabel_->setText(tr("No stations — click Refresh to load"));
         return;
     }
-    const auto st = cache_->stats();
-    statusLabel_->setText(
-        tr("%1 stations (%2 dead) | %3 genres, %4 countries, %5 languages")
-        .arg(st.totalStations).arg(st.deadStations)
-        .arg(st.facetCount[0]).arg(st.facetCount[1]).arg(st.facetCount[2]));
+
+    // Load stats on the thread pool so the GUI thread is not blocked by the
+    // COUNT queries.  Show a brief placeholder while the data is in flight.
+    statusLabel_->setText(tr("Loading\u2026"));
+
+    const QString dbPath = cache_->dbPath();
+    if (dbPath.isEmpty()) {
+        statusLabel_->setText(tr("No cache path"));
+        return;
+    }
+
+    auto *watcher = new QFutureWatcher<CacheStats>(this);
+    connect(watcher, &QFutureWatcher<CacheStats>::finished, this,
+            [this, watcher]() {
+                const CacheStats st = watcher->result();
+                watcher->deleteLater();
+                statusLabel_->setText(
+                    tr("%1 stations (%2 dead) | %3 genres, %4 countries, %5 languages")
+                    .arg(st.totalStations).arg(st.deadStations)
+                    .arg(st.facetCount[0]).arg(st.facetCount[1]).arg(st.facetCount[2]));
+            });
+    watcher->setFuture(QtConcurrent::run([dbPath]() {
+        sqlite3 *db = openWorkerDb(dbPath);
+        if (!db) return CacheStats{};
+        const CacheStats st = StreamCache::stats(db);
+        sqlite3_close(db);
+        return st;
+    }));
 }
 
 // Milestone lines go to both places: the tab label carries the running
@@ -1689,18 +1712,20 @@ void StreamBrowser::onRefreshComplete()
                 .arg(st.totalStations).arg(caveat));
             // refreshBtn_ stays disabled; onM3uDeepScanDone will re-enable it.
         } else {
-            // No deep scan: do housekeeping in background, then update UI.
+            // No deep scan: do housekeeping and load stats in background,
+            // then update UI.
             const QString path = cache_->dbPath();
-            QtConcurrent::run([path]() {
+            QtConcurrent::run([path]() -> CacheStats {
                 sqlite3 *db = openWorkerDb(path);
-                if (!db) return;
+                if (!db) return {};
                 StreamCache::walCheckpoint(db);
                 StreamCache::recountFacets(db);
+                const CacheStats st = StreamCache::stats(db);
                 sqlite3_close(db);
-            }).then(this, [this, caveat]() {
+                return st;
+            }).then(this, [this, caveat](const CacheStats &st) {
                 if (!cache_) return;
                 treeModel_->refresh();
-                const auto st = cache_->stats();
                 announce(tr("Loaded \u2014 %1 stations, %2 genres%3")
                     .arg(st.totalStations).arg(st.facetCount[0]).arg(caveat));
                 emit cache_->cacheUpdated();
@@ -2378,17 +2403,29 @@ void StreamBrowser::onM3uDeepScanDone(qint64 stationsWritten)
     // called — in that case the button is already enabled and we
     // just update the tree.
     treeModel_->refresh();
-    const auto st = cache_->stats();
-    announce(tr("M3U scan done \u2014 %1 stations total").arg(st.totalStations));
-    emit cache_->cacheUpdated();
-    updateStatusText();
 
-    // If the orchestrator already finished (refreshing_ == false), the
-    // button is already enabled; otherwise onRefreshComplete will do it.
-    if (!refreshing_) {
-        setBusyUi(false);
-        refreshBtn_->setText(tr("↻ Refresh"));
-    }
+    // Load stats in the background to avoid blocking the GUI thread on COUNT
+    // queries right after a large write.
+    const QString dbPath = cache_->dbPath();
+    QtConcurrent::run([dbPath]() -> CacheStats {
+        sqlite3 *db = openWorkerDb(dbPath);
+        if (!db) return {};
+        const CacheStats st = StreamCache::stats(db);
+        sqlite3_close(db);
+        return st;
+    }).then(this, [this](const CacheStats &st) {
+        if (!cache_) return;
+        announce(tr("M3U scan done \u2014 %1 stations total").arg(st.totalStations));
+        emit cache_->cacheUpdated();
+        updateStatusText();
+
+        // If the orchestrator already finished (refreshing_ == false), the
+        // button is already enabled; otherwise onRefreshComplete will do it.
+        if (!refreshing_) {
+            setBusyUi(false);
+            refreshBtn_->setText(tr("\u21BB Refresh"));
+        }
+    });
 }
 
 #include "stream-browser.moc"

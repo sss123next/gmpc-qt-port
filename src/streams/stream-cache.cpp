@@ -1321,19 +1321,24 @@ int StreamCache::purgeDead(int days)
 
 CacheStats StreamCache::stats() const
 {
+    return stats(db_);
+}
+
+CacheStats StreamCache::stats(sqlite3 *db)
+{
     CacheStats st = {};
-    if (!db_) return st;
+    if (!db) return st;
 
     sqlite3_stmt *stmt = nullptr;
 
     // Total
-    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations", -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stations", -1, &stmt, nullptr) == SQLITE_OK) {
         if (sqlite3_step(stmt) == SQLITE_ROW) st.totalStations = sqlite3_column_int(stmt, 0);
         sqlite3_finalize(stmt);
     }
 
     // Dead
-    if (sqlite3_prepare_v2(db_, "SELECT COUNT(*) FROM stations WHERE dead = 1", -1, &stmt, nullptr) == SQLITE_OK) {
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stations WHERE dead = 1", -1, &stmt, nullptr) == SQLITE_OK) {
         if (sqlite3_step(stmt) == SQLITE_ROW) st.deadStations = sqlite3_column_int(stmt, 0);
         sqlite3_finalize(stmt);
     }
@@ -1350,7 +1355,7 @@ CacheStats StreamCache::stats() const
     };
     for (const auto &k : kinds) {
         const QString sql = QStringLiteral("SELECT COUNT(*) FROM facets WHERE kind = ?");
-        if (sqlite3_prepare_v2(db_, toUtf8(sql).constData(), -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_prepare_v2(db, toUtf8(sql).constData(), -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(stmt, 1, k.k, -1, SQLITE_STATIC);
             if (sqlite3_step(stmt) == SQLITE_ROW) *k.ptr = sqlite3_column_int(stmt, 0);
             sqlite3_finalize(stmt);

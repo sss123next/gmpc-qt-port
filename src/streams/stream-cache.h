@@ -260,6 +260,9 @@ public:
      *                 before each kind's scan.  Must be thread-safe. */
     static void recountFacets(sqlite3 *db);
 
+    /** @brief Static overload for background-thread use. */
+    static CacheStats stats(sqlite3 *db);
+
     /** @brief Recalculate facet stationcount from actual station data.
      *
      *  After M3U scan or API refresh, the stationcount in the facets table
