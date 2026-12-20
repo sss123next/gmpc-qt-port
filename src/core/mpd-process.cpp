@@ -427,7 +427,7 @@ typedef struct _RTL_USER_PROCESS_PARAMETERS {
     PVOID          Reserved2[10];
     UNICODE_STRING ImagePathName;
     UNICODE_STRING CommandLine;
-} RTL_USER_PROCESS_PARAMETERS;
+} RTL_USER_PROCESS_PARAMETERS, *PRTL_USER_PROCESS_PARAMETERS;
 
 typedef struct _PEB_LDR_DATA { BYTE Reserved1[8]; PVOID Reserved2[3]; } PEB_LDR_DATA, *PPEB_LDR_DATA;
 
@@ -579,8 +579,6 @@ QStringList serviceConfPaths()
     RegCloseKey(services);
     return out;
 }
-
-} // namespace
 
 MpdProcessInfo discover()
 {
