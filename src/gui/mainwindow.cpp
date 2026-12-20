@@ -911,12 +911,18 @@ void MainWindow::onConnected()
     // без ручной настройки.
     auto &cfg = Config::instance();
     if (cfg.musicDirectory().isEmpty()) {
-        const auto mpdDir = cmds_->musicDirectory();
-        if (mpdDir.has_value() && !mpdDir->isEmpty()) {
-            cfg.setMusicDirectory(*mpdDir);
-            metadataMgr_->setMusicDir(*mpdDir);
-            qDebug() << "  music_directory from MPD:" << *mpdDir;
-        }
+        // Запрашиваем асинхронно; результат приходит через сигнал.
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = connect(cmds_, &MpdCommands::musicDirectoryReady, this,
+                [this, conn, &cfg](const QString &mpdDir, bool valid) {
+            disconnect(*conn);
+            if (valid) {
+                cfg.setMusicDirectory(mpdDir);
+                metadataMgr_->setMusicDir(mpdDir);
+                qDebug() << "  music_directory from MPD:" << mpdDir;
+            }
+        });
+        cmds_->requestMusicDirectory();
     }
 }
 

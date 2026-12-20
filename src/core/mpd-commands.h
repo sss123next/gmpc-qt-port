@@ -151,6 +151,12 @@ signals:
     /** @brief Result of an async urlSchemes() request. */
     void urlSchemesReady(const QStringList &schemes);
 
+    /** @brief Result of an async musicDirectory() request. */
+    void musicDirectoryReady(const QString &path, bool valid);
+
+    /** @brief Result of an async supportedTags() request. */
+    void supportedTagsReady(const QVector<enum mpd_tag_type> &tags);
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -373,17 +379,23 @@ public slots:
     /** @brief MPD music_directory из команды `config`.
      *
      *  Позволяет найти локальные обложки без ручной настройки.
-     *  @returns абсолютный путь к корню музыки либо nullopt.
+     *  Синхронная версия. Для нового кода используйте requestMusicDirectory().
      */
     [[nodiscard]] virtual std::optional<QString> musicDirectory() const;
 
-    /** @brief Теги, включённые на сервере (`tagtypes`) — варианты списка в окне.
+    /** @brief Асинхронно запросить music_directory сервера.
+     *  Результат придёт через сигнал musicDirectoryReady(). */
+    virtual void requestMusicDirectory();
+
+    /** @brief Теги, включённые на сервере (`tagtypes`).
      *
-     *  Спрашиваем сервер, а не перебираем весь `mpd_tag_type`: тег может быть
-     *  отключён (disabled tag types), и обход по нему вернул бы пустоту на каждой
-     *  строке — таблица из одних нулей.
+     *  Синхронная версия. Для нового кода используйте requestSupportedTags().
      */
     virtual QVector<enum mpd_tag_type> supportedTags() const;
+
+    /** @brief Асинхронно запросить список включённых тегов сервера.
+     *  Результат придёт через сигнал supportedTagsReady(). */
+    virtual void requestSupportedTags();
 
     /** @brief Значения тега с числом песен и временем одним ответом (`count … group`).
      *

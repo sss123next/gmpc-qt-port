@@ -276,6 +276,7 @@ void DatabaseBrowser::setupUi()
     connect(filterTimer_, &QTimer::timeout, this, &DatabaseBrowser::applyTreeFilter);
 
     // Состав группировок — только поддерживаемые сервером теги.
+    // Запрашиваем асинхронно; пока результат не пришёл, показываем все варианты.
     const QVector<TagChoice> choices = {
         {MPD_TAG_ARTIST,      tr("Artist")},
         {MPD_TAG_ALBUM_ARTIST,tr("Album artist")},
@@ -283,15 +284,39 @@ void DatabaseBrowser::setupUi()
         {MPD_TAG_DATE,        tr("Year")},
         {MPD_TAG_COMPOSER,    tr("Composer")},
     };
-    const QVector<enum mpd_tag_type> supported =
-        cmds_ ? cmds_->supportedTags() : QVector<enum mpd_tag_type>{};
-    for (const TagChoice &choice : choices) {
-        if (!supported.isEmpty() && !supported.contains(choice.tag))
-            continue;
-        tagCombo_->addItem(choice.label, static_cast<int>(choice.tag));
+    struct ComboChoice { int tag; QString label; };
+    QVector<ComboChoice> allChoices;
+    for (const TagChoice &c : choices)
+        allChoices.append({c.tag, c.label});
+    if (allChoices.isEmpty())
+        allChoices.append({MPD_TAG_ARTIST, tr("Artist")});
+    for (const auto &cc : allChoices)
+        tagCombo_->addItem(cc.label, cc.tag);
+
+    // When supported tags arrive asynchronously, filter the combo.
+    if (cmds_) {
+        connect(cmds_, &MpdCommands::supportedTagsReady, this,
+                [this, choices](const QVector<enum mpd_tag_type> &supported) {
+            if (supported.isEmpty())
+                return;
+            const int currentTag = tagCombo_->currentData().toInt();
+            tagCombo_->blockSignals(true);
+            tagCombo_->clear();
+            for (const TagChoice &choice : choices) {
+                if (!supported.contains(choice.tag))
+                    continue;
+                tagCombo_->addItem(choice.label, static_cast<int>(choice.tag));
+            }
+            if (tagCombo_->count() == 0)
+                tagCombo_->addItem(tr("Artist"), MPD_TAG_ARTIST);
+            // Restore previous selection if still valid
+            int idx = tagCombo_->findData(currentTag);
+            if (idx >= 0)
+                tagCombo_->setCurrentIndex(idx);
+            tagCombo_->blockSignals(false);
+        });
+        cmds_->requestSupportedTags();
     }
-    if (tagCombo_->count() == 0)
-        tagCombo_->addItem(tr("Artist"), MPD_TAG_ARTIST);
 }
 
 // ── Намерения и активация ────────────────────────────────────────────────

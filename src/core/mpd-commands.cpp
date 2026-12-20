@@ -755,6 +755,46 @@ std::optional<QString> MpdCommands::musicDirectory() const
     return std::nullopt;
 }
 
+void MpdCommands::requestMusicDirectory()
+{
+    if (!conn_->isConnected()) {
+        emit musicDirectoryReady({}, false);
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QPair<QString, bool>>(this);
+    connect(watcher, &QFutureWatcher<QPair<QString, bool>>::finished, this,
+            [this, watcher]() {
+                const auto pair = watcher->result();
+                emit musicDirectoryReady(pair.first, pair.second);
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> QPair<QString, bool> {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {{}, false};
+
+        if (!mpd_send_command(c, "config", NULL)) {
+            mpd_connection_free(c);
+            return {{}, false};
+        }
+
+        QString result;
+        struct mpd_pair *pair;
+        while ((pair = mpd_recv_pair(c)) != NULL) {
+            if (pair->name && QLatin1String(pair->name) == QLatin1String("music_directory")) {
+                result = QString::fromUtf8(pair->value);
+                mpd_return_pair(c, pair);
+                break;
+            }
+            mpd_return_pair(c, pair);
+        }
+        mpd_response_finish(c);
+        mpd_connection_free(c);
+        return {result, !result.isEmpty()};
+    }));
+}
+
 QVector<enum mpd_tag_type> MpdCommands::supportedTags() const
 {
     QVector<enum mpd_tag_type> out;
@@ -764,6 +804,29 @@ QVector<enum mpd_tag_type> MpdCommands::supportedTags() const
     Connection::ResponseScope scope(*conn_, "tagtypes");
     out = mpdread::tagTypes(MPD, nullptr);
     return out;   // ResponseScope завершит ответ и снимет error-state
+}
+
+void MpdCommands::requestSupportedTags()
+{
+    if (!conn_->isConnected()) {
+        emit supportedTagsReady({});
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QVector<enum mpd_tag_type>>(this);
+    connect(watcher, &QFutureWatcher<QVector<enum mpd_tag_type>>::finished, this,
+            [this, watcher]() {
+                emit supportedTagsReady(watcher->result());
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> QVector<enum mpd_tag_type> {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {};
+        QVector<enum mpd_tag_type> result = mpdread::tagTypes(c, nullptr);
+        mpd_connection_free(c);
+        return result;
+    }));
 }
 
 namespace {
