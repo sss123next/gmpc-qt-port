@@ -29,14 +29,15 @@ public:
      *  @param detail  что происходит, пока красным: «Retrying…», когда ведём
      *         backoff, — иначе разрыв неотличим от выключенного автоподключения. */
     void showDisconnected(const QString &detail = QString());
-    /** @brief Say whether the player's files are on this machine.
+    /** @brief Итог пробы «файлы плеера — на этой ли машине».
      *
      *  Стоит рядом с индикатором подключения, а не в настройках: от этого зависит,
      *  откуда вообще возьмётся обложка, и узнать это надо до первого пропуска, а не
-     *  после. Unknown — проба ещё идёт или сервер не ответил — метка молчит.
-     *  @param detail  подписать тултип (проверенный каталог, число прочитанных файлов). */
-    void setPlayerLocality(PlayerLocality::Verdict verdict,
-                           const QString &detail = QString());
+     *  после. Подпись и подсказка строятся здесь, а не в MainWindow: строка обязана
+     *  отличать «далеко» от «не знаю» (см. PlayerLocality::Reason), иначе она врёт
+     *  там, где данных нет. Unknown без причины — проба ещё идёт: метка молчит.
+     */
+    void setPlayerLocality(const PlayerLocality::State &state);
     /// Show a transient message for the given duration.
     void showMessage(const QString &msg, int timeoutMs = 5000);
     /// Show that a database update/rescan is in progress.

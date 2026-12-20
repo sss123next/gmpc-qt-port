@@ -123,27 +123,57 @@ TEST_CASE("StatusBar: локальный и удалённый плеер пок
     QLabel *locality = label(bar, "locality");
     REQUIRE(locality != nullptr);
 
-    bar.setPlayerLocality(PlayerLocality::Verdict::Local, QStringLiteral("/music"));
+    PlayerLocality::State local;
+    local.verdict = PlayerLocality::Verdict::Local;
+    local.musicDir = QStringLiteral("/music");
+    local.sampled = 3;
+    local.matched = 3;
+    local.affinity = HostAffinity::SameHost;
+    bar.setPlayerLocality(local);
     CHECK(locality->text().contains(QStringLiteral("Local player")));
-    CHECK(locality->toolTip() == QStringLiteral("/music"));
+    // Доказательство — в подсказке: без прочитанных файлов «Local» неотличим от
+    // «просто каталог с таким же именем». Адрес машины там же — вердиктов несколько.
+    CHECK(locality->toolTip().contains(QStringLiteral("/music")));
+    CHECK(locality->toolTip().contains(QStringLiteral("3 of 3")));
+    CHECK(locality->toolTip().contains(QStringLiteral("same host")));
 
-    bar.setPlayerLocality(PlayerLocality::Verdict::Remote, QStringLiteral("nope"));
+    PlayerLocality::State remote;
+    remote.verdict = PlayerLocality::Verdict::Remote;
+    remote.reason = PlayerLocality::Reason::MusicDirectoryUnreadable;
+    remote.musicDir = QStringLiteral("/music");
+    bar.setPlayerLocality(remote);
     CHECK(locality->text().contains(QStringLiteral("Remote player")));
+    CHECK(locality->toolTip().contains(QStringLiteral("/music")));
 }
 
-TEST_CASE("StatusBar: без вердикта метки локальности не видно")
+TEST_CASE("StatusBar: «не знаю» названо и не похоже на «далеко»")
 {
+    // Случай с Windows: над TCP сервер `config` не отдаёт, каталога нет. Прежняя
+    // строка показывала при этом «Remote player» — ложной уверенностью дешевле
+    // платить не умеет: пользователь видел в ней приговор, а не подсказку.
     StatusBar bar;
     bar.showConnected();
     QLabel *locality = label(bar, "locality");
     REQUIRE(locality != nullptr);
 
-    // Unknown — проба идёт либо сервер не ответил: выдумывать вердикт строка не стала.
-    bar.setPlayerLocality(PlayerLocality::Verdict::Unknown, QStringLiteral("err"));
+    PlayerLocality::State unknown;   // verdict по умолчанию — Unknown
+    unknown.reason = PlayerLocality::Reason::MusicDirectoryUnknown;
+    bar.setPlayerLocality(unknown);
+    CHECK_FALSE(locality->isHidden());
+    CHECK(locality->text().contains(QStringLiteral("unknown")));
+    CHECK_FALSE(locality->text().contains(QStringLiteral("Remote")));
+    // И что с этим делать: каталог можно назвать самому.
+    CHECK(locality->toolTip().contains(QStringLiteral("Preferences")));
+
+    // Unknown без причины — проба ещё идёт либо её отменили: метка молчит.
+    bar.setPlayerLocality(PlayerLocality::State{});
     CHECK(locality->isHidden());
 
     // Показанную метку снимает и рассоединение: вердикт относился к прежнему серверу.
-    bar.setPlayerLocality(PlayerLocality::Verdict::Local, QStringLiteral("/music"));
+    PlayerLocality::State local;
+    local.verdict = PlayerLocality::Verdict::Local;
+    local.musicDir = QStringLiteral("/music");
+    bar.setPlayerLocality(local);
     CHECK_FALSE(locality->isHidden());
     bar.showDisconnected();
     CHECK(locality->isHidden());

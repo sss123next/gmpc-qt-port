@@ -42,6 +42,10 @@ set(CORE_SOURCES
     src/core/mpd-commands.h
     src/core/mpd-server-reads.cpp
     src/core/mpd-server-reads.h
+    src/core/mpd-process.cpp
+    src/core/mpd-process.h
+    src/core/host-affinity.cpp
+    src/core/host-affinity.h
     src/core/server-info-loader.cpp
     src/core/server-info-loader.h
     src/core/player-locality.cpp
@@ -267,6 +271,11 @@ if(NOT WIN32)
         Qt6::DBus
         PkgConfig::XCB_KEYSYMS
     )
+else()
+    # ImagePath службы mpd из реестра — единственный способ найти конфиг сервисного
+    # MPD, когда путь не назван в его аргументах; RegOpenKeyExW живёт в advapi32,
+    # линкуем её явно, а не в расчёте на то, что её уже притащил Qt.
+    target_link_libraries(gmpc-qt PRIVATE advapi32)
 endif()
 
 # Версия приложения: единственный источник — project(VERSION ...) выше.

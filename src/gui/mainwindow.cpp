@@ -784,25 +784,11 @@ void MainWindow::connectSignals()
         if (local && !st.musicDir.isEmpty())
             metadataMgr_->setMusicDir(st.musicDir);
 
-        QString detail;
-        switch (st.verdict) {
-        case PlayerLocality::Verdict::Local:
-            detail = tr("Music directory: %1\n%2 of %3 files from the player were "
-                        "read here").arg(st.musicDir).arg(st.matched).arg(st.sampled);
-            break;
-        case PlayerLocality::Verdict::Remote:
-            detail = !st.error.isEmpty() ? st.error
-                     : st.sampled == 0 ? tr("The player has no files to check "
-                                            "against this machine")
-                     : tr("Music directory: %1\n%2 of %3 files from the player were "
-                          "not found here")
-                           .arg(st.musicDir).arg(st.sampled - st.matched).arg(st.sampled);
-            break;
-        case PlayerLocality::Verdict::Unknown:
-            detail = st.error;
-            break;
-        }
-        statusBar_->setPlayerLocality(st.verdict, detail);
+        // Подпись и подсказка строятся в StatusBar: там известно, какой из вердиктов
+        // обязан выглядеть приговором, а какой — вопросом. Здесь же строку не собрать
+        // без дублирования Reason — и именно так на Windows и рождалась ложная
+        // «Remote player» там, где каталог был просто неизвестен.
+        statusBar_->setPlayerLocality(st);
     });
 
     connect(idle_, &IdleWatcher::mixerChanged, conn_, &Connection::refreshNow);
@@ -908,28 +894,40 @@ void MainWindow::onConnected()
     browserStack_->setConnected(true);
 
     // ── Получаем music_directory от MPD для локального поиска обложек ──
-    // Если пользователь не указал каталог в Preferences, используем то,
-    // что возвращает сервер. Это позволяет локальным обложкам работать
-    // без ручной настройки.
+    // Если пользователь не указал каталог в Preferences, используем то, что
+    // возвращает сервер. Ответ кладётся в ту же настройку, что и воля пользователя,
+    // поэтому просить его надо на каждом подключении, а не только когда настройка
+    // пуста: после первого сервера она непустая всегда, и второй MPD проверялся бы
+    // каталогом первого. Руку пользователя при этом не перекрываем — см. musicDirFromServer_.
     auto &cfg = Config::instance();
-    if (cfg.musicDirectory().isEmpty()) {
+    const bool serverOwned = !musicDirFromServer_.isEmpty()
+                          && cfg.musicDirectory() == musicDirFromServer_;
+    if (cfg.musicDirectory().isEmpty() || serverOwned) {
         // Запрашиваем асинхронно; результат приходит через сигнал.
         auto conn = std::make_shared<QMetaObject::Connection>();
         *conn = connect(cmds_, &MpdCommands::musicDirectoryReady, this,
-                [this, conn, &cfg](const QString &mpdDir, bool valid) {
+                [this, conn](const QString &mpdDir, bool valid) {
             disconnect(*conn);
-            if (valid) {
-                cfg.setMusicDirectory(mpdDir);
-                metadataMgr_->setMusicDir(mpdDir);
-                // Предыдущая проба локальности могла быть запущена с пустым
-                // каталогом (его ещё не было в Config) и уже дала Remote.
-                // Перезапускаем с настоящим каталогом от сервера.
-                if (!mpdDir.isEmpty()) {
-                    locality_->setMusicDir(mpdDir);
-                    locality_->refresh();
-                }
-                qDebug() << "  music_directory from MPD:" << mpdDir;
+            if (!valid) {
+                // Почему сервер не отдал — уже написано в логе тем, кто получил
+                // отказ (`config` отдаётся только локальному клиенту). Здесь важно
+                // только то, что каталога нет: проба локальности тогда честно
+                // скажет «не знаю» и попробует конфиг местного процесса MPD.
+                qDebug() << "  music_directory от MPD не получен";
+                return;
             }
+            auto &cfg = Config::instance();
+            cfg.setMusicDirectory(mpdDir);
+            musicDirFromServer_ = mpdDir;
+            metadataMgr_->setMusicDir(mpdDir);
+            // Предыдущая проба локальности могла быть запущена с пустым
+            // каталогом (его ещё не было в Config) и уже дала Remote.
+            // Перезапускаем с настоящим каталогом от сервера.
+            if (!mpdDir.isEmpty()) {
+                locality_->setMusicDir(mpdDir);
+                locality_->refresh();
+            }
+            qDebug() << "  music_directory from MPD:" << mpdDir;
         });
         cmds_->requestMusicDirectory();
     }

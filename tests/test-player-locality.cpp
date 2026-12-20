@@ -70,6 +70,7 @@ TEST_CASE("PlayerLocality: каталог читается и выборка н�
         lib.path(), {"artist/album/one.flac", "artist/album/two.flac"}, QString());
 
     CHECK(st.verdict == PlayerLocality::Verdict::Local);
+    CHECK(st.reason == PlayerLocality::Reason::None);
     CHECK(st.sampled == 2);
     CHECK(st.matched == 2);
     CHECK_FALSE(PlayerLocality::reprobeOnDatabase(st));
@@ -103,16 +104,23 @@ TEST_CASE("PlayerLocality: половина выборки пропала — л
     CHECK(st.matched == 1);
 }
 
-TEST_CASE("PlayerLocality: каталога нет или он не задан — читать нечего")
+TEST_CASE("PlayerLocality: каталога нет — Remote; каталога не было — Unknown")
 {
     QTemporaryDir lib;
     REQUIRE(lib.isValid());
 
-    CHECK(PlayerLocality::classify(lib.path() + QStringLiteral("/absent"),
-                                   {"a.flac"}, QString()).verdict
-          == PlayerLocality::Verdict::Remote);
-    CHECK(PlayerLocality::classify(QString(), {"a.flac"}, QString()).verdict
-          == PlayerLocality::Verdict::Remote);
+    // Каталог назван (пользователем или конфигом), но здесь его нет. Это «далеко»
+    // честно — и с причиной: чаще всего путь относится к другой машине.
+    const auto unreadable = PlayerLocality::classify(
+        lib.path() + QStringLiteral("/absent"), {"a.flac"}, QString());
+    CHECK(unreadable.verdict == PlayerLocality::Verdict::Remote);
+    CHECK(unreadable.reason == PlayerLocality::Reason::MusicDirectoryUnreadable);
+
+    // А пустой каталог — это не «далеко», а «неизвестно»: на Windows над TCP сервер
+    // `config` не отдаёт ничего, и прежний код врал именно здесь.
+    const auto unknown = PlayerLocality::classify(QString(), {"a.flac"}, QString());
+    CHECK(unknown.verdict == PlayerLocality::Verdict::Unknown);
+    CHECK(unknown.reason == PlayerLocality::Reason::MusicDirectoryUnknown);
 }
 
 TEST_CASE("PlayerLocality: проверять нечем — пустая выборка это удалённый плеер")
@@ -123,6 +131,8 @@ TEST_CASE("PlayerLocality: проверять нечем — пустая выб
     const auto st = PlayerLocality::classify(lib.path(), {}, QString());
     CHECK(st.verdict == PlayerLocality::Verdict::Remote);
     CHECK(st.sampled == 0);
+    // Диск закрыт, но «далеко» здесь — лишь следствие: в базе нечего проверять.
+    CHECK(st.reason == PlayerLocality::Reason::NothingToCheck);
     CHECK(PlayerLocality::reprobeOnDatabase(st));
 }
 
@@ -137,6 +147,7 @@ TEST_CASE("PlayerLocality: сервер не ответил — вердикта
     const auto st = PlayerLocality::classify(lib.path(), {"a.flac"},
                                              QStringLiteral("permission denied"));
     CHECK(st.verdict == PlayerLocality::Verdict::Unknown);
+    CHECK(st.reason == PlayerLocality::Reason::ServerError);
     CHECK(st.error == QStringLiteral("permission denied"));
 }
 
@@ -158,6 +169,30 @@ TEST_CASE("PlayerLocality: URI наружу из каталога совпаде
     CHECK(PlayerLocality::classify(lib.path(), {QStringLiteral("http://host/a.flac")},
                                    QString()).verdict
           == PlayerLocality::Verdict::Remote);
+}
+
+TEST_CASE("PlayerLocality: путь Windows вне библиотеки — не совпадение")
+{
+    // На Windows QDir::cleanPath разворачивает «\» в «/», из-за чего прежний фильтр,
+    // смотревший на ведущий «\», не срабатывал никогда: «C:/Windows/win.ini»
+    // сошёлся бы за прочитанный файл библиотеки — и чужой сервер объявился бы
+    // локальным. Проверка на букву диска работает на обеих ОС одинаково.
+    QTemporaryDir lib;
+    REQUIRE(lib.isValid());
+    populate(lib.path(), {"a.flac"});
+
+    // Рядом кладём настоящий файл библиотеки: если чужой путь всё же пройдёт фильтр,
+    // выбранка станет из двух файлов и один из них не прочитается — тест это увидит.
+    for (const QString &outside : {QStringLiteral("C:/Windows/win.ini"),
+                                   QStringLiteral("C:\\Windows\\win.ini"),
+                                   QStringLiteral("\\\\server\\share\\a.flac")}) {
+        INFO(outside);
+        const auto st = PlayerLocality::classify(lib.path(), {"a.flac", outside},
+                                                 QString());
+        CHECK(st.sampled == 1);
+        CHECK(st.matched == 1);
+        CHECK(st.verdict == PlayerLocality::Verdict::Local);
+    }
 }
 
 // ── Проба целиком: игрушечный MPD ────────────────────────────────────────────
@@ -317,7 +352,7 @@ TEST_CASE("PlayerLocality: пустая база — Remote без опоры, �
     CHECK_FALSE(retryTimer(locality)->isActive());
 }
 
-TEST_CASE("PlayerLocality: без каталога проба не ходит к серверу")
+TEST_CASE("PlayerLocality: без каталога и без процесса MPD — Unknown, сервер не троган")
 {
     const QString socket = scratchSocketPath("locality-nodir");
     FakeMpd mpd(socket);
@@ -325,12 +360,50 @@ TEST_CASE("PlayerLocality: без каталога проба не ходит к
 
     PlayerLocality locality;
     QSignalSpy spy(&locality, &PlayerLocality::stateChanged);
+    // Поиск местного MPD подменяем: на машине разработчика может стоять свой демон,
+    // и без шва исход зависел бы от него (см. setProcessProbe).
+    locality.setProcessProbe([] { return MpdProcessInfo{}; });
     locality.setEndpoint(MpdEndpoint{socket, 0, QString(), 5000});
     locality.refresh();   // setMusicDir не вызывался
 
     REQUIRE(spy.wait(5000));
-    CHECK(locality.state().verdict == PlayerLocality::Verdict::Remote);
+    // Round trip за выборкой ничего не добавил бы: сверять пути не с чем.
+    CHECK(locality.state().verdict == PlayerLocality::Verdict::Unknown);
+    CHECK(locality.state().reason == PlayerLocality::Reason::MusicDirectoryUnknown);
     CHECK(mpd.commands().empty());
+}
+
+TEST_CASE("PlayerLocality: каталог найден в конфиге местного MPD — проба идёт")
+{
+    // Единственный путь узнать каталог там, где сервер `config` не отдаёт его вовсе
+    // (Windows над TCP): конфиг процесса, который сам с этим каталогом и запустился.
+    // Найденное — лишь кандидат: решают файлы, поэтому проба обязана дойти до
+    // сервера и сверить их, а не объявить локальность по факту чтения конфига.
+    QTemporaryDir lib;
+    REQUIRE(lib.isValid());
+    populate(lib.path(), {"artist/album/one.flac"});
+
+    const QString socket = scratchSocketPath("locality-fromproc");
+    FakeMpd mpd(socket);
+    REQUIRE(mpd.start());
+    mpd.setResponder(filesResponse(QStringLiteral("file: artist/album/one.flac\n")));
+
+    PlayerLocality locality;
+    QSignalSpy spy(&locality, &PlayerLocality::stateChanged);
+    MpdProcessInfo proc;
+    proc.found = true;
+    proc.pid = 4242;
+    proc.confPath = QStringLiteral("/etc/mpd.conf");
+    proc.musicDirectory = lib.path();
+    locality.setProcessProbe([proc] { return proc; });
+    locality.setEndpoint(MpdEndpoint{socket, 0, QString(), 5000});
+    locality.refresh();
+
+    REQUIRE(spy.wait(5000));
+    CHECK(locality.state().musicDir == lib.path());
+    CHECK(locality.state().verdict == PlayerLocality::Verdict::Local);
+    CHECK(locality.diskReadsAllowed());
+    CHECK_FALSE(mpd.commands().empty());
 }
 
 TEST_CASE("PlayerLocality: reset снимает вердикт, адрес без пробы молчит")

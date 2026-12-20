@@ -25,9 +25,12 @@
 #include <QThread>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
+#include "core/host-affinity.h"
 #include "core/mpd-endpoint.h"
+#include "core/mpd-process.h"
 
 class QTimer;
 
@@ -36,11 +39,27 @@ class PlayerLocality : public QObject {
     Q_OBJECT
 public:
     enum class Verdict {
-        Unknown,  ///< проба не состоялась: сервер не ответил на команды
+        Unknown,  ///< проба не состоялась: сервер не ответил либо проверять было нечем
         Local,    ///< music_directory читается здесь — локальные чтения разрешены
         Remote,   ///< читается не здесь — локальные чтения надо пропускать
     };
     Q_ENUM(Verdict)
+
+    /** @brief Почему вердикта нет (или он не в пользу диска) — для строки состояния.
+     *
+     *  Разница принципиальная: «удалённый» — это знание, а «каталог неизвестен» —
+     *  отсутствие знания. Смешав их в одно, интерфейс на Windows врал: TCP-клиенту
+     *  сервер `config` не отдаёт, каталог оставался пустым, и строка показывала
+     *  «Remote player» там, где ничего не было известно.
+     */
+    enum class Reason {
+        None,                    ///< вердикт стоит на выборке файлов
+        MusicDirectoryUnknown,   ///< ни Preferences, ни сервер, ни конфиг MPD не дали путь
+        MusicDirectoryUnreadable,///< путь назван, но здесь он не открывается
+        NothingToCheck,          ///< в базе нет файлов, которые вообще можно проверить
+        ServerError,             ///< команды не прошли (текст отказа в `error`)
+    };
+    Q_ENUM(Reason)
 
     /// Итог пробы: вердикт и всё, чем он объясняется (в лог и в подсказку).
     struct State {
@@ -49,6 +68,8 @@ public:
         int sampled = 0;    ///< сколько URI проверили
         int matched = 0;    ///< из них прочиталось на этом диске
         QString error;      ///< отказ сервера, если он был
+        Reason reason = Reason::None;
+        HostAffinity affinity = HostAffinity::Unknown; ///< адрес сервера этой машине
     };
 
     explicit PlayerLocality(QObject *parent = nullptr);
@@ -57,8 +78,26 @@ public:
     /// Адрес сервера, на котором идёт проба (`config` GUI-потоку не отдаётся).
     void setEndpoint(const MpdEndpoint &endpoint);
 
-    /// Что проверяем: каталог из Preferences либо отданный сервером `music_directory`.
+    /** @brief Что проверяем.
+     *
+     *  Источники по убыванию авторитета: каталог из Preferences (явная воля
+     *  пользователя), отданный сервером `music_directory` (только локальному
+     *  клиенту) и, если ни один не сработал, конфиг процесса MPD, найденного на этой
+     *  машине (см. mpd-process.h). Последний ищется в worker'е, когда сюда передали
+     *  пустую строку.
+     */
     void setMusicDir(const QString &dir);
+
+    /** @brief Шов: откуда брать конфиг процесса MPD, когда каталога нет ни в чём
+     *  перечисленном выше.
+     *
+     *  По умолчанию — настоящий поиск (`mpdprocess::discover`). Подменяется в
+     *  тестах: на машине разработчика может работать свой MPD, и без шва исход
+     *  «каталога нет» зависел бы от чужого демона — тест то видел бы выборку, то
+     *  нет. Ценой шва проверяется и обратное: каталог найден процессом — проба
+     *  всё-таки идёт к серверу и сверяет его файлы.
+     */
+    void setProcessProbe(std::function<MpdProcessInfo()> probe);
 
     /// Запустить пробу. Повторный вызов делает прежний ответ недействительным.
     void refresh();
@@ -122,6 +161,8 @@ private:
 
     MpdEndpoint endpoint_;
     QString musicDir_;
+    /// Пусто — значит `mpdprocess::discover` (см. setProcessProbe).
+    std::function<MpdProcessInfo()> processProbe_;
     State state_;
 
     QThread *thread_ = nullptr;

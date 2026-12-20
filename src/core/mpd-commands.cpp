@@ -740,8 +740,15 @@ std::optional<QString> MpdCommands::musicDirectory() const
         return std::nullopt;
 
     Connection::ResponseScope scope(*conn_, "config");
-    if (!mpd_send_command(MPD, "config", NULL))
+    if (!mpd_send_command(MPD, "config", NULL)) {
+        // Отказ не должен молчать: `config` отдаётся только локальному клиенту
+        // (SO_PEERCRED на unix-сокете), поэтому над TCP он не проходит всегда — и на
+        // Windows, где unix-сокетов у libmpdclient нет вовсе, это единственный его
+        // ответ. Без строки в логе пустой каталог выглядит нашей ошибкой.
+        LOG_INFO("config: сервер не отдал music_directory: {}",
+                 QString::fromUtf8(mpd_connection_get_error_message(MPD)));
         return std::nullopt;
+    }
 
     struct mpd_pair *pair;
     while ((pair = mpd_recv_pair(MPD)) != NULL) {
@@ -775,6 +782,11 @@ void MpdCommands::requestMusicDirectory()
         if (!c) return {{}, false};
 
         if (!mpd_send_command(c, "config", NULL)) {
+            // См. musicDirectory(): отказ ожидаемый и обязан быть слышен — иначе
+            // пустой каталог в Preferences выглядит багом приложения, а не тем, чем
+            // он является для TCP-подключения.
+            LOG_INFO("config: сервер не отдал music_directory: {}",
+                     QString::fromUtf8(mpd_connection_get_error_message(c)));
             mpd_connection_free(c);
             return {{}, false};
         }

@@ -10,15 +10,21 @@
 
 #include "tools/log.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
 // ── Capture stderr ──────────────────────────────────────────────────────────
 // Redirect stderr to a buffer, run a closure, restore, and return captured text.
+// Флаг gLogToStderr должен быть true, иначе LOG_* макросы молчат.
 
 static std::string captureStderr(const auto &fn)
 {
+    // Enable output to stderr for the duration of the capture.
+    const bool prev = detail::gLogToStderr;
+    detail::gLogToStderr = true;
+
     char tmpfile[] = "/tmp/gmpc-test-log-XXXXXX";
     int fd = mkstemp(tmpfile);
     if (fd < 0) return {};
@@ -36,6 +42,9 @@ static std::string captureStderr(const auto &fn)
     // Restore original stderr
     dup2(orig, STDERR_FILENO);
     close(orig);
+
+    // Restore previous log state
+    detail::gLogToStderr = prev;
 
     // Read captured data
     FILE *f = fopen(tmpfile, "r");

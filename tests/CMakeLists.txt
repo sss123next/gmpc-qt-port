@@ -34,6 +34,8 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/core/mpd-endpoint.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-commands.cpp
     ${CMAKE_SOURCE_DIR}/src/core/mpd-server-reads.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/mpd-process.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/host-affinity.cpp
     ${CMAKE_SOURCE_DIR}/src/core/server-info-loader.cpp
     ${CMAKE_SOURCE_DIR}/src/core/player-locality.cpp
     ${CMAKE_SOURCE_DIR}/src/core/idle-watcher.cpp
@@ -54,7 +56,7 @@ add_library(testcore OBJECT
     ${CMAKE_SOURCE_DIR}/src/browsers/browser-widget.h
 )
 target_include_directories(testcore PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(testcore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Concurrent PkgConfig::LIBMPDCLIENT)
+target_link_libraries(testcore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Concurrent Qt6::Network PkgConfig::LIBMPDCLIENT)
 
 # ── Individual tests ──────────────────────────────────────────────────────────
 
@@ -765,8 +767,10 @@ add_test(NAME test-stream-browser-model COMMAND test-stream-browser-model)
 # Оба теста про виджеты, но без сети и MPD: состояние подаётся готовым Status.
 
 add_executable(test-status-bar test-status-bar.cpp
-    ${CMAKE_SOURCE_DIR}/src/gui/statusbar.cpp)
-target_link_libraries(test-status-bar PRIVATE Qt6::Widgets
+    ${CMAKE_SOURCE_DIR}/src/gui/statusbar.cpp
+    # Подсказка говорит, чей вердикт показан, — а подпись адреса живёт здесь.
+    ${CMAKE_SOURCE_DIR}/src/core/host-affinity.cpp)
+target_link_libraries(test-status-bar PRIVATE Qt6::Widgets Qt6::Network
     doctest::doctest PkgConfig::LIBMPDCLIENT)
 target_include_directories(test-status-bar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-status-bar COMMAND test-status-bar)
@@ -781,6 +785,29 @@ target_link_libraries(test-player-locality PRIVATE testcore Qt6::Widgets Qt6::Te
     doctest::doctest PkgConfig::LIBMPDCLIENT)
 target_include_directories(test-player-locality PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME test-player-locality COMMAND test-player-locality)
+
+# ── Привязка адреса сервера к этой машине ────────────────────────────────────
+# Решение проверяется на подставных фактах: разведку (интерфейсы, DNS) из теста
+# убрали нарочно, иначе ожидания зависели бы от сети разработчика.
+
+add_executable(test-host-affinity test-host-affinity.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/host-affinity.cpp)
+target_link_libraries(test-host-affinity PRIVATE Qt6::Core Qt6::Network doctest::doctest)
+target_include_directories(test-host-affinity PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test-host-affinity COMMAND test-host-affinity)
+
+# ── Конфиг процесса MPD как источник music_directory ──────────────────────────
+# Разбор argv и mpd.conf — чистые функции; обход процессов проверяется на фиктивном
+# дереве, устроенном как /proc (см. discoverInProc).
+
+add_executable(test-mpd-process test-mpd-process.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/mpd-process.cpp)
+target_link_libraries(test-mpd-process PRIVATE Qt6::Core doctest::doctest)
+target_include_directories(test-mpd-process PRIVATE ${CMAKE_SOURCE_DIR}/src)
+if(WIN32)
+    target_link_libraries(test-mpd-process PRIVATE advapi32)
+endif()
+add_test(NAME test-mpd-process COMMAND test-mpd-process)
 
 add_executable(test-control-bar test-control-bar.cpp
     ${CMAKE_SOURCE_DIR}/src/gui/controlbar.cpp

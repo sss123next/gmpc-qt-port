@@ -28,6 +28,9 @@ StatusBar::StatusBar(QWidget *parent)
     // почему обложка взялась из сети, а не из папки песни.
     localityLabel_ = new QLabel(this);
     localityLabel_->setObjectName(QStringLiteral("locality"));
+    // Пока проба не закончилась, метка молчит — подсказка у неё всё равно есть:
+    // без неё непонятно, что за слово вообще может появиться рядом с «Connected».
+    localityLabel_->setToolTip(tr("Whether the player's music files are on this machine"));
     localityLabel_->hide();
 
     // Статус обновления базы — слева от счётчика трэков.
@@ -154,27 +157,78 @@ void StatusBar::showDisconnected(const QString &detail)
     localityLabel_->hide();
 }
 
-void StatusBar::setPlayerLocality(PlayerLocality::Verdict verdict, const QString &detail)
+void StatusBar::setPlayerLocality(const PlayerLocality::State &state)
 {
-    switch (verdict) {
-    case PlayerLocality::Verdict::Local:
+    using Reason = PlayerLocality::Reason;
+    using Verdict = PlayerLocality::Verdict;
+
+    // Подсказка начинается с адреса: на машине несколько серверов, а выводился
+    // вердикт того подключения, чью пробу сейчас держим.
+    QString tip;
+
+    switch (state.verdict) {
+    case Verdict::Local:
         localityLabel_->setText(tr("Local player"));
         localityLabel_->setStyleSheet("color: #006600;");
+        // Число прочитанных файлов — доказательство, а не украшение: без него
+        // «Local player» не отличить от «каталог просто совпал по имени».
+        tip = tr("Music directory %1 — %2 of %3 file(s) read from this machine")
+                  .arg(state.musicDir)
+                  .arg(state.matched)
+                  .arg(state.sampled);
         break;
-    case PlayerLocality::Verdict::Remote:
+
+    case Verdict::Remote:
         // Не ошибка, а условие работы: обложки и тексты останутся сетевыми.
         localityLabel_->setText(tr("Remote player"));
         localityLabel_->setStyleSheet("color: #cc6600;");
+        tip = state.reason == Reason::MusicDirectoryUnreadable
+            ? tr("Music directory %1 cannot be read from this machine").arg(state.musicDir)
+            : tr("The player's database has no files that can be checked against "
+                 "this machine");
         break;
-    case PlayerLocality::Verdict::Unknown:
-        localityLabel_->hide();
-        localityLabel_->clear();
-        return;
+
+    case Verdict::Unknown:
+        // «Не знаю» обязано выглядеть иначе, чем «далеко». Прежний код при пустом
+        // каталоге молчал, а строка всё равно показывала «Remote player»: на
+        // Windows TCP-клиенту `config` не отдаётся, каталога нет — и вот уже
+        // локальный плеер записан в чужие. Теперь причина называется, а с ней и
+        // то, что с ней делать.
+        switch (state.reason) {
+        case Reason::MusicDirectoryUnknown:
+            localityLabel_->setText(tr("Player location unknown"));
+            localityLabel_->setStyleSheet("color: #808080;");
+            tip = tr("The music directory is unknown — MPD only reveals it to local "
+                     "clients, and no MPD process with a readable config was found "
+                     "here. Set it in Preferences → Server to read covers from disk.");
+            break;
+        case Reason::ServerError:
+            localityLabel_->setText(tr("Player location unknown"));
+            localityLabel_->setStyleSheet("color: #808080;");
+            tip = state.error.isEmpty()
+                ? tr("The player did not answer the locality check")
+                : tr("The player did not answer the locality check — %1").arg(state.error);
+            break;
+        case Reason::None:
+            // Проба ещё идёт (или её отменили на рассоединении): выдумывать нечего.
+            localityLabel_->hide();
+            localityLabel_->clear();
+            return;
+        case Reason::MusicDirectoryUnreadable:
+        case Reason::NothingToCheck:
+            // С каталогом всё ясно — это вердикт Remote, сюда он прийти не может.
+            localityLabel_->hide();
+            localityLabel_->clear();
+            return;
+        }
+        break;
     }
 
-    // Каталог и число прочитанных файлов — в подсказке: в 24 пикселя строки они не
-    // помещаются, а без них «Remote player» выглядит догадкой.
-    localityLabel_->setToolTip(detail);
+    if (state.affinity != HostAffinity::Unknown)
+        tip += QStringLiteral("\n") + tr("Server address: %1").arg(
+            QString::fromUtf8(hostaffinity::describe(state.affinity)));
+
+    localityLabel_->setToolTip(tip);
     localityLabel_->show();
 }
 

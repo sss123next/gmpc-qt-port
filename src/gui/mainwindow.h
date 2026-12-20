@@ -188,6 +188,10 @@ private:
     ServerInfoLoader *serverLoader_ = nullptr;
     /// Локален ли плеер — можно ли читать его файлы с диска (core/player-locality.h).
     PlayerLocality *locality_ = nullptr;
+    /// Каталог, который в настройках лежит ответом сервера (а не введён руками).
+    /// Нужен, чтобы отличить «спрашивать не о чем» от «это воля пользователя — её
+    /// не перезаписываем»: на второй про `config` уже непустой настройке.
+    QString musicDirFromServer_;
     MetadataManager *metadataMgr_ = nullptr;
 
     // Browser navigation

@@ -449,6 +449,19 @@ public:
         gain_ = mode;
     }
 
+    /// Асинхронный запрос в тесте обязан быть синхронным: иначе сигнал не дойдёт
+    /// до момента, когда тест проверяет состояние диалога.
+    void requestReplayGainMode() override
+    {
+        emit replayGainModeReady(gain_);
+    }
+
+    void requestOutputs() override
+    {
+        cachedOutputs_ = devices;
+        emit outputsReady();
+    }
+
     QVector<MpdOutput> outputs() const override { return devices; }
 
     void setOutputEnabled(int id, bool on) override

@@ -5,6 +5,7 @@
 
 #include "player-locality.h"
 
+#include "core/mpd-process.h"
 #include "core/mpd-server-reads.h"
 #include "tools/log.h"
 
@@ -33,6 +34,19 @@ struct ConnectionGuard {
     ~ConnectionGuard() { if (conn != nullptr) mpd_connection_free(conn); }
 };
 
+/** @brief Путь Windows с диском: «C:/…», «C:\…», «C:».
+ *
+ *  Проверка идёт уже по `QDir::cleanPath`, а он на Windows переводит `\` в `/` —
+ *  из-за чего прежний фильтр, смотревший на ведущий `\`, не срабатывал никогда.
+ *  UNC (`\\server\share`) в такую нормализацию превращается в `//server/share` и
+ *  отсекается проверкой на ведущий слэш.
+ */
+bool hasDriveLetter(const QString &cleaned)
+{
+    return cleaned.size() >= 2 && cleaned.at(1) == QLatin1Char(':')
+        && cleaned.at(0).isLetter();
+}
+
 } // namespace
 
 class PlayerLocality::Worker : public QObject {
@@ -42,20 +56,43 @@ public:
         : generation_(std::move(generation)) {}
 
     /// Выполняется в потоке worker'а (через queued invokeMethod из refresh()).
-    void run(quint64 id, const MpdEndpoint &endpoint, const QString &musicDir)
+    void run(quint64 id, const MpdEndpoint &endpoint, const QString &configuredDir,
+             const std::function<MpdProcessInfo()> &processProbe)
     {
         if (isStale(id))
             return;   // пока задача стояла в очереди, подключение сменилось
 
-        PlayerLocality::State out;
+        // Разведка адреса (интерфейсы, резолвер) блокирует — поэтому она здесь, а не
+        // в GUI-потоке. Признак подсказочный: см. host-affinity.h.
+        const HostAffinity affinity = hostaffinity::classifyConnectedHost(endpoint.host);
+        QString dir = configuredDir;
 
-        if (musicDir.isEmpty()) {
-            // Каталога нет ни в Preferences, ни в ответе сервера: читать локально
-            // нечего независимо от того, где живёт плеер. Round trip за этим тратать
-            // не на что.
-            out.verdict = PlayerLocality::Verdict::Remote;
-            out.musicDir = musicDir;
-            LOG_DEBUG("locality #{}: music directory unknown", id);
+        if (dir.isEmpty() && affinity != HostAffinity::DifferentHost) {
+            // Каталог не назвали ни в Preferences, ни настройкой сервера. Если MPD
+            // работает на этой машине, его music_directory лежит в конфиге, с которым
+            // он сам запустился, — единственный путь, не угаданный нами.
+            const MpdProcessInfo proc = processProbe();
+            dir = proc.musicDirectory;
+            LOG_INFO("locality #{}: music directory from local process {} [{}]: {}", id,
+                     proc.pid, proc.confPath.isEmpty() ? QStringLiteral("no config read")
+                                                       : proc.confPath,
+                     dir.isEmpty() ? QStringLiteral("not found") : dir);
+            if (!proc.note.isEmpty())
+                LOG_INFO("locality #{}: process probe: {}", id, proc.note);
+        }
+
+        PlayerLocality::State out;
+        out.musicDir = dir;
+        out.affinity = affinity;
+
+        if (dir.isEmpty()) {
+            // Каталога нет ни в Preferences, ни в ответе сервера, ни в конфиге
+            // местного MPD. Это не «далеко» — локальные файлы просто неизвестно где,
+            // и round trip за выборкой ничего не добавит: сверять пути не с чем.
+            out.verdict = PlayerLocality::Verdict::Unknown;
+            out.reason = PlayerLocality::Reason::MusicDirectoryUnknown;
+            LOG_INFO("locality #{}: music directory unknown ({})", id,
+                     hostaffinity::describe(affinity));
             emit probed(id, out);
             return;
         }
@@ -67,7 +104,7 @@ public:
             // До сервера не достучались — о его файлах неизвестно ровно ничего.
             // Писать «удалённый» значило бы выдумывать вердикт из обрыва связи.
             out.verdict = PlayerLocality::Verdict::Unknown;
-            out.musicDir = musicDir;
+            out.reason = PlayerLocality::Reason::ServerError;
             out.error = connectError;
             emit probed(id, out);
             return;
@@ -82,13 +119,15 @@ public:
         if (!mpdread::dbFiles(guard.conn, kSampleFiles, uris, &readError))
             uris.clear();
 
-        out = PlayerLocality::classify(musicDir, uris, readError);
-        LOG_DEBUG("locality #{}: {} — {} из {} прочиталось{}", id,
-                  out.verdict == PlayerLocality::Verdict::Local ? "local"
-                      : out.verdict == PlayerLocality::Verdict::Remote ? "remote"
-                                                                       : "unknown",
-                  out.matched, out.sampled,
-                  readError.isEmpty() ? "" : " с ошибкой");
+        out = PlayerLocality::classify(dir, uris, readError);
+        out.affinity = affinity;
+        LOG_INFO("locality #{}: {} — {} из {} прочиталось ({}){}", id,
+                 out.verdict == PlayerLocality::Verdict::Local ? "local"
+                     : out.verdict == PlayerLocality::Verdict::Remote ? "remote"
+                                                                      : "unknown",
+                 out.matched, out.sampled,
+                 hostaffinity::describe(out.affinity),
+                 readError.isEmpty() ? QString() : QStringLiteral(" с ошибкой"));
         emit probed(id, out);
     }
 
@@ -163,6 +202,11 @@ void PlayerLocality::setMusicDir(const QString &dir)
     musicDir_ = dir;
 }
 
+void PlayerLocality::setProcessProbe(std::function<MpdProcessInfo()> probe)
+{
+    processProbe_ = std::move(probe);
+}
+
 void PlayerLocality::refresh()
 {
     if (!endpoint_.isValid())
@@ -171,9 +215,13 @@ void PlayerLocality::refresh()
     const quint64 id = beginRequest();
     const MpdEndpoint endpoint = endpoint_;
     const QString musicDir = musicDir_;
+    // Разрешаем шов здесь, а не в worker'е: тот не должен знать, что умеет быть
+    // подменённым, — и не должен звать метод этого объекта из чужого потока.
+    const std::function<MpdProcessInfo()> processProbe =
+        processProbe_ ? processProbe_ : std::function<MpdProcessInfo()>(mpdprocess::discover);
     Worker *worker = worker_;
-    QMetaObject::invokeMethod(worker_, [worker, id, endpoint, musicDir] {
-        worker->run(id, endpoint, musicDir);
+    QMetaObject::invokeMethod(worker_, [worker, id, endpoint, musicDir, processProbe] {
+        worker->run(id, endpoint, musicDir, processProbe);
     }, Qt::QueuedConnection);
 }
 
@@ -216,14 +264,27 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
         // Команды не прошли — доказательств нет ни за, ни против; интерфейс честно
         // покажет причину вместо выдуманного вердикта.
         s.verdict = Verdict::Unknown;
+        s.reason = Reason::ServerError;
+        return s;
+    }
+
+    if (dir.isEmpty()) {
+        // Неизвестно, где искать, — а не «плеер далеко». Разница для пользователя
+        // практическая: здесь он может указать каталог в Preferences, а «Remote»
+        // ничего не предлагает и выглядит как приговор.
+        s.verdict = Verdict::Unknown;
+        s.reason = Reason::MusicDirectoryUnknown;
         return s;
     }
 
     const QDir music(dir);
-    if (dir.isEmpty() || !music.exists()) {
-        LOG_DEBUG("locality classify: music dir «{}» {} — treating as Remote",
-                  dir, dir.isEmpty() ? "empty" : "does not exist");
+    if (!music.exists()) {
+        // Каталог назван (пользователем или конфигом), но здесь его нет. Для чтения
+        // диска это «далеко» честно: путей сервера мы не увидим. А вот почему — в
+        // причине: чаще всего каталог относится к другой машине либо не примонтирован.
+        LOG_DEBUG("locality classify: music dir «{}» does not exist — Remote", dir);
         s.verdict = Verdict::Remote;
+        s.reason = Reason::MusicDirectoryUnreadable;
         return s;
     }
 
@@ -236,28 +297,18 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
         // его совпадением нельзя. Потоки живут в базе наравне с файлами: в очереди и
         // в плейлистах их больше, чем можно подумать, и «тут есть http://…» — не
         // довод ни за, ни против локальности.
+        //
+        // Абсолютный путь опаснее прочих: на Windows absoluteFilePath() отдал бы его
+        // как есть, и файл вне библиотеки («C:/Windows/win.ini») засчитался бы
+        // прочитанным — «локальный плеер» на пустом месте.
         if (clean.isEmpty() || clean.startsWith(QLatin1Char('.'))
             || clean.startsWith(QLatin1Char('/'))
+            || clean.startsWith(QLatin1Char('\\'))
+            || hasDriveLetter(clean)
             || clean.contains(QLatin1String("://"))) {
             ++filtered;
             continue;
         }
-
-#ifdef Q_OS_WIN
-        // Windows: абсолютные пути с ведущим '\' (корень диска) или буквой диска
-        // (X:\...) не являются относительными URI внутри music_directory.
-        if (clean.startsWith(QLatin1Char('\\'))) {
-            ++filtered;
-            continue;
-        }
-        // Буква диска: "X:" или "X:\" (и "X:/" после cleanPath — но cleanPath
-        // на Windows нормализует / в \, так что проверяем '\\').
-        if (clean.length() >= 2 && clean.at(1) == QLatin1Char(':')
-            && (clean.length() == 2 || clean.at(2) == QLatin1Char('\\'))) {
-            ++filtered;
-            continue;
-        }
-#endif
 
         ++checkable;
         if (QFileInfo::exists(music.absoluteFilePath(clean)))
@@ -278,11 +329,16 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
     // асинхронен), так что один свежий URI способен дать ложное «далеко». Платим за
     // это закрытым диском, а не чужой обложкой — и переждём: `database` вернёт пробу
     // в очередь (см. reprobeOnDatabase), досканированная база отдаст уже свои файлы.
-    //
-    // Пустая выборка — тот же Remote, но поставленный вообще не на чём: локальных
-    // обложек в пустой базе не бывает, а такую базу чаще просто ещё не строили.
-    s.verdict = (checkable > 0 && s.matched == checkable) ? Verdict::Local
-                                                          : Verdict::Remote;
+    if (checkable == 0) {
+        // Проверять нечем: база пуста либо в ней одни потоки/чужие пути. Локальных
+        // обложек в такой базе нет, поэтому диск закрыт, но утверждать про «далеко»
+        // не на чем — причина говорит об этом прямо.
+        s.verdict = Verdict::Remote;
+        s.reason = Reason::NothingToCheck;
+        return s;
+    }
+
+    s.verdict = s.matched == checkable ? Verdict::Local : Verdict::Remote;
     return s;
 }
 
