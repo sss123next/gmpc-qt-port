@@ -957,6 +957,43 @@ QVector<MpdOutput> MpdCommands::outputs() const
     return out;   // ResponseScope завершит ответ и снимет error-state
 }
 
+void MpdCommands::requestOutputs()
+{
+    if (!conn_->isConnected()) {
+        cachedOutputs_.clear();
+        emit outputsReady();
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QVector<MpdOutput>>(this);
+    connect(watcher, &QFutureWatcher<QVector<MpdOutput>>::finished, this,
+            [this, watcher]() {
+                cachedOutputs_ = watcher->result();
+                emit outputsReady();
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> QVector<MpdOutput> {
+        mpd_connection *c = openMpdConnection(ep);
+        QVector<MpdOutput> out;
+        if (!c) return out;
+
+        mpd_send_outputs(c);
+        while (struct mpd_output *dev = mpd_recv_output(c)) {
+            MpdOutput o;
+            o.id = static_cast<int>(mpd_output_get_id(dev));
+            if (const char *name = mpd_output_get_name(dev))
+                o.name = QString::fromUtf8(name);
+            o.enabled = mpd_output_get_enabled(dev) != 0;
+            out << o;
+            mpd_output_free(dev);
+        }
+        mpd_response_finish(c);
+        mpd_connection_free(c);
+        return out;
+    }));
+}
+
 void MpdCommands::setOutputEnabled(int id, bool on)
 {
     if (!conn_->isConnected()) return;
@@ -998,6 +1035,29 @@ int MpdCommands::replayGainMode()
     // UNKNOWN приходит и на ошибке, и на неизвестном режиме — для окна это одно
     // «не знаю», а не валидный индекс списка.
     return mode == MPD_REPLAY_UNKNOWN ? -1 : static_cast<int>(mode);
+}
+
+void MpdCommands::requestReplayGainMode()
+{
+    if (!conn_->isConnected()) {
+        emit replayGainModeReady(-1);
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<int>(this);
+    connect(watcher, &QFutureWatcher<int>::finished, this,
+            [this, watcher]() {
+                emit replayGainModeReady(watcher->result());
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> int {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return -1;
+        const enum mpd_replay_gain_mode mode = mpd_run_replay_gain_status(c);
+        mpd_connection_free(c);
+        return mode == MPD_REPLAY_UNKNOWN ? -1 : static_cast<int>(mode);
+    }));
 }
 
 void MpdCommands::setReplayGainMode(int mode)

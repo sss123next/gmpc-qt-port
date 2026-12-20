@@ -751,7 +751,18 @@ void PreferencesDialog::setupUi()
 
 void PreferencesDialog::bindServer(MpdCommands *cmds)
 {
+    // Disconnect previous signal connections
+    if (cmds_) {
+        disconnect(cmds_, nullptr, this, nullptr);
+    }
     cmds_ = cmds;
+
+    if (cmds_) {
+        connect(cmds_, &MpdCommands::outputsReady,
+                this, &PreferencesDialog::onOutputsReady);
+        connect(cmds_, &MpdCommands::replayGainModeReady,
+                this, &PreferencesDialog::onReplayGainReady);
+    }
     refreshServerSettings();
 }
 
@@ -785,16 +796,23 @@ void PreferencesDialog::refreshServerSettings()
     // Спин активен только при включённом фейде: правка выключенного спина ничего не шлёт.
     crossfadeSec_->setEnabled(fade > 0);
 
-    const int gain = cmds_->replayGainMode();
-    {
-        const QSignalBlocker block(replayGainCombo_);
-        replayGainCombo_->setCurrentIndex(gain < 0 ? 0 : qBound(0, gain, 3));
-    }
+    // Запрашиваем replay gain mode и outputs асинхронно.
+    cmds_->requestReplayGainMode();
+    cmds_->requestOutputs();
+}
 
-    // Выходы: id в роли данных строки — имена дублируются.
+void PreferencesDialog::onReplayGainReady(int gain)
+{
+    const QSignalBlocker block(replayGainCombo_);
+    replayGainCombo_->setCurrentIndex(gain < 0 ? 0 : qBound(0, gain, 3));
+}
+
+void PreferencesDialog::onOutputsReady()
+{
+    const QVector<MpdOutput> outputs = cmds_ ? cmds_->cachedOutputs() : QVector<MpdOutput>();
     const QSignalBlocker blockList(outputList_);
     outputList_->clear();
-    for (const MpdOutput &o : cmds_->outputs()) {
+    for (const MpdOutput &o : outputs) {
         auto *item = new QListWidgetItem(o.displayName(), outputList_);
         item->setData(Qt::UserRole, o.id);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);

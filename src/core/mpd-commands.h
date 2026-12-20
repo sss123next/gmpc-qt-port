@@ -78,6 +78,9 @@ struct MpdOutput {
     }
 };
 
+Q_DECLARE_METATYPE(MpdOutput)
+Q_DECLARE_METATYPE(QVector<MpdOutput>)
+
 /** @brief Строка `count … group <тег>`: одно значение и его объём.
  *
  *  Пустое значение — легальная группа (файлы без тега); отображает её вызывающий,
@@ -156,6 +159,13 @@ signals:
 
     /** @brief Result of an async supportedTags() request. */
     void supportedTagsReady(const QVector<enum mpd_tag_type> &tags);
+
+    /** @brief Async outputs request completed; read cachedOutputs() for the result. */
+    void outputsReady();
+
+    /** @brief Result of an async replayGainMode() request.
+     *  mode == -1 means error / not connected. */
+    void replayGainModeReady(int mode);
 
 public slots:
     // -- transport ----------------------------------------------------------
@@ -423,8 +433,17 @@ public slots:
         int limit = kDatabaseTrackWindow) const;
 
     // -- серверные настройки: fading, выходы, ReplayGain ---------------------
-    /** @brief Выходные устройства сервера (`outputs`); пусто вне соединения. */
+    /** @brief Выходные устройства сервера (`outputs`); пусто вне соединения.
+     *  Синхронная версия. Для нового кода используйте requestOutputs(). */
     [[nodiscard]] virtual QVector<MpdOutput> outputs() const;
+
+    /** @brief Асинхронно запросить список выходов.
+     *  Результат придёт через сигнал outputsReady(); после чего cachedOutputs()
+     *  содержит актуальные данные (читайте на GUI-потоке). */
+    virtual void requestOutputs();
+
+    /** @brief Последний кэшированный список выходов (из async requestOutputs). */
+    QVector<MpdOutput> cachedOutputs() const { return cachedOutputs_; }
 
     /** @brief Включить или выключить выход.
      *
@@ -445,8 +464,13 @@ public slots:
 
     /** @brief Режим ReplayGain сервера (`replay_gain_status`) как значение
      *  enum mpd_replay_gain_mode: Off/Track/Album/Auto — индексы выпадающего списка.
-     *  -1 вне соединения либо при неизвестном режиме. */
+     *  -1 вне соединения либо при неизвестном режиме.
+     *  Синхронная версия. Для нового кода используйте requestReplayGainMode(). */
     [[nodiscard]] virtual int replayGainMode();
+
+    /** @brief Асинхронно запросить режим ReplayGain.
+     *  Результат придёт через сигнал replayGainModeReady(). */
+    virtual void requestReplayGainMode();
 
     /// Установить режим ReplayGain (значение enum mpd_replay_gain_mode).
     virtual void setReplayGainMode(int mode);
@@ -475,5 +499,8 @@ private:
     int queueSongIdForUri(const QString &uri) const;
 
     Connection *conn_ = nullptr;
+
+    // Cached async results (written on GUI thread in watcher callbacks).
+    QVector<MpdOutput> cachedOutputs_;
 };
 

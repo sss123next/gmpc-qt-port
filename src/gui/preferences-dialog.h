@@ -66,6 +66,12 @@ public slots:
     /// Перечитать crossfade/выходы у сервера (при открытии и по idle OUTPUT).
     void refreshServerSettings();
 
+private slots:
+    /// Async result handler for replayGainMode request.
+    void onReplayGainReady(int gain);
+    /// Async result handler for outputs request.
+    void onOutputsReady();
+
 private:
     void setupUi();
     void loadFromConfig();
