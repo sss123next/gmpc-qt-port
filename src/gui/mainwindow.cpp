@@ -1172,30 +1172,38 @@ void MainWindow::showServerInfo()
 
 void MainWindow::showAddUrl()
 {
-    AddUrlDialog dlg(cmds_->urlSchemes(), this);
-    if (dlg.exec() != QDialog::Accepted)
-        return;
-
-    const QString url = dlg.url();
-    if (url.isEmpty())
-        return;
-
-    // Async add: connect to result signal for this specific URL
+    // Запрашиваем схемы URL асинхронно; диалог откроется, когда они придут.
     auto conn = std::make_shared<QMetaObject::Connection>();
-    *conn = connect(cmds_, &MpdCommands::streamUrlAdded, this,
-            [this, conn, url](const QString &addedUrl, int songId, const QString &error) {
-        if (addedUrl != url) return;
+    *conn = connect(cmds_, &MpdCommands::urlSchemesReady, this,
+            [this, conn](const QStringList &schemes) {
         disconnect(*conn);
-        if (error.isEmpty()) {
-            if (songId >= 0)
-                statusBar_->showMessage(tr("Added stream (id=%1)").arg(songId), 3000);
-            else
-                statusBar_->showMessage(tr("Playlist loaded"), 3000);
-        } else {
-            statusBar_->showMessage(tr("Failed: %1").arg(error), 5000);
-        }
+
+        AddUrlDialog dlg(schemes, this);
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+
+        const QString url = dlg.url();
+        if (url.isEmpty())
+            return;
+
+        // Async add: connect to result signal for this specific URL
+        auto addConn = std::make_shared<QMetaObject::Connection>();
+        *addConn = connect(cmds_, &MpdCommands::streamUrlAdded, this,
+                [this, addConn, url](const QString &addedUrl, int songId, const QString &error) {
+            if (addedUrl != url) return;
+            disconnect(*addConn);
+            if (error.isEmpty()) {
+                if (songId >= 0)
+                    statusBar_->showMessage(tr("Added stream (id=%1)").arg(songId), 3000);
+                else
+                    statusBar_->showMessage(tr("Playlist loaded"), 3000);
+            } else {
+                statusBar_->showMessage(tr("Failed: %1").arg(error), 5000);
+            }
+        });
+        cmds_->addUrlSmart(url);
     });
-    cmds_->addUrlSmart(url);
+    cmds_->requestUrlSchemes();
 }
 
 void MainWindow::saveCurrentQueue()

@@ -709,6 +709,31 @@ QStringList MpdCommands::urlSchemes() const
     return mpdread::urlHandlers(MPD, nullptr);
 }
 
+void MpdCommands::requestUrlSchemes()
+{
+    if (!conn_->isConnected()) {
+        emit urlSchemesReady({});
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcher<QStringList>::finished, this,
+            [this, watcher]() {
+                emit urlSchemesReady(watcher->result());
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run([ep]() -> QStringList {
+        mpd_connection *c = openMpdConnection(ep);
+        if (!c) return {};
+        // mpdread::urlHandlers reads the response and finishes it via
+        // mpd_response_finish. No ResponseScope needed on a throwaway connection.
+        QStringList result = mpdread::urlHandlers(c, nullptr);
+        mpd_connection_free(c);
+        return result;
+    }));
+}
+
 std::optional<QString> MpdCommands::musicDirectory() const
 {
     if (!conn_->isConnected())

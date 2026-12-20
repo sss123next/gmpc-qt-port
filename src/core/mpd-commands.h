@@ -148,6 +148,9 @@ signals:
      *  song.id == -1 means not found or error. */
     void songForUriReady(const QString &uri, const SongEntry &song);
 
+    /** @brief Result of an async urlSchemes() request. */
+    void urlSchemesReady(const QStringList &schemes);
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -359,14 +362,13 @@ public slots:
     // -- статистика сервера (окно «Server Information») ----------------------
     /** @brief Схемы, которые сервер умеет открывать как URL (`urlhandlers`).
      *
-     *  Пусто и вне соединения, и когда сервер таких схем не объявил: окну различать
-     *  эти случаи незачем.
-     *
-     *  Остальное, что нужно окну (снимок `stats`, декодеры, права, партиции и агрегат
-     *  по тегам), читается вне GUI-потока — см. ServerInfoLoader. Разбор тех же
-     *  ответов живёт в core/mpd-server-reads.h: у окна своё соединение, у нас своё.
+     *  Синхронная версия. Для нового кода используйте requestUrlSchemes() + сигнал.
      */
     virtual QStringList urlSchemes() const;
+
+    /** @brief Асинхронно запросить список URL-схем сервера.
+     *  Результат придёт через сигнал urlSchemesReady(). */
+    virtual void requestUrlSchemes();
 
     /** @brief MPD music_directory из команды `config`.
      *
