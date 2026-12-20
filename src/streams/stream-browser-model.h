@@ -11,6 +11,7 @@
  */
 
 #include <QAbstractItemModel>
+#include <QFutureWatcher>
 #include <QVector>
 #include <QString>
 #include <QDateTime>
@@ -95,13 +96,28 @@ signals:
     void facetsLoaded();
 
 private:
-    /** @brief Build the flat node list from cache data. */
-    void buildNodes();
+    /// Result of one async build (facets + searches loaded off GUI thread).
+    struct AsyncBuildResult {
+        QVector<TreeNode> nodes;   ///< Full flat list: roots + searches + facets
+    };
+
+    /** @brief Start an async build on QThreadPool. */
+    void startAsyncBuild();
+    /** @brief Called on the GUI thread when the async build finishes. */
+    void onAsyncBuildDone();
+    /** @brief Apply fresh search nodes to the model (from async loader). */
+    void applySearchNodes(const QVector<TreeNode> &fresh);
+
+    /** @brief Build the flat node list synchronously (used from async worker). */
+    static AsyncBuildResult buildFromCache(const QString &dbPath);
     /** @brief The saved searches as nodes, newest first; empty without a cache. */
     QVector<TreeNode> searchNodes() const;
 
     StreamCache *cache_ = nullptr;
     QVector<TreeNode> nodes_;
+
+    /** @brief Watcher for the current async facet load. */
+    QFutureWatcher<AsyncBuildResult> *buildWatcher_ = nullptr;
 
     /** @brief Number of root rows. */
     static constexpr int kRootCount = 4;

@@ -830,11 +830,16 @@ QString StreamCache::meta(const QString &key, const QString &defaultValue) const
 
 QVector<CachedFacet> StreamCache::facets(const QString &kind) const
 {
+    return facets(db_, kind);
+}
+
+QVector<CachedFacet> StreamCache::facets(sqlite3 *db, const QString &kind)
+{
     QVector<CachedFacet> out;
-    if (!db_) return out;
+    if (!db) return out;
 
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_,
+    if (sqlite3_prepare_v2(db,
             "SELECT value, stationcount FROM facets WHERE kind = ? ORDER BY stationcount DESC",
             -1, &stmt, nullptr) != SQLITE_OK) return out;
 
@@ -1114,13 +1119,18 @@ int StreamCache::searchIdFor(const QString &query) const
 
 QVector<SavedSearch> StreamCache::listSearches() const
 {
+    return listSearches(db_);
+}
+
+QVector<SavedSearch> StreamCache::listSearches(sqlite3 *db)
+{
     QVector<SavedSearch> out;
-    if (!db_) return out;
+    if (!db) return out;
 
     // LEFT JOIN: поиск без результатов — узел дерева, который надо показать,
     // а не строка, которую надо спрятать (пользователь ведь его создавал).
     sqlite3_stmt *stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, R"(
+    if (sqlite3_prepare_v2(db, R"(
             SELECT s.id, s.query, s.service, s.updated_at,
                    (SELECT count(*) FROM search_stations ss
                      WHERE ss.search_id = s.id)

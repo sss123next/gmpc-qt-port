@@ -11,7 +11,9 @@
 #include <QBrush>
 #include <QIcon>
 #include <QPalette>
+#include <QtConcurrent>
 #include <QTimer>
+#include <sqlite3.h>
 
 namespace {
 
@@ -47,6 +49,24 @@ bool isStale(const StreamBrowserModel::TreeNode &node)
 
 } // anonymous namespace
 
+// ── Worker-thread sqlite3 helper ────────────────────────────────────────────
+
+/// Open a worker-thread sqlite3 connection (same pattern as openWorkerDb in stream-cache.cpp).
+static sqlite3 *openWorkerDb(const QString &path)
+{
+    if (path.isEmpty()) return nullptr;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open(path.toUtf8().constData(), &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return nullptr;
+    }
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr);
+    sqlite3_busy_timeout(db, 5000);
+    sqlite3_exec(db, "PRAGMA foreign_keys=ON", nullptr, nullptr, nullptr);
+    return db;
+}
+
 // ── Construction ─────────────────────────────────────────────────────────────
 
 StreamBrowserModel::StreamBrowserModel(StreamCache *cache, QObject *parent)
@@ -55,7 +75,12 @@ StreamBrowserModel::StreamBrowserModel(StreamCache *cache, QObject *parent)
 {
     for (int i = 0; i < kRootCount; ++i)
         childBegin_[i] = childEnd_[i] = 0;
-    buildNodes();
+    // Start with empty roots; the async build will populate them.
+    for (int row = 0; row < kRootCount; ++row)
+        nodes_.append({static_cast<NodeType>(row), {}, 0, false, 0, {}});
+    // Defer async loading to the next event-loop iteration so the caller
+    // (StreamBrowser constructor) returns before the model resets again.
+    QTimer::singleShot(0, this, [this]() { startAsyncBuild(); });
 }
 
 // ── Root bookkeeping ─────────────────────────────────────────────────────────
@@ -232,6 +257,13 @@ QVariant StreamBrowserModel::headerData(int section, Qt::Orientation orientation
 
 void StreamBrowserModel::refresh()
 {
+    // Cancel any in-flight build
+    if (buildWatcher_) {
+        buildWatcher_->cancel();
+        buildWatcher_->deleteLater();
+        buildWatcher_ = nullptr;
+    }
+
     // Clear model immediately — tree shows empty roots, tab switch is instant.
     // Deliberately without any SQL: the reads below would stall the tab switch.
     beginResetModel();
@@ -239,23 +271,43 @@ void StreamBrowserModel::refresh()
     for (int row = 0; row < kRootCount; ++row)
         nodes_.append({static_cast<NodeType>(row), {}, 0, false, 0, {}});
     for (int i = 0; i < kRootCount; ++i)
-        childBegin_[i] = childEnd_[i] = 0;   // no children until deferred build
+        childBegin_[i] = childEnd_[i] = 0;   // no children until async build
     endResetModel();
 
-    // Defer actual SQL queries to next event-loop iteration so the caller
-    // (e.g. onActivate, onConnectionChanged) returns immediately.
-    QTimer::singleShot(0, this, [this]() {
-        beginResetModel();
-        buildNodes();
-        endResetModel();
-        emit facetsLoaded();
-    });
+    startAsyncBuild();
 }
 
 void StreamBrowserModel::reloadSearches()
 {
-    const QVector<TreeNode> fresh = searchNodes();
+    if (!cache_ || !cache_->isOpen())
+        return;
 
+    // Load searches via a worker connection so the main-thread db_ handle is
+    // never blocked by concurrent writers in another thread.
+    const QString dbPath = cache_->dbPath();
+    if (dbPath.isEmpty())
+        return;
+
+    sqlite3 *db = openWorkerDb(dbPath);
+    if (!db) {
+        // Fall back to the instance method (may block, but data is still fresh).
+        const QVector<TreeNode> stale = searchNodes();
+        if (!stale.isEmpty())
+            applySearchNodes(stale);
+        return;
+    }
+
+    QVector<TreeNode> fresh;
+    for (const SavedSearch &s : StreamCache::listSearches(db))
+        fresh.append({NodeType::SavedSearch, s.query, s.stationCount,
+                      true, s.id, s.updatedAt});
+    sqlite3_close(db);
+
+    applySearchNodes(fresh);
+}
+
+void StreamBrowserModel::applySearchNodes(const QVector<TreeNode> &fresh)
+{
     // buildNodes() puts the searches first among the children, right after the
     // roots, so they are one contiguous block and rows 0..n of the Online root.
     const int start = kRootCount;
@@ -385,16 +437,6 @@ static bool shouldSkipFacet(const CachedFacet &f, bool isGenre)
     return false;
 }
 
-QVector<StreamBrowserModel::TreeNode> StreamBrowserModel::searchNodes() const
-{
-    QVector<TreeNode> out;
-    if (!cache_ || !cache_->isOpen())
-        return out;
-    for (const SavedSearch &s : cache_->listSearches())
-        out.append({NodeType::SavedSearch, s.query, s.stationCount, true, s.id, s.updatedAt});
-    return out;
-}
-
 void StreamBrowserModel::recomputeChildRanges()
 {
     for (int r = 0; r < kRootCount; ++r)
@@ -410,39 +452,97 @@ void StreamBrowserModel::recomputeChildRanges()
     }
 }
 
-void StreamBrowserModel::buildNodes()
+QVector<StreamBrowserModel::TreeNode> StreamBrowserModel::searchNodes() const
 {
-    nodes_.clear();
+    QVector<TreeNode> out;
+    if (!cache_ || !cache_->isOpen())
+        return out;
+    for (const SavedSearch &s : cache_->listSearches())
+        out.append({NodeType::SavedSearch, s.query, s.stationCount, true, s.id, s.updatedAt});
+    return out;
+}
+
+// ── Async build ──────────────────────────────────────────────────────────────
+
+StreamBrowserModel::AsyncBuildResult
+StreamBrowserModel::buildFromCache(const QString &dbPath)
+{
+    AsyncBuildResult result;
+
+    if (dbPath.isEmpty())
+        return result;
+
+    sqlite3 *db = openWorkerDb(dbPath);
+    if (!db)
+        return result;
 
     // Roots, in enum order: parent() turns a node type into its root row, and
     // that only lines up when the roots sit at the index their type says.
     for (int row = 0; row < kRootCount; ++row)
-        nodes_.append({static_cast<NodeType>(row), {}, 0, false, 0, {}});
+        result.nodes.append({static_cast<NodeType>(row), {}, 0, false, 0, {}});
 
-    if (!cache_ || !cache_->isOpen())
-        return;
-
-    // The searches come first among the children — reloadSearches() rewrites
-    // that block in place and counts on it being right after the roots.
-    nodes_ += searchNodes();
+    // Saved searches (newest first)
+    for (const SavedSearch &s : StreamCache::listSearches(db))
+        result.nodes.append({NodeType::SavedSearch, s.query, s.stationCount,
+                             true, s.id, s.updatedAt});
 
     // Load facets from cache and apply filters
-    const auto genres    = cache_->facets(QStringLiteral("genre"));
-    const auto countries = cache_->facets(QStringLiteral("country"));
-    const auto languages = cache_->facets(QStringLiteral("language"));
+    auto appendFacets = [&](const QString &kind, NodeType nodeType, bool isGenre) {
+        for (const auto &f : StreamCache::facets(db, kind)) {
+            if (!shouldSkipFacet(f, isGenre))
+                result.nodes.append({nodeType, f.value, f.stationCount, false, 0, {}});
+        }
+    };
 
-    for (const auto &f : genres) {
-        if (!shouldSkipFacet(f, /*isGenre=*/true))
-            nodes_.append({NodeType::FacetGenre, f.value, f.stationCount, false, 0, {}});
-    }
-    for (const auto &f : countries) {
-        if (!shouldSkipFacet(f, /*isGenre=*/false))
-            nodes_.append({NodeType::FacetCountry, f.value, f.stationCount, false, 0, {}});
-    }
-    for (const auto &f : languages) {
-        if (!shouldSkipFacet(f, /*isGenre=*/false))
-            nodes_.append({NodeType::FacetLanguage, f.value, f.stationCount, false, 0, {}});
+    appendFacets(QStringLiteral("genre"),    NodeType::FacetGenre,    true);
+    appendFacets(QStringLiteral("country"),  NodeType::FacetCountry,  false);
+    appendFacets(QStringLiteral("language"), NodeType::FacetLanguage, false);
+
+    sqlite3_close(db);
+    return result;
+}
+
+void StreamBrowserModel::startAsyncBuild()
+{
+    if (!cache_ || !cache_->isOpen()) {
+        emit facetsLoaded();
+        return;
     }
 
+    const QString dbPath = cache_->dbPath();
+    if (dbPath.isEmpty()) {
+        emit facetsLoaded();
+        return;
+    }
+
+    // Cancel any previous watcher
+    if (buildWatcher_) {
+        buildWatcher_->cancel();
+        buildWatcher_->deleteLater();
+        buildWatcher_ = nullptr;
+    }
+
+    buildWatcher_ = new QFutureWatcher<AsyncBuildResult>(this);
+    connect(buildWatcher_, &QFutureWatcher<AsyncBuildResult>::finished,
+            this, &StreamBrowserModel::onAsyncBuildDone);
+
+    buildWatcher_->setFuture(QtConcurrent::run([dbPath]() {
+        return buildFromCache(dbPath);
+    }));
+}
+
+void StreamBrowserModel::onAsyncBuildDone()
+{
+    if (!buildWatcher_)
+        return;
+
+    const AsyncBuildResult result = buildWatcher_->result();
+    buildWatcher_->deleteLater();
+    buildWatcher_ = nullptr;
+
+    beginResetModel();
+    nodes_ = result.nodes;
     recomputeChildRanges();
+    endResetModel();
+    emit facetsLoaded();
 }

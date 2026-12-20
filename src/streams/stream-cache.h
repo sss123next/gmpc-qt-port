@@ -127,9 +127,8 @@ public:
     static void setMeta(sqlite3 *db, const QString &key, const QString &value);
 
     // -- Static read helpers (usable from any thread) -----------------------
-    /** @brief Читалки станций на externally-owned соединении — те же три
-     *         выборки, что экземплярные stations(), searchStations() и
-     *         searchResults(), и обязательно одной с ними формой SQL.
+    /** @brief Читалки на externally-owned соединении — те же выборки, что
+     *         экземплярные версии, и обязательно одной с ними формой SQL.
      *
      *  Экземплярные версии ходят в StreamCache::db_, а он открыт в GUI-потоке.
      *  SQLite собран с THREADSAFE=1 (проверено: sqlite3_threadsafe() == 1,
@@ -141,6 +140,8 @@ public:
      *  рядом с писателем.
      *
      *  @p db принадлежит вызывающему потоку — он его и закрывает. */
+    static QVector<CachedFacet> facets(sqlite3 *db, const QString &kind);
+    static QVector<SavedSearch> listSearches(sqlite3 *db);
     static QVector<CachedStation> stations(sqlite3 *db, const QString &kind,
                                           const QString &value,
                                           int limit = 0, int offset = 0);

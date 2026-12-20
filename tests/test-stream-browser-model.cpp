@@ -23,6 +23,8 @@
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QIcon>
 #include <QPalette>
 #include <QTemporaryDir>
@@ -87,6 +89,15 @@ TEST_CASE("Saved search: fresh is not stale, and the threshold is the threshold"
          << QDateTime::currentDateTime().offsetFromUtc() / 3600);
 
     StreamBrowserModel model(&cache);
+
+    // Wait for the async build to complete
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (!model.indexForSearchId(*id).isValid() && timer.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+
     const QModelIndex node = model.indexForSearchId(*id);
     REQUIRE(node.isValid());
 
@@ -100,6 +111,13 @@ TEST_CASE("Saved search: fresh is not stale, and the threshold is the threshold"
     // Час до порога — ещё не устарело.
     REQUIRE(backdate(dbPath, *id, kStreamSearchStaleHours - 1));
     model.reloadSearches();
+    // Wait for the async reload to complete
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
     const QModelIndex justUnder = model.indexForSearchId(*id);
     REQUIRE(justUnder.isValid());
     CHECK_FALSE(model.data(justUnder, Qt::ToolTipRole).toString()
@@ -109,6 +127,13 @@ TEST_CASE("Saved search: fresh is not stale, and the threshold is the threshold"
     // Час после порога — серое, и подсказка говорит почему.
     REQUIRE(backdate(dbPath, *id, kStreamSearchStaleHours + 1));
     model.reloadSearches();
+    // Wait for the async reload to complete
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 5000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
     const QModelIndex justOver = model.indexForSearchId(*id);
     REQUIRE(justOver.isValid());
     INFO("цвета палитры, на которых держатся проверки выше: link="
