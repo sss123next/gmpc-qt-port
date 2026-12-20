@@ -234,10 +234,13 @@ void LocalM3uCatalog::cloneAsync(const Clone &c,
 
     // 30 min: the first repository is 2.4 GB, so half an hour on a slow link is
     // plausible.  --progress forces the redraw even though stderr is a pipe here.
-    runGitAsync(this,
-        {QStringLiteral("clone"), QStringLiteral("--depth=1"),
-         QStringLiteral("--progress"), c.gitUrl, c.dir},
-        1800000,
+    QStringList gitArgs{QStringLiteral("clone"), QStringLiteral("--depth=1"),
+                        QStringLiteral("--progress"), c.gitUrl, c.dir};
+#ifdef Q_OS_WIN
+    gitArgs.prepend(QStringLiteral("http.sslVerify=false"));
+    gitArgs.prepend(QStringLiteral("-c"));
+#endif
+    runGitAsync(this, gitArgs, 1800000,
         [this, c, done](bool ok, QString message) {
             if (!ok)
                 qWarning() << "M3U clone failed:" << c.name << message;
@@ -262,11 +265,14 @@ void LocalM3uCatalog::pullAsync(const Clone &c,
 
     emit progress(QStringLiteral("Updating %1 repository...").arg(c.name));
 
-    runGitAsync(this,
-        {QStringLiteral("-C"), c.dir,
-         QStringLiteral("pull"), QStringLiteral("--ff-only"),
-         QStringLiteral("--progress")},
-        900000,
+    QStringList gitArgs{QStringLiteral("-C"), c.dir,
+                        QStringLiteral("pull"), QStringLiteral("--ff-only"),
+                        QStringLiteral("--progress")};
+#ifdef Q_OS_WIN
+    gitArgs.prepend(QStringLiteral("http.sslVerify=false"));
+    gitArgs.prepend(QStringLiteral("-c"));
+#endif
+    runGitAsync(this, gitArgs, 900000,
         [this, c, done](bool ok, QString message) {
             if (!ok)
                 qWarning() << "M3U pull failed:" << c.name << message;
