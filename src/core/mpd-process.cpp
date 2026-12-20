@@ -10,6 +10,8 @@
 
 #include "mpd-process.h"
 
+#include "tools/log.h"
+
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
@@ -399,12 +401,133 @@ QString processImagePath(DWORD pid)
     return path;
 }
 
+// ── NtQueryInformationProcess для чтения командной строки чужого процесса ──
+// Объявляем вручную (а не через winternl.h): MinGW-кросс-компилятор не всегда
+// предоставляет эти структуры, а в MSVC они тоже опциональны.
+
+typedef LONG NTSTATUS;
+
+typedef struct _PROCESS_BASIC_INFORMATION {
+    NTSTATUS ExitStatus;
+    PVOID    PebBaseAddress;
+    ULONG_PTR AffinityMask;
+    LONG     BasePriority;
+    ULONG_PTR UniqueProcessId;
+    ULONG_PTR InheritedFromUniqueProcessId;
+} PROCESS_BASIC_INFORMATION;
+
+typedef struct _UNICODE_STRING {
+    USHORT Length;
+    USHORT MaximumLength;
+    PWSTR  Buffer;
+} UNICODE_STRING;
+
+typedef struct _RTL_USER_PROCESS_PARAMETERS {
+    BYTE           Reserved1[16];
+    PVOID          Reserved2[10];
+    UNICODE_STRING ImagePathName;
+    UNICODE_STRING CommandLine;
+} RTL_USER_PROCESS_PARAMETERS;
+
+typedef struct _PEB_LDR_DATA { BYTE Reserved1[8]; PVOID Reserved2[3]; } PEB_LDR_DATA, *PPEB_LDR_DATA;
+
+typedef struct _PEB {
+    BYTE              Reserved1[2];
+    BYTE              BeingDebugged;
+    BYTE              Reserved2[1];
+    PVOID             Reserved3[2];
+    PPEB_LDR_DATA     Ldr;
+    PRTL_USER_PROCESS_PARAMETERS ProcessParameters;
+} PEB, *PPEB;
+
+// NtQueryInformationProcess из ntdll.
+static NTSTATUS (WINAPI *pNtQueryInformationProcess)(
+    HANDLE, DWORD, PVOID, ULONG, PULONG) = nullptr;
+static bool ntApiLoaded = false;
+static bool loadNtApi()
+{
+    if (ntApiLoaded)
+        return pNtQueryInformationProcess != nullptr;
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (ntdll)
+        pNtQueryInformationProcess = reinterpret_cast<decltype(pNtQueryInformationProcess)>(
+            GetProcAddress(ntdll, "NtQueryInformationProcess"));
+    ntApiLoaded = true;
+    return pNtQueryInformationProcess != nullptr;
+}
+
+/** @brief Командная строка запущенного процесса; пусто — нет прав или ошибка.
+ *
+ *  Читает PEB через NtQueryInformationProcess + ReadProcessMemory. Позволяет
+ *  узнать, с каким относительным конфигом был запущен MPD, — Windows-аналог
+ *  /proc/<pid>/cmdline. */
+QString processCommandLine(DWORD pid)
+{
+    if (!loadNtApi())
+        return {};
+
+    HANDLE process = OpenProcess(
+        PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (process == nullptr)
+        return {};
+
+    PROCESS_BASIC_INFORMATION pbi;
+    ULONG size = 0;
+    if (pNtQueryInformationProcess(process, 0, &pbi, sizeof(pbi), &size) < 0
+        || pbi.PebBaseAddress == nullptr) {
+        CloseHandle(process);
+        return {};
+    }
+
+    PEB peb;
+    SIZE_T readBytes = 0;
+    if (!ReadProcessMemory(process, pbi.PebBaseAddress, &peb, sizeof(peb), &readBytes)
+        || readBytes != sizeof(peb)
+        || peb.ProcessParameters == nullptr) {
+        CloseHandle(process);
+        return {};
+    }
+
+    RTL_USER_PROCESS_PARAMETERS params;
+    if (!ReadProcessMemory(process, peb.ProcessParameters, &params,
+                           sizeof(params), &readBytes)
+        || readBytes != sizeof(params)) {
+        CloseHandle(process);
+        return {};
+    }
+
+    // Длина CommandLine в байтах, включая терминатор.
+    const int len = int(params.CommandLine.Length);
+    if (len <= 0 || len > 32768) {
+        CloseHandle(process);
+        return {};
+    }
+
+    QByteArray buf(len, '\0');
+    if (!ReadProcessMemory(process, params.CommandLine.Buffer, buf.data(),
+                           size_t(len), &readBytes)
+        || int(readBytes) != len) {
+        CloseHandle(process);
+        return {};
+    }
+
+    CloseHandle(process);
+    return QString::fromWCharArray(
+        reinterpret_cast<const wchar_t *>(buf.constData()), len / int(sizeof(wchar_t)));
+}
+
+} // namespace
+
 /** @brief Конфиги, названные в командных строках служб, чей исполняемый файл — mpd.exe.
  *
  *  У службы argv лежит в реестре (`ImagePath`) — это ровно те аргументы, с какими
  *  MPD и запустился, то есть тот же источник истины, что `/proc/<pid>/cmdline` на
  *  Linux. Обход всех служб вместо поиска по имени «MPD»: установщики называют её
  *  по-разному («MPD», «mpd», «Music Player Daemon»).
+ *
+ *  Если в аргументах службы путь к конфигу относительный (например, просто
+ *  «mpd.conf»), он разрешается относительно каталога исполняемого файла — так
+ *  работает и сам MPD, и sc.exe при register.
  */
 QStringList serviceConfPaths()
 {
@@ -432,12 +555,20 @@ QStringList serviceConfPaths()
         if (RegQueryValueExW(service, L"ImagePath", nullptr, &type,
                              reinterpret_cast<LPBYTE>(value), &bytes) == ERROR_SUCCESS
             && (type == REG_SZ || type == REG_EXPAND_SZ)) {
-            const QStringList args = splitCommandLine(QString::fromWCharArray(value));
+            const QString imagePath = QString::fromWCharArray(value);
+            const QStringList args = splitCommandLine(imagePath);
             if (!args.isEmpty()
                 && QFileInfo(QDir::fromNativeSeparators(args.first()))
                        .completeBaseName()
                        .compare(kProcessName, Qt::CaseInsensitive) == 0) {
-                const QString conf = confPathFromArgs(args.mid(1));
+                const QString exeDir = QFileInfo(QDir::fromNativeSeparators(args.first())).absolutePath();
+                QString conf = confPathFromArgs(args.mid(1));
+                // Относительный путь конфига разрешаем от каталога mpd.exe — в точности
+                // как это делает сам MPD: argv[0] + относительный conf → его CWD.
+                if (!conf.isEmpty() && QDir::isRelativePath(conf))
+                    conf = exeDir + QLatin1Char('/') + conf;
+                LOG_INFO("mpd serviceConfPaths: service '{}' ImagePath='{}' → config='{}'",
+                         QString::fromWCharArray(keyName), imagePath, conf);
                 if (!conf.isEmpty())
                     out << QDir::fromNativeSeparators(conf);
             }
@@ -460,6 +591,7 @@ MpdProcessInfo discover()
     if (snapshot == INVALID_HANDLE_VALUE) {
         info.note = QStringLiteral("CreateToolhelp32Snapshot failed (%1)")
                         .arg(GetLastError());
+        LOG_INFO("mpd discover: snapshot failed — {}", info.note);
         return info;
     }
 
@@ -479,16 +611,78 @@ MpdProcessInfo discover()
 
     if (pid == 0) {
         info.note = QStringLiteral("no running mpd.exe process");
+        LOG_INFO("mpd discover: no mpd.exe found in process snapshot");
         return info;
     }
     info.found = true;
     info.pid = qint64(pid);
     info.exePath = processImagePath(pid);
+    LOG_INFO("mpd discover: found mpd.exe pid={} exePath={}", pid,
+             info.exePath.isEmpty() ? QStringLiteral("(empty)") : info.exePath);
 
-    // Порядок кандидатов — от точного к общему: сперва то, что названо в командной
-    // строке службы, потом типовые места. Каждый обязан и читаться, и содержать
-    // music_directory, который существует, а окончательный вердикт всё равно за
-    // проверкой файлов.
+    // ── Прямой путь: читаем командную строку процесса (аналог /proc/pid/cmdline) ──
+    // Это гораздо точнее, чем гадать по реестру служб или типовым путям: мы видим
+    // буквально argv, с которым запущен именно этот экземпляр mpd.exe.
+    const QString cmdLine = processCommandLine(pid);
+    if (!cmdLine.isEmpty()) {
+        LOG_INFO("mpd discover: command line from PEB: {}", cmdLine);
+        const QStringList args = splitCommandLine(cmdLine);
+        QStringList mpdArgs;
+        if (args.size() > 1)
+            mpdArgs = args.mid(1);   // args[0] — сам exe, пропускаем
+        const QString confFromArgs = confPathFromArgs(mpdArgs);
+        if (!confFromArgs.isEmpty()) {
+            // Разрешаем относительный путь от каталога exe (для службы CWD = System32,
+            // но конфиг обычно рядом с mpd.exe, а не в System32).
+            QString confPath = confFromArgs;
+            const QString exeDir = QFileInfo(info.exePath).absolutePath();
+            if (QDir::isRelativePath(confPath) && !exeDir.isEmpty())
+                confPath = exeDir + QLatin1Char('/') + confPath;
+            confPath = QDir::cleanPath(confPath);
+            LOG_INFO("mpd discover: config from process argv: {}", confPath);
+
+            QString text;
+            if (readConfText(confPath, text)) {
+                QString music = musicDirectoryFromConf(text);
+                if (!music.isEmpty()) {
+                    LOG_INFO("mpd discover:   music_directory raw: {}", music);
+                    const bool wasRelative = QDir::isRelativePath(music);
+                    if (wasRelative)
+                        music = QFileInfo(confPath).absolutePath() + QLatin1Char('/') + music;
+                    music = QDir::cleanPath(music);
+                    LOG_INFO("mpd discover:   music_directory resolved: {} (was relative: {})",
+                             music, wasRelative);
+                    if (QFileInfo::exists(music)) {
+                        info.confPath = confPath;
+                        info.musicDirectory = music;
+                        info.note = notes.join(QStringLiteral("; "));
+                        LOG_INFO("mpd discover: ✓ success from process argv — conf={}, music={}",
+                                 confPath, music);
+                        return info;
+                    }
+                    notes << QStringLiteral("%1 does not exist here").arg(music);
+                    LOG_INFO("mpd discover:   — music directory does not exist");
+                } else {
+                    notes << QStringLiteral("%1 sets no music_directory").arg(confPath);
+                    LOG_INFO("mpd discover:   — no music_directory found");
+                }
+            } else {
+                notes << QStringLiteral("cannot read %1").arg(confPath);
+                LOG_INFO("mpd discover:   — cannot read config from process argv");
+            }
+        } else {
+            LOG_INFO("mpd discover: no config path in process command line");
+            notes << QStringLiteral("no config path in process command line");
+        }
+    } else {
+        LOG_INFO("mpd discover: could not read process command line (falling back to candidates)");
+        notes << QStringLiteral("could not read command line via PEB");
+    }
+
+    // ── Обходной путь: службы, типовые пути ──
+    // Этот блок — fallback на случай, если processCommandLine не сработала (нет прав,
+    // PEB недоступен, процесс 64→32 битный). Тогда пытаемся угадать конфиг по реестру
+    // служб и стандартным расположениям.
     QStringList candidates = serviceConfPaths();
     if (!info.exePath.isEmpty())
         candidates << QFileInfo(info.exePath).absolutePath() + QStringLiteral("/mpd.conf");
@@ -496,37 +690,53 @@ MpdProcessInfo discover()
     if (!programData.isEmpty())
         candidates << QString::fromLocal8Bit(programData)
                           + QStringLiteral("/mpd/mpd.conf");
+    // %APPDATA%/mpd/mpd.conf — стандартный per-user путь (XDG_CONFIG_HOME на Windows).
+    const QByteArray appData = qgetenv("APPDATA");
+    if (!appData.isEmpty())
+        candidates << QString::fromLocal8Bit(appData)
+                          + QStringLiteral("/mpd/mpd.conf");
     candidates << QDir::homePath() + QStringLiteral("/mpd.conf");
 
+    LOG_INFO("mpd discover: {} candidate(s) for mpd.conf", candidates.size());
     for (const QString &candidate : candidates) {
         const QString confPath = QDir::cleanPath(candidate);
+        LOG_INFO("mpd discover: trying config path: {}", confPath);
         QString text;
         if (!readConfText(confPath, text)) {
             notes << QStringLiteral("cannot read %1").arg(confPath);
+            LOG_INFO("mpd discover:   — cannot read");
             continue;
         }
         QString music = musicDirectoryFromConf(text);
         if (music.isEmpty()) {
             notes << QStringLiteral("%1 sets no music_directory").arg(confPath);
+            LOG_INFO("mpd discover:   — no music_directory found");
             continue;
         }
+        LOG_INFO("mpd discover:   music_directory raw: {}", music);
         // Относительный путь MPD разрешает от CWD процесса, а у службы это каталог
         // System32 — взят каталог конфига как тот, где библиотеку и ждут.
-        if (QDir::isRelativePath(music))
+        const bool wasRelative = QDir::isRelativePath(music);
+        if (wasRelative)
             music = QFileInfo(confPath).absolutePath() + QLatin1Char('/') + music;
         music = QDir::cleanPath(music);
+        LOG_INFO("mpd discover:   music_directory resolved: {} (was relative: {})",
+                 music, wasRelative);
         if (!QFileInfo::exists(music)) {
             notes << QStringLiteral("%1 does not exist here").arg(music);
+            LOG_INFO("mpd discover:   — directory does not exist on this machine");
             continue;
         }
 
         info.confPath = confPath;
         info.musicDirectory = music;
         info.note = notes.join(QStringLiteral("; "));
+        LOG_INFO("mpd discover: ✓ success — conf={}, music={}", confPath, music);
         return info;
     }
 
     info.note = notes.join(QStringLiteral("; "));
+    LOG_INFO("mpd discover: no working config found — notes: {}", info.note);
     return info;
 }
 

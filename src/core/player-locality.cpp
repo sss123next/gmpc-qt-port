@@ -47,6 +47,19 @@ bool hasDriveLetter(const QString &cleaned)
         && cleaned.at(0).isLetter();
 }
 
+const char *reasonName(PlayerLocality::Reason r)
+{
+    using R = PlayerLocality::Reason;
+    switch (r) {
+    case R::None:                    return "None";
+    case R::MusicDirectoryUnknown:   return "MusicDirectoryUnknown";
+    case R::MusicDirectoryUnreadable:return "MusicDirectoryUnreadable";
+    case R::NothingToCheck:          return "NothingToCheck";
+    case R::ServerError:             return "ServerError";
+    }
+    return "?";
+}
+
 } // namespace
 
 class PlayerLocality::Worker : public QObject {
@@ -79,6 +92,8 @@ public:
                      dir.isEmpty() ? QStringLiteral("not found") : dir);
             if (!proc.note.isEmpty())
                 LOG_INFO("locality #{}: process probe: {}", id, proc.note);
+        } else if (!dir.isEmpty()) {
+            LOG_INFO("locality #{}: using configured music directory: {}", id, dir);
         }
 
         PlayerLocality::State out;
@@ -121,10 +136,11 @@ public:
 
         out = PlayerLocality::classify(dir, uris, readError);
         out.affinity = affinity;
-        LOG_INFO("locality #{}: {} — {} из {} прочиталось ({}){}", id,
+        LOG_INFO("locality #{}: {} ({}) — {} из {} прочиталось ({}){}", id,
                  out.verdict == PlayerLocality::Verdict::Local ? "local"
                      : out.verdict == PlayerLocality::Verdict::Remote ? "remote"
                                                                       : "unknown",
+                 reasonName(out.reason),
                  out.matched, out.sampled,
                  hostaffinity::describe(out.affinity),
                  readError.isEmpty() ? QString() : QStringLiteral(" с ошибкой"));
