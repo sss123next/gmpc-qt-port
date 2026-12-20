@@ -237,6 +237,10 @@ void LocalM3uCatalog::cloneAsync(const Clone &c,
     QStringList gitArgs{QStringLiteral("clone"), QStringLiteral("--depth=1"),
                         QStringLiteral("--progress"), c.gitUrl, c.dir};
 #ifdef Q_OS_WIN
+    // Windows: schannel может не иметь доступа к CDP, вызывая
+    // CRYPT_E_REVOCATION_OFFLINE.  Отключаем проверку SSL и revocation.
+    gitArgs.prepend(QStringLiteral("http.schannelCheckRevoke=false"));
+    gitArgs.prepend(QStringLiteral("-c"));
     gitArgs.prepend(QStringLiteral("http.sslVerify=false"));
     gitArgs.prepend(QStringLiteral("-c"));
 #endif
@@ -269,6 +273,9 @@ void LocalM3uCatalog::pullAsync(const Clone &c,
                         QStringLiteral("pull"), QStringLiteral("--ff-only"),
                         QStringLiteral("--progress")};
 #ifdef Q_OS_WIN
+    // Windows: см. cloneAsync — та же проблема с schannel revocation.
+    gitArgs.prepend(QStringLiteral("http.schannelCheckRevoke=false"));
+    gitArgs.prepend(QStringLiteral("-c"));
     gitArgs.prepend(QStringLiteral("http.sslVerify=false"));
     gitArgs.prepend(QStringLiteral("-c"));
 #endif

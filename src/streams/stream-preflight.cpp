@@ -225,8 +225,18 @@ public:
                 });
 
         proc->setProgram(QStringLiteral("git"));
+#ifdef Q_OS_WIN
+        // Windows: schannel revocation check недоступен (CRYPT_E_REVOCATION_OFFLINE).
+        proc->setArguments({
+            QStringLiteral("-c"), QStringLiteral("http.sslVerify=false"),
+            QStringLiteral("-c"), QStringLiteral("http.schannelCheckRevoke=false"),
+            QStringLiteral("ls-remote"), QStringLiteral("--exit-code"),
+            repo, QStringLiteral("HEAD")
+        });
+#else
         proc->setArguments({ QStringLiteral("ls-remote"), QStringLiteral("--exit-code"),
                              repo, QStringLiteral("HEAD") });
+#endif
         proc->start();
         // Никакого waitFor*: это поток интерфейса.  Убийство по таймеру
         // даёт finished() с ненулевым кодом — то же сообщение, что и при

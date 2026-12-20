@@ -921,6 +921,13 @@ void MainWindow::onConnected()
             if (valid) {
                 cfg.setMusicDirectory(mpdDir);
                 metadataMgr_->setMusicDir(mpdDir);
+                // Предыдущая проба локальности могла быть запущена с пустым
+                // каталогом (его ещё не было в Config) и уже дала Remote.
+                // Перезапускаем с настоящим каталогом от сервера.
+                if (!mpdDir.isEmpty()) {
+                    locality_->setMusicDir(mpdDir);
+                    locality_->refresh();
+                }
                 qDebug() << "  music_directory from MPD:" << mpdDir;
             }
         });
