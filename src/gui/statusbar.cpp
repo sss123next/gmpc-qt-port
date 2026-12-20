@@ -214,12 +214,26 @@ void StatusBar::setPlayerLocality(const PlayerLocality::State &state)
             localityLabel_->hide();
             localityLabel_->clear();
             return;
-        case Reason::MusicDirectoryUnreadable:
         case Reason::NothingToCheck:
-            // С каталогом всё ясно — это вердикт Remote, сюда он прийти не может.
+            // Каталог читается, а проверять в нём нечем — это вердикт Remote, сюда
+            // он прийти не может.
             localityLabel_->hide();
             localityLabel_->clear();
             return;
+        case Reason::MusicDirectoryUnreadable:
+            // Проба нашла каталог, которого здесь нет, но адрес сервера указывает не
+            // на чужую машину. Слово «Remote» про такой случай ничего не знает: оно
+            // описывало бы адрес, о котором нам неизвестно ничего. Говорим, чего не
+            // хватает, и куда это ввести — молчать метка не вправе, молчание в этой
+            // строке и рождало ложную уверенность.
+            localityLabel_->setText(tr("Player location unknown"));
+            localityLabel_->setStyleSheet("color: #808080;");
+            tip = tr("The player does not look remote, but its music directory %1 "
+                     "cannot be read from this machine — it most likely belongs to "
+                     "another server or an unmounted disk. Set the right folder in "
+                     "Preferences → Server to read covers from disk.")
+                      .arg(state.musicDir);
+            break;
         }
         break;
     }

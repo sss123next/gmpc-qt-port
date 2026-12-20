@@ -80,18 +80,31 @@ public:
         const HostAffinity affinity = hostaffinity::classifyConnectedHost(endpoint.host);
         QString dir = configuredDir;
 
-        if (dir.isEmpty() && affinity != HostAffinity::DifferentHost) {
-            // Каталог не назвали ни в Preferences, ни настройкой сервера. Если MPD
-            // работает на этой машине, его music_directory лежит в конфиге, с которым
-            // он сам запустился, — единственный путь, не угаданный нами.
+        // Каталог живёт в одной настройке на все подключения (`server/musicDirectory`),
+        // поэтому в нём переживает переезд между серверами: путь, отданный прежним
+        // MPD, здесь читаться не может и раньше выносил местному плееру «Remote» до
+        // всякой проверки. Конфиг самого процесса надёжнее — он относится ровно к
+        // этому экземпляру MPD. Волю пользователя не перекрываем: подменяем только
+        // тот каталог, которого на этой машине всё равно нет.
+        const bool configuredHere = !dir.isEmpty() && QDir(dir).exists();
+        if (!configuredHere && affinity != HostAffinity::DifferentHost) {
+            // Каталога нет ни в Preferences, ни в настройке сервера (либо он чужой).
+            // Если MPD работает на этой машине, его music_directory лежит в конфиге,
+            // с которым он сам запустился, — единственный путь, не угаданный нами.
             const MpdProcessInfo proc = processProbe();
-            dir = proc.musicDirectory;
             LOG_INFO("locality #{}: music directory from local process {} [{}]: {}", id,
                      proc.pid, proc.confPath.isEmpty() ? QStringLiteral("no config read")
                                                        : proc.confPath,
-                     dir.isEmpty() ? QStringLiteral("not found") : dir);
+                     proc.musicDirectory.isEmpty() ? QStringLiteral("not found")
+                                                   : proc.musicDirectory);
             if (!proc.note.isEmpty())
                 LOG_INFO("locality #{}: process probe: {}", id, proc.note);
+            if (!proc.musicDirectory.isEmpty()) {
+                if (!dir.isEmpty())
+                    LOG_INFO("locality #{}: configured «{}» is not readable here — going "
+                             "with the mpd process directory", id, dir);
+                dir = proc.musicDirectory;
+            }
         } else if (!dir.isEmpty()) {
             LOG_INFO("locality #{}: using configured music directory: {}", id, dir);
         }
@@ -136,6 +149,23 @@ public:
 
         out = PlayerLocality::classify(dir, uris, readError);
         out.affinity = affinity;
+
+        // «Remote» — утверждение о том, где живёт плеер, а не о том, что у нас не
+        // вышло прочитать диск. Доказательство чужой машины одно: адрес сервера этой
+        // машине не принадлежит (DifferentHost). Непрочитываемый каталог про адрес
+        // не говорит ничего — он одинаково подходит и чужому серверу, и местному
+        // MPD, чей конфиг мы прочесть не смогли (сервис под LocalSystem закрыт для
+        // ReadProcessMemory из обычной сессии), и отцепленному диску. Оставлять за
+        // таким случаем слово «Remote» — значит во второй раз вынести ложный приговор
+        // местному плееру; здесь он становится вопросом, а не точкой.
+        if (out.verdict == PlayerLocality::Verdict::Remote
+            && out.reason == PlayerLocality::Reason::MusicDirectoryUnreadable
+            && affinity != HostAffinity::DifferentHost) {
+            out.verdict = PlayerLocality::Verdict::Unknown;
+            LOG_INFO("locality #{}: «{}» is unreadable here but the server is {} — "
+                     "not calling it Remote", id, dir, hostaffinity::describe(affinity));
+        }
+
         LOG_INFO("locality #{}: {} ({}) — {} из {} прочиталось ({}){}", id,
                  out.verdict == PlayerLocality::Verdict::Local ? "local"
                      : out.verdict == PlayerLocality::Verdict::Remote ? "remote"
@@ -298,7 +328,10 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
         // Каталог назван (пользователем или конфигом), но здесь его нет. Для чтения
         // диска это «далеко» честно: путей сервера мы не увидим. А вот почему — в
         // причине: чаще всего каталог относится к другой машине либо не примонтирован.
-        LOG_DEBUG("locality classify: music dir «{}» does not exist — Remote", dir);
+        // INFO, а не DEBUG: в релизной сборке DEBUG вырезан, а именно эта ветка и
+        // ставит ложное «Remote» над местным плеером — без неё пользователь видит
+        // приговор и ни одной зацепки, каким каталогом его вынесли.
+        LOG_INFO("locality classify: music dir «{}» does not exist here — Remote", dir);
         s.verdict = Verdict::Remote;
         s.reason = Reason::MusicDirectoryUnreadable;
         return s;
@@ -306,6 +339,7 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
 
     int checkable = 0;
     int filtered = 0;
+    QString firstMiss;      // путь, который не прочитался, — главная зацепка при «Remote»
     for (const QString &uri : uris) {
         const QString clean = QDir::cleanPath(uri);
         // URI обязан быть путём внутри music_directory (так и отдаёт listall). Всё,
@@ -327,13 +361,21 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
         }
 
         ++checkable;
-        if (QFileInfo::exists(music.absoluteFilePath(clean)))
+        const QString abs = music.absoluteFilePath(clean);
+        if (QFileInfo::exists(abs))
             ++s.matched;
+        else if (firstMiss.isEmpty())
+            firstMiss = abs;
     }
     s.sampled = checkable;
-    LOG_DEBUG("locality classify: {} URI total, {} filtered, {} checkable, {} matched — {}",
-              uris.size(), filtered, checkable, s.matched,
-              (checkable > 0 && s.matched == checkable) ? "LOCAL" : "REMOTE");
+    // INFO: этот отчёт — единственное, что отличает «каталог чужой» от «каталог свой,
+    // но индекс отстаёт от диска», и собираться он должен и в релизной сборке.
+    LOG_INFO("locality classify: «{}» — {} URI total, {} filtered, {} checkable, "
+             "{} matched — {} ({})",
+             dir, uris.size(), filtered, checkable, s.matched,
+             (checkable > 0 && s.matched == checkable) ? "LOCAL" : "REMOTE",
+             firstMiss.isEmpty() ? QStringLiteral("no misses")
+                                 : QStringLiteral("first miss: %1").arg(firstMiss));
 
     // Обязаны прочесться все образцы, и хотя бы один должен быть. Выборка взята из
     // индекса MPD — это то, что плеер сам записал в свою базу, т.е. его собственное

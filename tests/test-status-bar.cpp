@@ -179,6 +179,32 @@ TEST_CASE("StatusBar: «не знаю» названо и не похоже на
     CHECK(locality->isHidden());
 }
 
+TEST_CASE("StatusBar: каталог не читается, а сервер не чужой — это вопрос, не «далеко»")
+{
+    // Тот же ложный «Remote player» на Windows, только с другой стороны: каталог
+    // в настройке остался от прежнего сервера и здесь не читается, а MPD сидит на
+    // этой же машине. О адресе такой вердикт ничего не знал — знал он только про
+    // прочтение диска.
+    StatusBar bar;
+    bar.showConnected();
+    QLabel *locality = label(bar, "locality");
+    REQUIRE(locality != nullptr);
+
+    PlayerLocality::State stale;
+    stale.verdict = PlayerLocality::Verdict::Unknown;
+    stale.reason = PlayerLocality::Reason::MusicDirectoryUnreadable;
+    stale.musicDir = QStringLiteral("/mnt/old-server/music");
+    stale.affinity = HostAffinity::SameHost;
+    bar.setPlayerLocality(stale);
+
+    CHECK_FALSE(locality->isHidden());
+    CHECK(locality->text().contains(QStringLiteral("unknown")));
+    CHECK_FALSE(locality->text().contains(QStringLiteral("Remote")));
+    CHECK(locality->toolTip().contains(QStringLiteral("/mnt/old-server/music")));
+    CHECK(locality->toolTip().contains(QStringLiteral("Preferences")));
+    CHECK(locality->toolTip().contains(QStringLiteral("same host")));
+}
+
 int main(int argc, char *argv[])
 {
     // Context создаётся раньше приложения: QApplication обязан умереть по
