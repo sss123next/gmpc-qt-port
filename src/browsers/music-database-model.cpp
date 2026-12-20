@@ -88,20 +88,27 @@ void MusicDatabaseModel::loadGroups(enum mpd_tag_type tag)
     if (!conn_ || !cmds_ || !conn_->isConnected())
         return;
 
-    // Ответ забирается целиком до сброса модели: временная ошибка сервера не
-    // должна оставлять пользователя перед пустым экраном.
-    const QVector<TagGroupStat> groups = cmds_->groupedCount(tag, {});
+    // One-shot: сигнал groupedCountReady → обновление дерева.
+    auto *guard = new QMetaObject::Connection;
+    *guard = connect(cmds_, &MpdCommands::groupedCountReady, this,
+        [this, guard, tag]() {
+            disconnect(*guard);
+            delete guard;
 
-    beginResetModel();
-    qDeleteAll(root_->children);
-    root_->children.clear();
-    rootTag_ = tag;
-    for (const TagGroupStat &g : groups) {
-        auto *item = new MusicDbItem{MusicDbItem::Group, g.value,
-                                     g.songs, g.playTimeSec, {}, root_};
-        root_->children.append(item);
-    }
-    endResetModel();
+            const QVector<TagGroupStat> groups = cmds_->cachedGroupedCount();
+            beginResetModel();
+            qDeleteAll(root_->children);
+            root_->children.clear();
+            rootTag_ = tag;
+            for (const TagGroupStat &g : groups) {
+                auto *item = new MusicDbItem{MusicDbItem::Group, g.value,
+                                             g.songs, g.playTimeSec, {}, root_};
+                root_->children.append(item);
+            }
+            endResetModel();
+        });
+
+    cmds_->requestGroupedCount(tag, {});
 }
 
 void MusicDatabaseModel::clear()
@@ -121,27 +128,39 @@ void MusicDatabaseModel::loadAlbums(const QModelIndex &idx)
     if (group->type != MusicDbItem::Group || group->loaded)
         return;
 
-    // Ограничение по фактическому тегу группировки: при «Genre» или «Year»
-    // запрос по ARTIST не вернул бы ничего.
-    const QVector<TagGroupStat> albums =
-        cmds_->groupedCount(MPD_TAG_ALBUM, {{rootTag_, group->name}});
-    LOG_DEBUG("database: альбомов у группы «{}» — {}", group->name,
-              albums.size());
-
-    // Пустой ответ — тоже ответ: иначе узел запрашивали бы при каждом раскрытии,
-    // а «детей нет» выглядело бы как «ещё не грузили».
+    // Помечаем загруженным сразу, чтобы canFetchMore не слал второй запрос.
     group->loaded = true;
 
-    if (albums.isEmpty())
-        return;
+    const QVector<MpdTagConstraint> constraints{{rootTag_, group->name}};
 
-    beginInsertRows(idx, 0, albums.size() - 1);
-    for (const TagGroupStat &a : albums) {
-        auto *item = new MusicDbItem{MusicDbItem::Album, a.value,
-                                     a.songs, a.playTimeSec, {}, group};
-        group->children.append(item);
-    }
-    endInsertRows();
+    // One-shot: сигнал groupedCountReady → вставка альбомов под группу.
+    auto *guard = new QMetaObject::Connection;
+    *guard = connect(cmds_, &MpdCommands::groupedCountReady, this,
+        [this, guard, group]() {
+            disconnect(*guard);
+            delete guard;
+
+            const QVector<TagGroupStat> albums = cmds_->cachedGroupedCount();
+            if (albums.isEmpty())
+                return;
+
+            // Вычисляем QModelIndex группы — её позиция в корне не меняется,
+            // пока модель не сброшена.
+            const int row = root_->children.indexOf(group);
+            if (row < 0)
+                return;   // группа удалена (не должно случиться)
+            const QModelIndex parentIdx = createIndex(row, 0, group);
+
+            beginInsertRows(parentIdx, 0, albums.size() - 1);
+            for (const TagGroupStat &a : albums) {
+                auto *item = new MusicDbItem{MusicDbItem::Album, a.value,
+                                             a.songs, a.playTimeSec, {}, group};
+                group->children.append(item);
+            }
+            endInsertRows();
+        });
+
+    cmds_->requestGroupedCount(MPD_TAG_ALBUM, constraints);
 }
 
 QVector<MpdTagConstraint> MusicDatabaseModel::activationFor(

@@ -390,11 +390,48 @@ void DatabaseBrowser::showNode(const QModelIndex &proxyIndex)
                 subset.append(s);
         }
         trackModel_->setTracks(subset);
+        updateCoverAndHeader(ref);
     } else {
-        loadTracksFor(ref.groupName, ref.isAlbum() ? ref.name : QString(),
-                       constraints);
+        loadTracksFor(ref, constraints);
+    }
+}
+
+void DatabaseBrowser::loadTracksFor(const MusicDbRef &ref,
+                                     const QVector<MpdTagConstraint> &constraints)
+{
+    if (!conn_ || !cmds_ || !conn_->isConnected()) {
+        trackModel_->clear();
+        updateCoverAndHeader(ref);
+        return;
     }
 
+    const bool isGroup = !ref.isAlbum();
+
+    // One-shot: сигнал songsForConstraintsReady → кэш + треки + шапка.
+    auto *guard = new QMetaObject::Connection;
+    *guard = connect(cmds_, &MpdCommands::songsForConstraintsReady, this,
+        [this, guard, ref, isGroup]() {
+            disconnect(*guard);
+            delete guard;
+
+            const QVector<DbSong> songs = cmds_->cachedSongsForConstraints();
+
+            if (isGroup) {
+                cachedGroupKey_ = ref.groupName;
+                cachedSongs_ = songs;
+            } else {
+                cachedGroupKey_.clear();
+                cachedSongs_.clear();
+            }
+            trackModel_->setTracks(songs);
+            updateCoverAndHeader(ref);
+        });
+
+    cmds_->requestSongsForConstraints(constraints);
+}
+
+void DatabaseBrowser::updateCoverAndHeader(const MusicDbRef &ref)
+{
     const DbSong *coverFrom = nullptr;
     for (int row = 0; row < trackModel_->rowCount(); ++row) {
         if (!trackModel_->trackAt(row)->album.isEmpty()) {
@@ -413,30 +450,6 @@ void DatabaseBrowser::showNode(const QModelIndex &proxyIndex)
                   ref.isAlbum() ? musicDbDisplayName(ref.groupName)
                                 : tr("Group"),
                   ref.songs, ref.playTimeSec, coverFrom);
-}
-
-void DatabaseBrowser::loadTracksFor(const QString &group,
-                                     const QString &album,
-                                     const QVector<MpdTagConstraint> &constraints)
-{
-    if (!conn_ || !cmds_ || !conn_->isConnected()) {
-        trackModel_->clear();
-        return;
-    }
-
-    // Группа читается целиком один раз: переключение её альбомов не должно
-    // повторять запрос, а счётчики сервера уже точны.
-    if (album.isEmpty()) {
-        cachedGroupKey_ = group;
-        cachedSongs_ = cmds_->songsForConstraints(constraints);
-        trackModel_->setTracks(cachedSongs_);
-        return;
-    }
-
-    // Альбом без кэша группы — отдельный запрос с двумя ограничениями.
-    cachedGroupKey_.clear();
-    cachedSongs_.clear();
-    trackModel_->setTracks(cmds_->songsForConstraints(constraints));
 }
 
 // ── Шапка ─────────────────────────────────────────────────────────────────

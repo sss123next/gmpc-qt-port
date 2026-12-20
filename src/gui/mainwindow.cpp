@@ -1,4 +1,6 @@
 #include "mainwindow.h"
+#include <optional>
+
 #include "browser-stack.h"
 #include "controlbar.h"
 #include "statusbar.h"
@@ -993,22 +995,46 @@ void MainWindow::onStatusChanged(const Connection::Status &s)
     const bool unknownSong = playing && s.songId >= 0
                           && (!song || lastSong_.id != s.songId);
     if (playing && s.songId >= 0 && (isStream || unknownSong)) {
-        if (auto live = cmds_->currentSong()) {
-            lastSong_ = *live;
-            // `currentsong` не отдаёт Id — берём из status, иначе TrackKey
-            // посчитается для songId == -1 и смена тега останется невидимой.
-            lastSong_.id = s.songId;
-            song = &lastSong_;
-            // Копия из очереди отсутствовала — возможно, это станция, о которой
-            // ещё не знали. Источник определяем по живой записи, иначе радио
-            // прошло бы тик как файл: шкала и строка состояния его не скроют.
-            isStream = StreamMeta::isStreamUri(lastSong_.uri);
-        } else if (isStream) {
-            // Теги из очереди, но нормализуем всё равно свою копию.
-            lastSong_ = *song;
-            song = &lastSong_;
-        }
+        // Асинхронный запрос живого currentsong; продолжение — в колбэке.
+        const std::optional<SongEntry> initialSong = song
+            ? std::make_optional(*song) : std::nullopt;
+
+        auto *guard = new QMetaObject::Connection;
+        *guard = connect(cmds_, &MpdCommands::currentSongReady, this,
+            [this, guard, s, isStream, initialSong, playing](
+                const SongEntry &live) {
+                disconnect(*guard);
+                delete guard;
+
+                bool localIsStream = isStream;
+                const SongEntry *songPtr = nullptr;
+
+                if (live.id >= 0 || !live.uri.isEmpty()) {
+                    lastSong_ = live;
+                    lastSong_.id = s.songId;
+                    songPtr = &lastSong_;
+                    localIsStream = StreamMeta::isStreamUri(lastSong_.uri);
+                } else if (localIsStream && initialSong.has_value()) {
+                    lastSong_ = *initialSong;
+                    songPtr = &lastSong_;
+                } else if (initialSong.has_value()) {
+                    lastSong_ = *initialSong;
+                    songPtr = &lastSong_;
+                }
+
+                continueStatusUpdate(s, localIsStream, songPtr, playing);
+            });
+        cmds_->requestCurrentSong();
+        return;
     }
+
+    continueStatusUpdate(s, isStream, song, playing);
+}
+
+void MainWindow::continueStatusUpdate(
+    const Connection::Status &s, bool isStream,
+    const SongEntry *song, bool playing)
+{
 
     // ICY складывает весь StreamTitle в один `Title`, поэтому Artist пуст и
     // ни кэш, ни провайдеры не могут ничего найти.  Правим только свою копию:

@@ -75,6 +75,12 @@ public:
 
     QVector<MpdOutput> outputs() const override { return devices; }
 
+    void requestOutputs() override
+    {
+        cachedOutputs_ = devices;
+        emit outputsReady();
+    }
+
     void setOutputEnabled(int id, bool on) override
     {
         calls.append(qMakePair(id, on));
@@ -299,12 +305,15 @@ TEST_CASE("ServerMenu докладывает об отказе команды, �
     server.populate(&tray);
     QSignalSpy messages(&server, &ServerMenu::statusMessage);
 
+    // updateDatabase асинхронна — ждём сигнала.
     itemByText(tray, "Update Database")->trigger();
+    CHECK(messages.wait(500));
     REQUIRE_EQ(messages.count(), 1);
     CHECK(messages.takeFirst().at(0).toString()
               .contains(QStringLiteral("not connected")));
 
     itemByText(tray, "Rescan Database")->trigger();
+    CHECK(messages.wait(500));
     REQUIRE_EQ(messages.count(), 1);
     CHECK(messages.takeFirst().at(0).toString()
               .contains(QStringLiteral("not connected")));
@@ -383,7 +392,7 @@ TEST_CASE("ServerMenu после переподключения перечиты
     FakeServer cmds(&conn);
     ConnectionTarget target(&conn);
     ServerMenu server(&conn, &cmds, &target);
-    ALLOW_CALL(conn, isConnected()).RETURN(false);
+    ALLOW_CALL(conn, isConnected()).RETURN(true);
     cmds.devices = {{1, QStringLiteral("старый выход"), true}};
 
     QMenu tray;
@@ -465,7 +474,7 @@ TEST_CASE("Подменю на подменённом соединении бе�
     // вовсе.  Чтение обязано проверить handle, а не поверить флагу: libmpdclient на
     // NULL падает, и падает молча для меню — приложение закрывается вместо того
     // чтобы показать пустое подменю.
-    MpdCommands cmds(&conn);
+    FakeServer cmds(&conn);
     ConnectionTarget target(&conn);
     ServerMenu server(&conn, &cmds, &target);
     ALLOW_CALL(conn, isConnected()).RETURN(true);

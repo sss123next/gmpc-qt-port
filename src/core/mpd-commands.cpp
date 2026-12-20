@@ -927,6 +927,90 @@ QVector<DbSong> MpdCommands::songsForConstraints(
 }
 
 // -------------------------------------------------------------------
+//  Async songsForConstraints
+// -------------------------------------------------------------------
+
+void MpdCommands::requestSongsForConstraints(
+    const QVector<MpdTagConstraint> &constraints, int limit)
+{
+    if (!conn_->isConnected()) {
+        cachedSongsForConstraints_.clear();
+        emit songsForConstraintsReady();
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QVector<DbSong>>(this);
+    connect(watcher, &QFutureWatcher<QVector<DbSong>>::finished, this,
+            [this, watcher]() {
+                cachedSongsForConstraints_ = watcher->result();
+                emit songsForConstraintsReady();
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run(
+        [ep, constraints, limit]() -> QVector<DbSong> {
+            mpd_connection *c = openMpdConnection(ep);
+            QVector<DbSong> out;
+            if (!c) return out;
+
+            if (!mpd_search_db_songs(c, true)) {
+                mpd_connection_free(c);
+                return out;
+            }
+            for (const MpdTagConstraint &ct : constraints) {
+                const QByteArray value = ct.value.toUtf8();
+                if (!mpd_search_add_tag_constraint(c, MPD_OPERATOR_DEFAULT,
+                                                   ct.tag, value.constData())) {
+                    mpd_search_cancel(c);
+                    mpd_connection_free(c);
+                    return out;
+                }
+            }
+            const int window = std::clamp(limit, 1, kDatabaseTrackWindow * 4);
+            if (!mpd_search_add_window(c, 0, static_cast<unsigned>(window))
+                || !mpd_search_commit(c)) {
+                mpd_search_cancel(c);
+                mpd_connection_free(c);
+                return out;
+            }
+            while (struct mpd_song *song = mpd_recv_song(c)) {
+                DbSong row;
+                if (const char *uri = mpd_song_get_uri(song))
+                    row.uri = QString::fromUtf8(uri);
+                const auto tagValue = [song](enum mpd_tag_type t) -> QString {
+                    const char *v = mpd_song_get_tag(song, t, 0);
+                    return v ? QString::fromUtf8(v) : QString();
+                };
+                row.title    = tagValue(MPD_TAG_TITLE);
+                row.artist   = tagValue(MPD_TAG_ARTIST);
+                row.album    = tagValue(MPD_TAG_ALBUM);
+                row.disc     = tagValue(MPD_TAG_DISC);
+                row.track    = tagValue(MPD_TAG_TRACK);
+                row.duration = static_cast<int>(mpd_song_get_duration(song));
+                out.append(row);
+                mpd_song_free(song);
+            }
+            mpd_response_finish(c);
+
+            std::stable_sort(out.begin(), out.end(), [](const DbSong &a, const DbSong &b) {
+                const int album = QString::compare(a.album, b.album, Qt::CaseInsensitive);
+                if (album != 0)
+                    return album < 0;
+                const int discA = leadingNumber(a.disc), discB = leadingNumber(b.disc);
+                if (discA != discB)
+                    return discA < discB;
+                const int trackA = leadingNumber(a.track), trackB = leadingNumber(b.track);
+                if (trackA != trackB)
+                    return trackA < trackB;
+                return QString::compare(a.title, b.title, Qt::CaseInsensitive) < 0;
+            });
+
+            mpd_connection_free(c);
+            return out;
+        }));
+}
+
+// -------------------------------------------------------------------
 //  Серверные настройки: fading, выходы, ReplayGain
 // -------------------------------------------------------------------
 
@@ -955,6 +1039,42 @@ QVector<MpdOutput> MpdCommands::outputs() const
         mpd_output_free(dev);
     }
     return out;   // ResponseScope завершит ответ и снимет error-state
+}
+
+void MpdCommands::requestGroupedCount(
+    enum mpd_tag_type groupTag, const QVector<MpdTagConstraint> &constraints)
+{
+    if (!conn_->isConnected()) {
+        cachedGroupedCount_.clear();
+        cachedGroupedTag_ = groupTag;
+        cachedGroupedConstraints_ = constraints;
+        emit groupedCountReady();
+        return;
+    }
+
+    const MpdEndpoint ep = conn_->endpoint();
+    auto *watcher = new QFutureWatcher<QVector<TagGroupStat>>(this);
+
+    // Захватываем копии groupTag/constraints — они нужны для кэша в момент
+    // готовности, а не вызова.
+    connect(watcher, &QFutureWatcher<QVector<TagGroupStat>>::finished, this,
+            [this, watcher, groupTag, constraints]() {
+                cachedGroupedCount_ = watcher->result();
+                cachedGroupedTag_ = groupTag;
+                cachedGroupedConstraints_ = constraints;
+                emit groupedCountReady();
+                watcher->deleteLater();
+            });
+    watcher->setFuture(QtConcurrent::run(
+        [ep, groupTag, constraints]() -> QVector<TagGroupStat> {
+            mpd_connection *c = openMpdConnection(ep);
+            QVector<TagGroupStat> out;
+            if (!c) return out;
+
+            mpdread::groupedCount(c, groupTag, constraints, out, nullptr, nullptr);
+            mpd_connection_free(c);
+            return out;
+        }));
 }
 
 void MpdCommands::requestOutputs()
@@ -1009,7 +1129,7 @@ int MpdCommands::crossfadeSeconds()
     if (!conn_->isConnected())
         return -1;
 
-    const Connection::Status st = conn_->fetchStatus();
+    const Connection::Status st = conn_->cachedStatus();
     // Отказ fetchStatus даёт состояние UNKNOWN: «нет ответа» не должно выглядеть
     // как выключенный crossfade, иначе окно настроек молча покажет ноль.
     if (st.state == MPD_STATE_UNKNOWN)

@@ -167,6 +167,12 @@ signals:
      *  mode == -1 means error / not connected. */
     void replayGainModeReady(int mode);
 
+    /** @brief Async groupedCount() completed; read cachedGroupedCount() for result. */
+    void groupedCountReady();
+
+    /** @brief Async songsForConstraints() completed; read cachedSongsForConstraints() for result. */
+    void songsForConstraintsReady();
+
 public slots:
     // -- transport ----------------------------------------------------------
     virtual void play();
@@ -407,19 +413,26 @@ public slots:
      *  Результат придёт через сигнал supportedTagsReady(). */
     virtual void requestSupportedTags();
 
-    /** @brief Значения тега с числом песен и временем одним ответом (`count … group`).
-     *
-     *  Один запрос на весь уровень: `list <tag>` не отдаёт объёмов, а по одному
-     *  `count` на значение база в тысячи артистов стоила бы тысячи round-trip.
-     *  Пустые @p constraints — запрос по всей базе: именно так собирается таблица
-     *  «Tag statistics», где родительского ограничения нет.
-     *
-     *  @param groupTag    тег группировки (Artist/Genre/Date…)
-     *  @param constraints точные ограничения родительского уровня
-     */
+    /** @brief Значения тега с числом песен и временем (`count … group`).
+     *  Синхронная версия. Для нового кода используйте requestGroupedCount(). */
     [[nodiscard]] virtual QVector<TagGroupStat> groupedCount(
         enum mpd_tag_type groupTag,
         const QVector<MpdTagConstraint> &constraints) const;
+
+    /** @brief Асинхронно запросить значения тега с числом песен и временем.
+     *  Результат придёт через сигнал groupedCountReady(); после чего
+     *  cachedGroupedCount()/cachedGroupedTag()/cachedGroupedConstraints()
+     *  содержат актуальные данные. */
+    virtual void requestGroupedCount(enum mpd_tag_type groupTag,
+                                     const QVector<MpdTagConstraint> &constraints);
+
+    /** @brief Результат последнего async groupedCount. */
+    QVector<TagGroupStat> cachedGroupedCount() const { return cachedGroupedCount_; }
+    enum mpd_tag_type cachedGroupedTag() const { return cachedGroupedTag_; }
+    QVector<MpdTagConstraint> cachedGroupedConstraints() const { return cachedGroupedConstraints_; }
+
+    /** @brief Последний результат async songsForConstraints. */
+    QVector<DbSong> cachedSongsForConstraints() const { return cachedSongsForConstraints_; }
 
     /** @brief Трэки базы под ограничениями — содержимое правой панели Database.
      *
@@ -431,6 +444,13 @@ public slots:
     [[nodiscard]] virtual QVector<DbSong> songsForConstraints(
         const QVector<MpdTagConstraint> &constraints,
         int limit = kDatabaseTrackWindow) const;
+
+    /** @brief Асинхронно запросить трэки базы под ограничениями.
+     *  Результат придёт через сигнал songsForConstraintsReady(); после чего
+     *  cachedSongsForConstraints() содержит актуальные данные. */
+    virtual void requestSongsForConstraints(
+        const QVector<MpdTagConstraint> &constraints,
+        int limit = kDatabaseTrackWindow);
 
     // -- серверные настройки: fading, выходы, ReplayGain ---------------------
     /** @brief Выходные устройства сервера (`outputs`); пусто вне соединения.
@@ -492,6 +512,16 @@ public slots:
      */
     virtual void rescanDatabase();
 
+protected:
+    // Cached async results (written on GUI thread in watcher callbacks).
+    QVector<MpdOutput> cachedOutputs_;
+    QVector<TagGroupStat> cachedGroupedCount_;
+    enum mpd_tag_type cachedGroupedTag_ = MPD_TAG_ARTIST;
+    QVector<MpdTagConstraint> cachedGroupedConstraints_;
+
+    /// Result of the last async requestSongsForConstraints().
+    QVector<DbSong> cachedSongsForConstraints_;
+
 private:
     /** @brief Идентификатор трэка в очереди по точному совпадению URI.
      *  @returns songid или -1, если трэка в очереди нет (и вне соединения).
@@ -499,8 +529,5 @@ private:
     int queueSongIdForUri(const QString &uri) const;
 
     Connection *conn_ = nullptr;
-
-    // Cached async results (written on GUI thread in watcher callbacks).
-    QVector<MpdOutput> cachedOutputs_;
 };
 

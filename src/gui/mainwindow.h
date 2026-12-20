@@ -128,6 +128,9 @@ private slots:
     void onDisconnected();
     /// Called on every MPD status update (play state, volume, etc.).
     void onStatusChanged(const Connection::Status &s);
+    /** @brief Продолжение onStatusChanged после async currentSong (или сразу). */
+    void continueStatusUpdate(const Connection::Status &s, bool isStream,
+                              const SongEntry *song, bool playing);
 
     /// Показать (или поднять уже открытое) окно «Server Information».
     void showServerInfo();

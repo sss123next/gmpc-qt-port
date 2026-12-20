@@ -109,9 +109,11 @@ private slots:
 
 private:
     void setupUi();
-    /// Загрузить трэки под ограничениями узла в правую панель.
-    void loadTracksFor(const QString &group, const QString &album,
+    /// Загрузить трэки под ограничениями узла в правую панель (асинхронно).
+    void loadTracksFor(const MusicDbRef &ref,
                        const QVector<MpdTagConstraint> &constraints);
+    /// Обновить шапку и найти обложку после загрузки трэков.
+    void updateCoverAndHeader(const MusicDbRef &ref);
     /// Обложка и подписи шапки; пустые значения очищают её.
     void setHeaderInfo(const QString &title, const QString &subtitle,
                        int tracks, quint64 seconds, const DbSong *coverFrom);

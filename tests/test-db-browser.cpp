@@ -70,6 +70,35 @@ public:
         return it == tracks.end() ? QVector<DbSong>{} : *it;
     }
 
+    void requestGroupedCount(
+        enum mpd_tag_type groupTag,
+        const QVector<MpdTagConstraint> &constraints) override
+    {
+        if (constraints.isEmpty())
+            cachedGroupedCount_ = groups;
+        else {
+            auto it = albums.find(constraints.first().value);
+            cachedGroupedCount_ = (it == albums.end())
+                ? QVector<TagGroupStat>{} : *it;
+        }
+        cachedGroupedTag_ = groupTag;
+        cachedGroupedConstraints_ = constraints;
+        emit groupedCountReady();
+    }
+
+    void requestSongsForConstraints(
+        const QVector<MpdTagConstraint> &constraints, int) override
+    {
+        if (constraints.isEmpty())
+            cachedSongsForConstraints_.clear();
+        else {
+            auto it = tracks.find(constraints.first().value);
+            cachedSongsForConstraints_ = (it == tracks.end())
+                ? QVector<DbSong>{} : *it;
+        }
+        emit songsForConstraintsReady();
+    }
+
     QVector<TagGroupStat> groups;
     QHash<QString, QVector<TagGroupStat>> albums;
     QHash<QString, QVector<DbSong>> tracks;

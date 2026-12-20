@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QMenu>
+#include <QPointer>
 
 ServerMenu::ServerMenu(Connection *conn, MpdCommands *cmds, ConnectionTarget *target,
                        QObject *parent)
@@ -175,30 +176,52 @@ void ServerMenu::fillOwners(QMenu *menu)
     }
 }
 
-void ServerMenu::fillOutputs(QMenu *menu)
+namespace {
+void populateOutputMenu(QMenu *menu, MpdCommands *cmds,
+                        const QVector<MpdOutput> &devices)
 {
-    menu->clear();
-
-    // Вне соединения читать некого: `outputs()` отвечает пустым списком.  Подменю
-    // к этому моменту уже погашено, и до открытия дело не доходит, но пустой ответ
-    // возможен и на настоящем соединении — тогда уж лучше одно объясняющее слово,
-    // чем молчаливая дыра в меню.
-    const QVector<MpdOutput> devices = cmds_->outputs();
     if (devices.isEmpty()) {
-        QAction *none = menu->addAction(tr("No outputs"));
+        QAction *none = menu->addAction(ServerMenu::tr("No outputs"));
         none->setEnabled(false);
         return;
     }
-
     for (const MpdOutput &dev : devices) {
         QAction *act = menu->addAction(dev.displayName());
         act->setCheckable(true);
         act->setChecked(dev.enabled);
-        // Соединение — после `setChecked`, а не до: иначе каждая заливка списка
-        // отправляла бы серверу ту же команду, которую только что прочитала с него.
-        // Идентификатор, а не имя: два выхода могут зваться одинаково.
         const int id = dev.id;
-        connect(act, &QAction::toggled, this,
-                [this, id](bool on) { cmds_->setOutputEnabled(id, on); });
+        QObject::connect(act, &QAction::toggled, menu,
+                [cmds, id](bool on) {
+            cmds->setOutputEnabled(id, on);
+        });
     }
+}
+} // anonymous namespace
+
+void ServerMenu::fillOutputs(QMenu *menu)
+{
+    menu->clear();
+
+    if (!cmds_ || !conn_->isConnected())
+        return;
+
+    // Показываем кэш, если есть, и всегда обновляем с сервера асинхронно.
+    if (!cmds_->cachedOutputs().isEmpty())
+        populateOutputMenu(menu, cmds_, cmds_->cachedOutputs());
+    else
+        menu->addAction(tr("Loading…"))->setEnabled(false);
+
+    // Async refresh — меню обновится, когда сервер ответит.
+    const QPointer<QMenu> guard(menu);
+    auto *conn = new QMetaObject::Connection;
+    *conn = connect(cmds_, &MpdCommands::outputsReady, this,
+            [this, conn, guard]() {
+        disconnect(*conn);
+        delete conn;
+        if (guard.isNull())
+            return;   // меню уже закрыто
+        guard->clear();
+        populateOutputMenu(guard, cmds_, cmds_->cachedOutputs());
+    });
+    cmds_->requestOutputs();
 }

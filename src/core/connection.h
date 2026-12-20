@@ -187,6 +187,10 @@ public:
      */
     Status fetchStatus();
 
+    /** @brief Последний прочитанный статус сервера (обновляется в pollStatus).
+     *  Вне соединения возвращает Status по умолчанию (state == UNKNOWN). */
+    Status cachedStatus() const { return lastStatus_; }
+
     /** @brief Iterate over received mpd_entity objects.
      *  @returns next entity or nullptr when iteration is done.
      *
