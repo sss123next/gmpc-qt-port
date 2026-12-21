@@ -104,6 +104,34 @@ TEST_CASE("PlayerLocality: половина выборки пропала — л
     CHECK(st.matched == 1);
 }
 
+TEST_CASE("PlayerLocality: файл внутри архива — контейнер здесь, значит и файл здесь")
+{
+    // Замер с Windows: библиотека на месте, `listall` отвечает, файлы играют — а вердикт
+    // «Remote», потому что одним из трёх образцов оказался путь сквозь zip. MPD читает
+    // содержимое архивов сам (`zipfs`), каталога с именем архива на диске нет, и обычный
+    // exists() такого пути не видит; одного archived образца хватало, чтобы местный
+    // плеер был записан в удалённые.
+    QTemporaryDir lib;
+    REQUIRE(lib.isValid());
+    populate(lib.path(), {"artist/album/live.flac", "sets/set.zip"});
+
+    const auto st = PlayerLocality::classify(
+        lib.path(), {"artist/album/live.flac", QStringLiteral("sets/set.zip/Inside/track.mp3")},
+        QString());
+
+    CHECK(st.sampled == 2);
+    CHECK(st.matched == 2);
+    CHECK(st.verdict == PlayerLocality::Verdict::Local);
+    CHECK(st.reason == PlayerLocality::Reason::None);
+
+    // Тот же путь сквозь архив, которого здесь нет, обязан остаться оплошностью:
+    // доказательство локальности — конкретный контейнер на этом диске.
+    const auto miss = PlayerLocality::classify(
+        lib.path(), {QStringLiteral("sets/absent.zip/Inside/track.mp3")}, QString());
+    CHECK(miss.verdict == PlayerLocality::Verdict::Remote);
+    CHECK(miss.matched == 0);
+}
+
 TEST_CASE("PlayerLocality: каталога нет — Remote; каталога не было — Unknown")
 {
     QTemporaryDir lib;

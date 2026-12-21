@@ -47,6 +47,34 @@ bool hasDriveLetter(const QString &cleaned)
         && cleaned.at(0).isLetter();
 }
 
+/** @brief Существует ли относительный путь библиотеки, включая файлы-контейнеры.
+ *
+ *  MPD индексирует и содержимое архивов (`zipfs`), и тогда URI идёт сквозь ФАЙЛ:
+ *  «set.zip/Inside/track.mp3». Обычный exists() такого пути не находит — каталога с
+ *  именем архива нет, — и местному плееру хватало одного archived образца, чтобы
+ *  получить ложное «Remote» при целой библиотеке на месте. Доказательство здесь чуть
+ *  слабее обычного и состоит в том, что контейнер лежит здесь: глубже мы не видим, не
+ *  распаковывая, а имя файла внутри архива так же легко совпасть не может, как и обычно.
+ */
+bool existsThroughContainer(const QDir &music, const QString &clean)
+{
+    const QStringList parts = clean.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.isEmpty())
+        return false;
+
+    QString current = music.path();
+    for (int i = 0; i + 1 < parts.size(); ++i) {
+        current = QDir(current).absoluteFilePath(parts.at(i));
+        const QFileInfo info(current);
+        if (!info.exists())
+            return false;   // каталога нет — это настоящая оплошность, а не архив
+        if (info.isFile())
+            return true;    // всё остальное лежит внутри этого файла-контейнера
+    }
+
+    return QFileInfo(QDir(current).absoluteFilePath(parts.last())).exists();
+}
+
 const char *reasonName(PlayerLocality::Reason r)
 {
     using R = PlayerLocality::Reason;
@@ -362,7 +390,7 @@ PlayerLocality::State PlayerLocality::classify(const QString &dir,
 
         ++checkable;
         const QString abs = music.absoluteFilePath(clean);
-        if (QFileInfo::exists(abs))
+        if (existsThroughContainer(music, clean))
             ++s.matched;
         else if (firstMiss.isEmpty())
             firstMiss = abs;
