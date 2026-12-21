@@ -8,6 +8,7 @@
  */
 
 #include <QApplication>
+#include <QIcon>
 #include <QLoggingCategory>
 #include <QLocalServer>
 #include <QLocale>
@@ -64,6 +65,11 @@ int main(int argc, char *argv[])
     app.setApplicationName("gmpc-qt");
     app.setApplicationVersion(GMPC_QT_VERSION);
     app.setOrganizationName("gmpc-qt");
+
+    // Значок окна: заголовок, Alt+Tab и кнопка на панели задач берут его отсюда.
+    // Ресурс из gmpc-win32.rc относится к самому .exe в проводнике и до окна не
+    // доходит — без этого вызова Windows рисует свою заглушку.
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/gmpc.ico")));
 
     // ── Load translations ────────────────────────────────────────────
     // .qm files are embedded as Qt resources via qt_add_translations

@@ -249,6 +249,10 @@ if(WIN32)
     target_sources(gmpc-qt PRIVATE src/resources/gmpc-win32.rc)
 endif()
 
+# Тот же значок, но для окна: ресурс из .rc относится к самому .exe в проводнике,
+# а заголовок окна, Alt+Tab и панель задач берут QIcon у приложения.
+target_sources(gmpc-qt PRIVATE src/resources/icons.qrc)
+
 target_include_directories(gmpc-qt PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
